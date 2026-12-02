@@ -30,7 +30,7 @@ y multistream sin depender de una suscripción en la nube.
 
 ## Míralo en acción
 
-<video src="https://github.com/user-attachments/assets/5efae4c1-29ef-4ef1-8680-30eb3c6a4919" controls preload="metadata" playsinline width="100%"></video>
+<video src="https://github.com/user-attachments/assets/1f8a2cce-70dc-42ea-967c-2228d92c88a9" controls preload="metadata" playsinline width="100%"></video>
 
 *Un recorrido rápido por el estudio, invitados en el navegador, layouts y multistream.*
 

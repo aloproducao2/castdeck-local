@@ -30,7 +30,7 @@ multistream sem depender de uma assinatura na nuvem.
 
 ## Veja em ação
 
-<video src="https://github.com/user-attachments/assets/878ed1a6-38ea-4079-bd37-3249b7264913" controls preload="metadata" playsinline width="100%"></video>
+<video src="https://github.com/user-attachments/assets/15794de9-de23-48fe-942d-9168f1bc0b4a" controls preload="metadata" playsinline width="100%"></video>
 
 *Um tour rápido pelo estúdio, convidados no navegador, layouts e multistream.*
 

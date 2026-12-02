@@ -1,0 +1,8 @@
+﻿Weather Icons
+Author: Erik Flowers
+Source: https://github.com/erikflowers/weather-icons
+License: SIL Open Font License, Version 1.1 (SIL OFL 1.1)
+The SVG icon files in this folder are from the Weather Icons project and are
+distributed under the SIL OFL 1.1. They may be used, modified and redistributed
+in personal and commercial projects, provided the copyright/license notice is
+preserved. The icons are provided without warranty.

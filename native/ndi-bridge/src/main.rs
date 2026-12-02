@@ -20,6 +20,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 const NDI_FOURCC_BGRA: u32 = u32::from_le_bytes(*b"BGRA");
+const NDI_FOURCC_BGRX: u32 = u32::from_le_bytes(*b"BGRX");
+const NDI_FOURCC_RGBA: u32 = u32::from_le_bytes(*b"RGBA");
+const NDI_FOURCC_RGBX: u32 = u32::from_le_bytes(*b"RGBX");
 const NDI_FOURCC_UYVY: u32 = u32::from_le_bytes(*b"UYVY");
 const NDI_FOURCC_FLTP: u32 = u32::from_le_bytes(*b"FLTp");
 const NDI_FRAME_PROGRESSIVE: i32 = 1;
@@ -105,6 +108,7 @@ type RecvFreeAudioFn = unsafe extern "C" fn(*mut c_void, *const NdiAudioFrame);
 type SendCreateFn = unsafe extern "C" fn(*const NdiSendCreate) -> *mut c_void;
 type SendDestroyFn = unsafe extern "C" fn(*mut c_void);
 type SendVideoAsyncFn = unsafe extern "C" fn(*mut c_void, *const NdiVideoFrame);
+type SendVideoFn = unsafe extern "C" fn(*mut c_void, *const NdiVideoFrame);
 type SendAudioFn = unsafe extern "C" fn(*mut c_void, *const NdiAudioFrame);
 type PtzSupportedFn = unsafe extern "C" fn(*mut c_void) -> u8;
 type PtzZoomFn = unsafe extern "C" fn(*mut c_void, f32) -> u8;
@@ -136,19 +140,21 @@ struct NdiApi {
     send_create: SendCreateFn,
     send_destroy: SendDestroyFn,
     send_video_async: SendVideoAsyncFn,
+    send_video: Option<SendVideoFn>,
     send_audio: SendAudioFn,
     _lib: Library,
 }
 
-#[cfg(windows)]
 struct Library(*mut c_void);
 
-#[cfg(windows)]
 impl Drop for Library {
     fn drop(&mut self) {
         unsafe {
             if !self.0.is_null() {
+                #[cfg(windows)]
                 FreeLibrary(self.0);
+                #[cfg(unix)]
+                dlclose(self.0);
             }
         }
     }
@@ -160,7 +166,14 @@ extern "system" {
     fn LoadLibraryW(name: *const u16) -> *mut c_void;
     fn GetProcAddress(lib: *mut c_void, name: *const c_char) -> *mut c_void;
     fn FreeLibrary(lib: *mut c_void) -> i32;
-    fn GetModuleFileNameW(module: *mut c_void, name: *mut u16, size: u32) -> u32;
+}
+
+#[cfg(unix)]
+#[cfg_attr(target_os = "linux", link(name = "dl"))]
+extern "C" {
+    fn dlopen(filename: *const c_char, flag: i32) -> *mut c_void;
+    fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
+    fn dlclose(handle: *mut c_void) -> i32;
 }
 
 #[cfg(windows)]
@@ -176,15 +189,21 @@ fn load_library(path: &std::path::Path) -> Option<Library> {
     if h.is_null() { None } else { Some(Library(h)) }
 }
 
-#[cfg(windows)]
-fn exe_dir() -> Option<PathBuf> {
-    let mut buf = vec![0u16; 32768];
-    let n = unsafe { GetModuleFileNameW(ptr::null_mut(), buf.as_mut_ptr(), buf.len() as u32) };
-    if n == 0 || n as usize >= buf.len() { return None; }
-    let s = String::from_utf16_lossy(&buf[..n as usize]);
-    PathBuf::from(s).parent().map(|p| p.to_path_buf())
+#[cfg(unix)]
+fn load_library(path: &std::path::Path) -> Option<Library> {
+    use std::os::unix::ffi::OsStrExt;
+    // RTLD_NOW = 2 na glibc (Linux) e no XNU/dyld (macOS).
+    const RTLD_NOW: i32 = 2;
+    let c = CString::new(path.as_os_str().as_bytes()).ok()?;
+    let h = unsafe { dlopen(c.as_ptr(), RTLD_NOW) };
+    if h.is_null() { None } else { Some(Library(h)) }
 }
 
+fn exe_dir() -> Option<PathBuf> {
+    env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf()))
+}
+
+#[cfg(windows)]
 fn runtime_candidates() -> Vec<PathBuf> {
     let mut out = Vec::new();
     if let Some(dir) = exe_dir() {
@@ -202,16 +221,75 @@ fn runtime_candidates() -> Vec<PathBuf> {
     out
 }
 
+#[cfg(target_os = "macos")]
+fn runtime_candidates() -> Vec<PathBuf> {
+    let names = ["libndi.dylib", "libndi.6.dylib", "libndi.5.dylib", "libndi.4.dylib", "libndi_advanced.dylib"];
+    let mut out = Vec::new();
+    if let Some(dir) = exe_dir() {
+        for n in names { out.push(dir.join(n)); }
+    }
+    if let Ok(dir) = env::var("NDI_RUNTIME_DIR") {
+        let p = PathBuf::from(&dir);
+        if p.extension().and_then(|e| e.to_str()) == Some("dylib") { out.push(p.clone()); }
+        for n in names { out.push(p.join(n)); }
+    }
+    let dirs = [
+        "/Library/NDI SDK for Apple/lib/macOS",
+        "/usr/local/lib",
+        "/opt/homebrew/lib",
+        "/Applications/NDI Video Monitor.app/Contents/Frameworks",
+        "/Applications/NDI Virtual Input.app/Contents/Frameworks",
+        "/Applications/NDI Tools.app/Contents/Frameworks",
+    ];
+    for d in dirs {
+        let base = PathBuf::from(d);
+        for n in names { out.push(base.join(n)); }
+    }
+    for n in names { out.push(PathBuf::from(n)); }
+    out
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn runtime_candidates() -> Vec<PathBuf> {
+    let names = ["libndi.so.6", "libndi.so.5", "libndi.so"];
+    let mut out = Vec::new();
+    if let Some(dir) = exe_dir() {
+        for n in names { out.push(dir.join(n)); }
+    }
+    if let Ok(dir) = env::var("NDI_RUNTIME_DIR") {
+        let p = PathBuf::from(&dir);
+        if p.file_name().and_then(|s| s.to_str()).map(|s| s.starts_with("libndi.so")).unwrap_or(false) {
+            out.push(p.clone());
+        }
+        for n in names { out.push(p.join(n)); }
+    }
+    let dirs = [
+        "/usr/local/lib",
+        "/usr/lib",
+        "/usr/lib/x86_64-linux-gnu",
+        "/usr/lib/aarch64-linux-gnu",
+        "/usr/lib64",
+    ];
+    for d in dirs {
+        let base = PathBuf::from(d);
+        for n in names { out.push(base.join(n)); }
+    }
+    for n in names { out.push(PathBuf::from(n)); }
+    out
+}
+
 unsafe fn symbol<T: Copy>(lib: &Library, name: &str) -> Option<T> {
     let c = CString::new(name).ok()?;
+    #[cfg(windows)]
     let p = GetProcAddress(lib.0, c.as_ptr());
+    #[cfg(unix)]
+    let p = dlsym(lib.0, c.as_ptr());
     if p.is_null() { None } else { Some(std::mem::transmute_copy::<*mut c_void, T>(&p)) }
 }
 
-#[cfg(windows)]
 fn load_ndi() -> Result<NdiApi, String> {
     for path in runtime_candidates() {
-        if !path.is_file() { continue; }
+        if path.components().count() > 1 && !path.is_file() { continue; }
         let Some(lib) = load_library(&path) else { continue };
         unsafe {
             macro_rules! sym {
@@ -244,6 +322,7 @@ fn load_ndi() -> Result<NdiApi, String> {
                 send_create: sym!("NDIlib_send_create"),
                 send_destroy: sym!("NDIlib_send_destroy"),
                 send_video_async: sym!("NDIlib_send_send_video_async_v2"),
+                send_video: symbol(&lib, "NDIlib_send_send_video_v2"),
                 send_audio: sym!("NDIlib_send_send_audio_v3"),
                 _lib: lib,
             };
@@ -253,12 +332,13 @@ fn load_ndi() -> Result<NdiApi, String> {
             return Ok(api);
         }
     }
-    Err("NDI Runtime não encontrado. Instale o NDI Runtime 6.3+ (https://ndi.video/tools/) ou coloque Processing.NDI.Lib.x64.dll na pasta do castdeck-ndi.".into())
-}
-
-#[cfg(not(windows))]
-fn load_ndi() -> Result<NdiApi, String> {
-    Err("castdeck-ndi Rust está disponível primeiro para Windows; Linux/macOS entram na Fase 3.".into())
+    #[cfg(windows)]
+    let msg = "NDI Runtime não encontrado. Instale o NDI Runtime 6.3+ (https://ndi.video/tools/) ou coloque Processing.NDI.Lib.x64.dll na pasta do castdeck-ndi.";
+    #[cfg(target_os = "macos")]
+    let msg = "NDI Runtime não encontrado. Instale o NDI Tools / NDI Runtime para macOS (libndi.dylib em /usr/local/lib ou /Library/NDI SDK for Apple/lib/macOS, ou defina NDI_RUNTIME_DIR).";
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let msg = "NDI Runtime não encontrado. Instale o NDI SDK/Runtime para Linux (libndi.so.6 em /usr/local/lib ou defina NDI_RUNTIME_DIR).";
+    Err(msg.into())
 }
 
 fn json(s: &str) -> String {
@@ -342,7 +422,7 @@ unsafe fn receive(api: &NdiApi, name: &str, seconds: u32) -> Result<(), String> 
 
 unsafe fn send_test(api: &NdiApi, name: &str, seconds: u32) -> Result<(), String> {
     let cname = CString::new(name).map_err(|_| "Nome NDI inválido".to_string())?;
-    let sc = NdiSendCreate { p_ndi_name: cname.as_ptr(), p_groups: ptr::null(), clock_video: 1, clock_audio: 0 };
+    let sc = NdiSendCreate { p_ndi_name: cname.as_ptr(), p_groups: ptr::null(), clock_video: 0, clock_audio: 0 };
     let send = (api.send_create)(&sc);
     if send.is_null() { return Err("Não foi possível criar o sender NDI".into()); }
 
@@ -406,7 +486,50 @@ unsafe fn send_test(api: &NdiApi, name: &str, seconds: u32) -> Result<(), String
     Ok(())
 }
 
-unsafe fn extract(api: &NdiApi, name: &str, url: Option<&str>) -> Result<(), String> {
+fn clamp_u8(v: i32) -> u8 { v.clamp(0, 255) as u8 }
+
+// BGRA/BGRX/RGBA/RGBX -> UYVY (BT.601 limitado). Reduz o pipe pela metade,
+// que é o que impede o áudio de picotar em fontes BGRA.
+fn bgra_to_uyvy(src: &[u8], stride: usize, w: usize, h: usize, rgba: bool, bottom_up: bool, out: &mut Vec<u8>) {
+    let out_row = w * 2;
+    out.resize(out_row * h, 0);
+    let ch = |row: &[u8], x: usize| -> (i32, i32, i32) {
+        let i = x * 4;
+        if rgba {
+            (row[i] as i32, row[i + 1] as i32, row[i + 2] as i32)
+        } else {
+            (row[i + 2] as i32, row[i + 1] as i32, row[i] as i32)
+        }
+    };
+    let yuv = |r: i32, g: i32, b: i32| -> (i32, i32, i32) {
+        let y = ((66 * r + 129 * g + 25 * b + 128) >> 8) + 16;
+        let u = ((-38 * r - 74 * g + 112 * b + 128) >> 8) + 128;
+        let v = ((112 * r - 94 * g - 18 * b + 128) >> 8) + 128;
+        (y, u, v)
+    };
+    for y in 0..h {
+        let sy = if bottom_up { h - 1 - y } else { y };
+        let row = &src[sy * stride..sy * stride + stride];
+        let mut o = y * out_row;
+        let mut x = 0;
+        while x < w {
+            let (r0, g0, b0) = ch(row, x);
+            let (r1, g1, b1) = if x + 1 < w { ch(row, x + 1) } else { (r0, g0, b0) };
+            let (y0, u0, v0) = yuv(r0, g0, b0);
+            let (y1, u1, v1) = yuv(r1, g1, b1);
+            let u = (u0 + u1) / 2;
+            let v = (v0 + v1) / 2;
+            out[o] = clamp_u8(u);
+            out[o + 1] = clamp_u8(y0);
+            out[o + 2] = clamp_u8(v);
+            out[o + 3] = clamp_u8(y1);
+            o += 4;
+            x += 2;
+        }
+    }
+}
+
+unsafe fn extract(api: &NdiApi, name: &str, url: Option<&str>, max_fps: u32) -> Result<(), String> {
     // Com a URL que a descoberta já entregou, o servidor evita um finder de ~1 s no caminho crítico.
     let cname = CString::new(name).map_err(|_| "Nome NDI inválido")?;
     let curl = if let Some(u) = url {
@@ -427,49 +550,95 @@ unsafe fn extract(api: &NdiApi, name: &str, url: Option<&str>) -> Result<(), Str
     };
     let recv = (api.recv_create)(&rc);
     if recv.is_null() { return Err("Não foi possível criar o receiver NDI".into()); }
-    let mut stdout = std::io::stdout().lock();
+    // Vídeo vai por stdout em uma thread própria. Áudio vai por stderr, em fluxo
+    // separado: o vídeo pode dar backpressure sem travar/engasgar o áudio.
+    let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(4);
+    let writer = thread::spawn(move || {
+        let mut out = std::io::stdout().lock();
+        for rec in rx {
+            if out.write_all(&rec).is_err() { break; }
+        }
+        let _ = out.flush();
+    });
+    let mut audio_out = std::io::stderr().lock();
     let mut meta_sent = false;
     let mut last_meta: Option<(i32, i32, i32, i32, u32)> = None;
+    let mut last_video_sent: Option<Instant> = None;
+    let min_interval = if max_fps > 0 { Duration::from_secs_f64(1.0 / max_fps as f64) } else { Duration::ZERO };
+    let first_frame_deadline = Instant::now() + Duration::from_secs(8);
     loop {
         let mut vf = std::mem::zeroed::<NdiVideoFrame>();
         let mut af = std::mem::zeroed::<NdiAudioFrame>();
         let t = (api.recv_capture)(recv, &mut vf, &mut af, ptr::null_mut(), 500);
+        if t == 0 && !meta_sent && Instant::now() > first_frame_deadline {
+            (api.recv_destroy)(recv);
+            return Err("NDI não entregou vídeo em 8 s (fonte offline, URL antiga ou codec não suportado)".into());
+        }
         if t == NDI_FRAME_VIDEO {
-            let cur = (vf.xres, vf.yres, vf.frame_rate_n, vf.frame_rate_d, vf.fourcc);
+            // Fontes BGRA/BGRX/RGBA/RGBX são convertidas para UYVY ainda no bridge:
+            // metade do pipe e menos conversão no FFmpeg (evita o áudio picotar).
+            let convert = matches!(vf.fourcc, NDI_FOURCC_BGRA | NDI_FOURCC_BGRX | NDI_FOURCC_RGBA | NDI_FOURCC_RGBX);
+            let out_fourcc = if convert { NDI_FOURCC_UYVY } else { vf.fourcc };
+            let cur = (vf.xres, vf.yres, vf.frame_rate_n, vf.frame_rate_d, out_fourcc);
             if !meta_sent {
-                let _ = write!(stdout, "META {} {} {} {} {}\n", vf.xres, vf.yres, vf.frame_rate_n, vf.frame_rate_d, vf.fourcc);
-                let _ = stdout.flush();
+                let text = format!("META {} {} {} {} {}\n", vf.xres, vf.yres, vf.frame_rate_n, vf.frame_rate_d, out_fourcc);
+                if tx.send(text.into_bytes()).is_err() { break; }
                 meta_sent = true;
                 last_meta = Some(cur);
             } else if last_meta != Some(cur) {
                 // Resolução/FourCC mudou (comum em NDI Webcam/Test Patterns redimensionado).
                 // Envia um registro M para o servidor reiniciar o FFmpeg com o novo formato.
-                let text = format!("{} {} {} {} {}\n", vf.xres, vf.yres, vf.frame_rate_n, vf.frame_rate_d, vf.fourcc);
-                let mut mhead = [0u8; 5];
-                mhead[0] = b'M';
-                mhead[1..].copy_from_slice(&(text.len() as u32).to_le_bytes());
-                let _ = stdout.write_all(&mhead);
-                let _ = stdout.write_all(text.as_bytes());
+                let text = format!("{} {} {} {} {}\n", vf.xres, vf.yres, vf.frame_rate_n, vf.frame_rate_d, out_fourcc);
+                let mut mrec = Vec::with_capacity(5 + text.len());
+                mrec.extend_from_slice(&[b'M', 0, 0, 0, 0]);
+                mrec[1..5].copy_from_slice(&(text.len() as u32).to_le_bytes());
+                mrec.extend_from_slice(text.as_bytes());
+                if tx.send(mrec).is_err() { break; }
                 last_meta = Some(cur);
             }
-            let bpp = if vf.fourcc == NDI_FOURCC_UYVY { 2 } else { 4 };
-            let row = vf.xres as usize * bpp;
+            // Decimação para o FPS pedido: fontes 50/60 fps não precisam atravessar o
+            // pipe em 60 fps quando o preview do navegador roda a 30 — isso economiza CPU.
+            if max_fps > 0 {
+                let now = Instant::now();
+                let due = last_video_sent.map_or(true, |t| now.duration_since(t) >= min_interval);
+                if !due {
+                    (api.recv_free_video)(recv, &vf);
+                    continue;
+                }
+                last_video_sent = Some(now);
+            }
+            let src_bpp = if convert { 4 } else if vf.fourcc == NDI_FOURCC_UYVY { 2 } else { 4 };
+            let src_row = vf.xres as usize * src_bpp;
             // Alguns senders devolvem line_stride 0 (usar a largura) ou stride negativo
             // (imagem bottom-up). Sem esse ajuste o stream desalinha e a imagem quebra.
             let raw_stride = vf.line_stride_in_bytes;
-            let stride = if raw_stride == 0 { row } else { (raw_stride.unsigned_abs() as usize).max(row) };
+            let stride = if raw_stride == 0 { src_row } else { (raw_stride.unsigned_abs() as usize).max(src_row) };
             let data = std::slice::from_raw_parts(vf.p_data, stride * vf.yres as usize);
             let mut head = [0u8; 5];
             head[0] = b'V';
-            head[1..].copy_from_slice(&(row * vf.yres as usize).to_le_bytes()[..4]);
-            if stdout.write_all(&head).is_err() { break; }
-            if stride == row && raw_stride >= 0 {
-                if stdout.write_all(data).is_err() { break; }
+            if convert {
+                let w = vf.xres as usize;
+                let h = vf.yres as usize;
+                let mut uyvy = Vec::new();
+                bgra_to_uyvy(data, stride, w, h, matches!(vf.fourcc, NDI_FOURCC_RGBA | NDI_FOURCC_RGBX), raw_stride < 0, &mut uyvy);
+                head[1..].copy_from_slice(&(uyvy.len() as u32).to_le_bytes());
+                let mut rec = Vec::with_capacity(5 + uyvy.len());
+                rec.extend_from_slice(&head);
+                rec.extend_from_slice(&uyvy);
+                let _ = tx.try_send(rec);
             } else {
-                for y in 0..vf.yres as usize {
-                    let src = if raw_stride < 0 { vf.yres as usize - 1 - y } else { y };
-                    if stdout.write_all(&data[src * stride..src * stride + row]).is_err() { return Ok(()); }
+                head[1..].copy_from_slice(&((src_row * vf.yres as usize) as u32).to_le_bytes());
+                let mut rec = Vec::with_capacity(5 + src_row * vf.yres as usize);
+                rec.extend_from_slice(&head);
+                if stride == src_row && raw_stride >= 0 {
+                    rec.extend_from_slice(data);
+                } else {
+                    for y in 0..vf.yres as usize {
+                        let src = if raw_stride < 0 { vf.yres as usize - 1 - y } else { y };
+                        rec.extend_from_slice(&data[src * stride..src * stride + src_row]);
+                    }
                 }
+                let _ = tx.try_send(rec);
             }
             (api.recv_free_video)(recv, &vf);
         } else if t == NDI_FRAME_AUDIO {
@@ -480,23 +649,32 @@ unsafe fn extract(api: &NdiApi, name: &str, url: Option<&str>) -> Result<(), Str
             let ch = af.no_channels.max(1) as usize;
             let n = af.no_samples.max(0) as usize;
             let stride = af.channel_stride_in_bytes.max(0) as usize;
-            if n > 0 && stride >= n * 4 {
+            if n > 0 && !af.p_data.is_null() {
                 let mut inter = vec![0f32; n * 2];
-                for c in 0..ch.min(2) {
-                    let plane = std::slice::from_raw_parts(af.p_data.add(c * stride) as *const f32, n);
-                    for i in 0..n { inter[i * 2 + c] = plane[i]; }
+                if stride >= n * 4 {
+                    // NDI planar (FLTp): uma stride por canal.
+                    for c in 0..ch.min(2) {
+                        let plane = std::slice::from_raw_parts(af.p_data.add(c * stride) as *const f32, n);
+                        for i in 0..n { inter[i * 2 + c] = plane[i]; }
+                    }
+                } else {
+                    // Alguns senders entregam áudio intercalado (channel_stride_in_bytes = 0).
+                    let data = std::slice::from_raw_parts(af.p_data as *const f32, n * ch);
+                    for i in 0..n {
+                        inter[i * 2] = data[i * ch];
+                        inter[i * 2 + 1] = if ch > 1 { data[i * ch + 1] } else { data[i * ch] };
+                    }
                 }
                 if ch == 1 { for i in 0..n { inter[i * 2 + 1] = inter[i * 2]; } }
-                let mut head = [0u8; 5];
-                head[0] = b'A';
-                head[1..].copy_from_slice(&(inter.len() * 4).to_le_bytes()[..4]);
-                if stdout.write_all(&head).is_err() { break; }
-                if stdout.write_all(std::slice::from_raw_parts(inter.as_ptr() as *const u8, inter.len() * 4)).is_err() { break; }
+                let bytes = std::slice::from_raw_parts(inter.as_ptr() as *const u8, inter.len() * 4);
+                if audio_out.write_all(bytes).is_err() { break; }
+                let _ = audio_out.flush();
             }
             (api.recv_free_audio)(recv, &af);
         }
-        let _ = stdout.flush();
     }
+    drop(tx);
+    let _ = writer.join();
     (api.recv_destroy)(recv);
     Ok(())
 }
@@ -505,23 +683,27 @@ unsafe fn extract(api: &NdiApi, name: &str, url: Option<&str>) -> Result<(), Str
 unsafe fn send_raw(api: &NdiApi, name: &str, width: u32, height: u32, fps: u32) -> Result<(), String> {
     let cname = CString::new(name).map_err(|_| "Nome NDI inválido".to_string())?;
     // clock_video=false: o FFmpeg já entrega a 30 fps; o relógio do NDI só adicionaria buffer.
-    let sc = NdiSendCreate { p_ndi_name: cname.as_ptr(), p_groups: ptr::null(), clock_video: 0, clock_audio: 0 };
+    let sc = NdiSendCreate { p_ndi_name: cname.as_ptr(), p_groups: ptr::null(), clock_video: 1, clock_audio: 0 };
     let send = (api.send_create)(&sc);
     if send.is_null() { return Err("Não foi possível criar o sender NDI".into()); }
     let frame_bytes = width as usize * height as usize * 2;
-    let mut bufs = [vec![0u8; frame_bytes], vec![0u8; frame_bytes]];
+    let mut bufs = [vec![0u8; frame_bytes], vec![0u8; frame_bytes], vec![0u8; frame_bytes], vec![0u8; frame_bytes]];
     let mut video = [NdiVideoFrame {
         xres: width as i32, yres: height as i32, fourcc: NDI_FOURCC_UYVY,
         frame_rate_n: fps as i32, frame_rate_d: 1, picture_aspect_ratio: 16.0 / 9.0,
         frame_format_type: NDI_FRAME_PROGRESSIVE, timecode: NDI_SEND_TIMECODE_SYNTHESIZE,
         p_data: ptr::null_mut(), line_stride_in_bytes: width as i32 * 2,
         p_metadata: ptr::null(), timestamp: 0,
-    }; 2];
+    }; 4];
     let mut audio_acc: Vec<f32> = Vec::with_capacity(8192);
     let mut planar: Vec<f32> = vec![0.0; 2 * 1600];
     let mut stdin = std::io::stdin().lock();
     let mut header = [0u8; 5];
     let mut frame = 0u64;
+    // Carimbo de 100 ns por quadro: com clock_video=0 o NDI usa este relógio, o que
+    // estabiliza o fps/sync no Studio Monitor (antes cada quadro levava timestamp 0).
+    let mut frame_ts: i64 = 0;
+    let ts_step: i64 = (10_000_000i64 / (fps.max(1) as i64)).max(1);
     println!("NDI_READY {name} {width}x{height}@{fps}");
     let _ = std::io::stdout().flush();
     loop {
@@ -530,10 +712,14 @@ unsafe fn send_raw(api: &NdiApi, name: &str, width: u32, height: u32, fps: u32) 
         if len == 0 || len > 64 * 1024 * 1024 { return Err("frame inválido".into()); }
         if header[0] == b'V' {
             if len != frame_bytes { return Err(format!("vídeo {len} != {frame_bytes}")); }
-            let b = &mut bufs[(frame as usize) & 1];
+            let b = &mut bufs[(frame as usize) & 3];
             stdin.read_exact(b).map_err(|e| format!("vídeo: {e}"))?;
-            video[(frame as usize) & 1].p_data = b.as_mut_ptr();
-            (api.send_video_async)(send, &video[(frame as usize) & 1]);
+            video[(frame as usize) & 3].p_data = b.as_mut_ptr();
+            video[(frame as usize) & 3].timestamp = frame_ts;
+            frame_ts += ts_step;
+            // Async evita bloquear o loop no envio de 720p60/1080p60; os 4 buffers
+            // mantêm a vida útil até o SDK consumir.
+            (api.send_video_async)(send, &video[(frame as usize) & 3]);
             frame += 1;
         } else if header[0] == b'A' {
             let mut raw = vec![0u8; len];
@@ -734,8 +920,9 @@ fn main() -> ExitCode {
                 ptz(&api, name, args.get(3).map(String::as_str))
             }
             "extract" => {
-                let name = match args.get(2) { Some(n) => n, None => { eprintln!("Uso: castdeck-ndi extract \"NOME\" [URL]"); return ExitCode::from(1); } };
-                extract(&api, name, args.get(3).map(String::as_str))
+                let name = match args.get(2) { Some(n) => n, None => { eprintln!("Uso: castdeck-ndi extract \"NOME\" [URL] [FPS]"); return ExitCode::from(1); } };
+                let fps = args.get(4).and_then(|s| s.parse::<u32>().ok()).unwrap_or(0);
+                extract(&api, name, args.get(3).map(String::as_str), fps)
             }
             _ => Err("Comando desconhecido. Use version, list, receive, send-test, send-raw, extract ou ptz.".into()),
         }

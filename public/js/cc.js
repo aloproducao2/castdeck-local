@@ -64,7 +64,14 @@ $('#lang').onchange = (e) => {
 };
 
 const primary = () => langs[0] || 'pt';
-const want = () => (lang && langs.includes(lang) ? lang : primary());
+const want = () => {
+  if (lang && langs.includes(lang)) return lang;
+  if (langs.includes('auto')) {
+    const lastLang = lines.length ? lines[lines.length - 1].lang : '';
+    return lastLang || primary();
+  }
+  return primary();
+};
 
 async function loadInfo() {
   try {
@@ -178,8 +185,15 @@ function ovTick() {
 setInterval(ovTick, 120);
 
 function connect() {
-  const es = new EventSource(`/api/cc/${encodeURIComponent(studioId)}/stream?k=${encodeURIComponent(key)}`);
-  es.onmessage = (e) => {
+  let revoked = false;
+  let failures = 0;
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const ws = new WebSocket(`${proto}//${location.host}/ccws?studio=${encodeURIComponent(studioId)}&k=${encodeURIComponent(key)}`);
+  ws.onopen = () => {
+    failures = 0;
+    $('#dot').classList.add('live');
+  };
+  ws.onmessage = (e) => {
     let m;
     try {
       m = JSON.parse(e.data);
@@ -230,18 +244,20 @@ function connect() {
       if (overlay) paint();
       else empty('A legenda deste estúdio foi desligada.');
     } else if (m.type === 'revoked') {
-      es.close();
+      revoked = true;
+      try { ws.close(); } catch {}
       empty('Este link foi trocado pelo estúdio. Peça o link novo.');
     }
   };
-  es.onerror = () => {
+  ws.onclose = () => {
     $('#dot').classList.remove('live');
-    // o EventSource reconecta sozinho; se o link foi recusado (403), a reconexão falha e mostramos o motivo
-    if (es.readyState === EventSource.CLOSED) {
-      fetch(`/api/cc/${encodeURIComponent(studioId)}/info?k=${encodeURIComponent(key)}`)
-        .then((r) => r.json().then((j) => (!r.ok ? empty(j.error || 'Link inválido.') : setTimeout(connect, 3000))))
-        .catch(() => setTimeout(connect, 5000));
-    }
+    if (revoked) return;
+    failures++;
+    if (failures >= 3) empty('Não foi possível conectar ao link da legenda. Verifique a internet ou peça um link novo.');
+    setTimeout(connect, Math.min(10000, 1500 * failures));
+  };
+  ws.onerror = () => {
+    $('#dot').classList.remove('live');
   };
 }
 

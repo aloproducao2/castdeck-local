@@ -2205,3 +2205,34 @@ body:has(.studio) #toasts { bottom: 112px; }
 /* Ações por destino no popover de saúde */
 .oa-acts { display: inline-flex; gap: 4px; margin-left: auto; }
 .oa-acts .btn { padding: 2px 8px; font-size: 10.5px; }
+/* Loop da fila do Playout: feedback sempre vis�vel no painel */
+.pl-loop-row{display:flex;align-items:center;gap:7px;margin:5px 0 7px}
+.pl-loop-lbl{font-size:10.5px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:var(--text-2);flex:none}
+.pl-loop-btn{flex:1 1 auto;justify-content:center;min-height:28px;font-size:11px;font-weight:700}
+.pl-loop-btn.onair{background:linear-gradient(180deg,#1f9e6a,#137a50);border-color:#2dd280;color:#fff;box-shadow:0 4px 14px -8px #2dd280}
+.pl-loop-btn.onair:hover{filter:brightness(1.08)}
+
+/* Playout: a��es do t�tulo e replay por item */
+.pl-title-acts{display:flex;align-items:center;gap:6px;flex:none}
+.pl-title-acts .btn{min-height:30px;font-size:11px;white-space:nowrap}
+.pl-item .pl-replay{border-color:color-mix(in srgb,var(--accent) 45%,var(--line));color:var(--accent-text);background:var(--accent-soft)}
+.pl-item .pl-replay:hover{filter:brightness(1.15);color:#fff}
+.pl-item .pl-replay:active{transform:scale(.94)}
+.pl-empty-acts{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;margin-top:4px}
+.pl-item .pl-replay.on{background:linear-gradient(180deg,#1f9e6a,#137a50);border-color:#2dd280;color:#fff;box-shadow:0 0 10px -2px #2dd28099}
+.pl-item.item-loop{border-color:#2dd28080;box-shadow:inset 2px 0 0 #2dd280}
+.pl-item .pl-replay.on:hover{filter:brightness(1.12)}
+
+.pl-item.item-loop{background:linear-gradient(90deg,#0f3b2b99,var(--bg-2) 55%)}
+.pl-item .pl-replay.on{font-size:13px}
+.gc-dup { position: absolute; top: 2px; right: 26px; border: 0; background: hsl(240 20% 4% / .65); color: #9ca3af; border-radius: 6px; padding: 1px 5px; font-size: 12px; cursor: pointer; z-index: 2; }
+.gc-dup:hover { color: #fff; background: hsl(250 60% 45% / .8); }
+/* Biblioteca de títulos em grade, não em carrossel */
+.gc-tpl-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; overflow: visible; padding-bottom: 2px; max-height: 272px; overflow-y: auto; }
+.gc-tpl { min-width: 0; width: 100%; padding: 5px; }
+.gc-thumb { width: 100%; height: auto; aspect-ratio: 16 / 9; }
+.gc-tpl-meta { margin-top: 3px; }
+.gc-tpl-meta b { font-size: 10.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gc-tpl-meta small { font-size: 8.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gc-lib-tools { flex-wrap: wrap; }
+.gc-lib-tools .input { flex: 1; min-width: 90px; }

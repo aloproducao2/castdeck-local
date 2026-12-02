@@ -1,22 +1,25 @@
-# Plugins
+# CastDeck Plugins
 
-Os plugins do CastDeck **não moram neste repositório**. O catálogo oficial (plugins gratuitos, código dos
-oficiais, schema, CLI de autoria, servidor MCP e CI que assina o índice) fica em:
+## OBS Studio — CastDeck PGM Source (nativo)
 
-**https://github.com/aloproducao2/castdeck-local-plugins**
+- Pasta: [`obs-castdeck-native/`](obs-castdeck-native/)
+- Status: **plugin nativo .dll** compilado com o OBS Plugin Template.
+- Instalador: [`obs-castdeck-native/dist/CastDeck-OBS-PGM-1.0.0-Setup.exe`](obs-castdeck-native/dist/CastDeck-OBS-PGM-1.0.0-Setup.exe) (Inno Setup)
+- EGM: [`obs-castdeck-native/EGM.md`](obs-castdeck-native/EGM.md)
+- Menu no OBS: **Ferramentas → CastDeck PGM Source...**
 
-Aqui no repositório do app você encontra:
+O plugin nativo consulta os estúdios do CastDeck e cria/atualiza uma Browser Source 1920×1080/60
+com áudio do programa e suporte a PGM vertical.
 
-- o **sistema de plugins** (`server/plugin-*.js`, `public/js/studio/plugins.js`);
-- o **guia do autor**: [`docs/PLUGINS-DEV.md`](../docs/PLUGINS-DEV.md);
-- o **contrato para IA/agente**: [`docs/PLUGINS-AGENTES.md`](../docs/PLUGINS-AGENTES.md);
-- o catálogo publicado: https://cast.flue.live/plugins/index.json (índice assinado com Ed25519);
-- a página pública: https://cast.flue.live/plugins.html
+### Alternativa Lua
 
-## Por que separado
+- Pasta: [`obs-castdeck/`](obs-castdeck/)
+- Status: fallback em script Lua, já instalado.
+- Não substitui o plugin nativo; serve para testes/ambientes sem o módulo.
 
-- o catálogo é **dado** (manifesto + pacotes assinados), não código do app;
-- o app continua pequeno e o catálogo evolui no seu próprio ritmo (PR + CI);
-- quem cria plugin não precisa compilar o CastDeck.
+## vMix — CastDeck vMix Bridge
 
-Se você quer **criar um plugin**, comece por https://cast.flue.live/plugins/AGENTS.md.
+- Pasta: [`vmix-castdeck/`](vmix-castdeck/)
+- Status: **implementado**; app nativo + instalador Inno Setup.
+- Instalador: [`vmix-castdeck/dist/CastDeck-VMix-Bridge-1.0.0-Setup.exe`](vmix-castdeck/dist/CastDeck-VMix-Bridge-1.0.0-Setup.exe)
+- EGM: [`vmix-castdeck/EGM.md`](vmix-castdeck/EGM.md)

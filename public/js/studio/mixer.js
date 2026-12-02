@@ -233,10 +233,15 @@ export class AudioMixer {
     return this.ccDefault ? !!this.ccDefault(id, s) : false;
   }
 
-  // vai para a legenda = legenda ligada + no ar (palco) + CC ligado; rota fixa (Replay) nunca entra
+  // vai para a legenda = legenda ligada + no ar (palco) + CC ligado; rota fixa (Replay) nunca entra.
+  // ccRoute permite fontes de áudio avulsas (entrada/PC/tela) que têm rota própria de programa.
   _ccApply(s, t = this.ctx.currentTime) {
-    const on = this.captionOn && !s.route && this.onStage.has(s.stageKey) && this.ccOf(s.id);
+    const onProgram = s.route ? !!s.route.program : this.onStage.has(s.stageKey);
+    const eligible = s.ccRoute ? onProgram : (!s.route && this.onStage.has(s.stageKey));
+    const on = this.captionOn && eligible && this.ccOf(s.id);
     s.toCaption.gain.setTargetAtTime(on ? 1 : 0, t, 0.05);
+    // valor imediato também: o CC não pode depender de um ciclo de render do WebAudio
+    s.toCaption.gain.value = on ? 1 : 0;
   }
 
   setCaptionOn(on) {
@@ -450,6 +455,18 @@ export class AudioMixer {
     return true;
   }
 
+  attachIntercomToGuest(guestId) {
+    const io = this.intercomOutputs.get(guestId);
+    const out = this.outputs.get(guestId);
+    if (!io || !out) return false;
+    try {
+      io.bus.connect(out.bus);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   removeIntercomOutput(participantId) {
     const out = this.intercomOutputs.get(participantId);
     if (!out) return;
@@ -482,6 +499,9 @@ export class AudioMixer {
     const onMonitor = monitor === null ? !!s.monitor : !!monitor;
     s.toProgram.gain.setTargetAtTime(onProgram ? 1 : 0, t, 0.02);
     s.toMonitor.gain.setTargetAtTime(onMonitor ? 1 : 0, t, 0.02);
+    // rotas de áudio avulsas precisam entrar no PGM já no primeiro quadro
+    s.toProgram.gain.value = onProgram ? 1 : 0;
+    s.toMonitor.gain.value = onMonitor ? 1 : 0;
     this._ccApply(s, t);
     this.onChange?.(id, 'route');
     return true;

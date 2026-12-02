@@ -45,6 +45,23 @@ async function idbEntries() {
 }
 
 import { confirmDialog } from '../ui.js';
+import { isDirectShowCaptureCard } from '../media.js';
+
+const STD_QUALITIES = [['720', 'HD 720p'], ['1080', 'Full HD 1080p'], ['480', 'SD 480p']];
+const CAPTURE_MODES = [
+  ['auto', 'Automático (detectar sinal SDI/HDMI)'],
+  ['1080p59.94', '1080p 59.94 fps'],
+  ['1080p60', '1080p 60 fps'],
+  ['1080p29.97', '1080p/i 29.97 fps'],
+  ['1080p30', '1080p 30 fps'],
+  ['1080p50', '1080p 50 fps'],
+  ['1080p25', '1080p/i 25 fps'],
+  ['1080p23.98', '1080p 23.98 fps'],
+  ['1080p24', '1080p 24 fps'],
+  ['720p59.94', '720p 59.94 fps'],
+  ['720p60', '720p 60 fps'],
+  ['720p50', '720p 50 fps'],
+];
 
 export function createExtras(ctx) {
   const { S, studioId, api, $, $$, esc, toast, modal, fmtBytes, listDevices, getCamera, getMic } = ctx;
@@ -61,9 +78,11 @@ export function createExtras(ctx) {
   };
 
   async function openCam(cfg, prev) {
-    const stream = prev?.stream || (await getCamera(cfg.videoId, cfg.quality));
+    const mode = cfg.quality && !['720', '1080', '480'].includes(cfg.quality) ? cfg.quality : 'auto';
+    const stream = prev?.stream || (await getCamera(cfg.videoId, cfg.quality, { label: cfg.label, mode }));
     let mic = null;
-    if (cfg.audioId) mic = await getMic(cfg.audioId).catch(() => null);
+    if (stream.getAudioTracks?.().length) mic = new MediaStream(stream.getAudioTracks());
+    else if (cfg.audioId) mic = await getMic(cfg.audioId).catch(() => null);
     return { stream, mic };
   }
 
@@ -103,16 +122,18 @@ export function createExtras(ctx) {
     if (videoId !== cur.videoId || quality !== cur.quality) {
       cur.stream?.getTracks().forEach((t) => t.stop());
       try {
-        stream = await getCamera(videoId, quality, { strict: !!videoId });
+        const mode = quality && !['720', '1080', '480'].includes(quality) ? quality : 'auto';
+        stream = await getCamera(videoId, quality, { strict: !!videoId, label: patch.label || cur.label, mode });
         finalVideoId = stream.getVideoTracks?.()[0]?.getSettings?.().deviceId || videoId;
       } catch (err) {
-        const rec = await getCamera(cur.videoId || undefined, cur.quality || '720').catch(() => null);
+        const curMode = cur.quality && !['720', '1080', '480'].includes(cur.quality) ? cur.quality : 'auto';
+        const rec = await getCamera(cur.videoId || undefined, cur.quality || '720', { label: cur.label, mode: curMode }).catch(() => null);
         if (rec) attach(cur, rec, cur.mic);
         throw err;
       }
     }
-    let mic = cur.mic;
-    if (audioId !== cur.audioId) {
+    let mic = stream.getAudioTracks?.().length ? new MediaStream(stream.getAudioTracks()) : cur.mic;
+    if (!stream.getAudioTracks?.().length && audioId !== cur.audioId) {
       mic = audioId ? await getMic(audioId).catch(() => null) : null;
       if (audioId && !mic) toast('Não foi possível abrir o áudio escolhido', 'err');
     }
@@ -171,18 +192,44 @@ export function createExtras(ctx) {
           const msg = $('#cd-msg', m);
           const sel = $('#cd-cam', m);
           const q = $('#cd-q', m);
+          const micSel = $('#cd-mic', m);
           const name = $('#cd-name', m);
+          let micTouched = !!cur?.audioId;
+          micSel.onchange = () => { micTouched = true; };
+          const currentEntry = () => vids.find((d) => d.deviceId === sel.value) || null;
           const label = () => sel.selectedOptions[0]?.textContent.replace(' (já em uso)', '') || 'Câmera';
           if (!name.value) name.placeholder = label();
+          const syncNative = () => {
+            const entry = currentEntry();
+            const isCap = isDirectShowCaptureCard(entry?.dshowName || label(), sel.value);
+            const targetKind = isCap ? 'cap' : 'std';
+            if (q.dataset.modeSet !== targetKind) {
+              const prevVal = cur?.quality || q.value;
+              const list = isCap ? CAPTURE_MODES : STD_QUALITIES;
+              const defVal = list.some(([val]) => val === prevVal) ? prevVal : (isCap ? 'auto' : '720');
+              q.innerHTML = list.map(([val, lbl]) => `<option value="${val}" ${val === defVal ? 'selected' : ''}>${esc(lbl)}</option>`).join('');
+              q.dataset.modeSet = targetKind;
+            }
+            q.disabled = false;
+            q.title = isCap ? 'Formato do sinal SDI/HDMI recebido pela placa.' : '';
+            if (isCap) msg.textContent = q.value === 'auto' ? 'Detectando sinal SDI/HDMI…' : `Placa ${q.value}…`;
+            if (!cur && isCap && !micTouched) {
+              const paired = entry?.pairedAudio || '';
+              const match = (paired && mics.find((x) => x.label.toLowerCase().includes(paired.toLowerCase())))
+                || mics.find((x) => /blackmagic|decklink|ultrastudio|intensity/i.test(x.label || ''));
+              if (match) micSel.value = match.deviceId;
+            }
+          };
           const load = async () => {
             const seq = ++loadSeq;
             msg.textContent = 'Carregando prévia…';
             msg.hidden = false;
             stopPreview();
             const open = async () => {
+              const mode = q.value && !['720', '1080', '480'].includes(q.value) ? q.value : 'auto';
               return cur && sel.value === cur.videoId && q.value === cur.quality && !releasedCur
                 ? cur.stream
-                : await getCamera(sel.value || undefined, q.value, { strict: !!sel.value });
+                : await getCamera(sel.value || undefined, q.value, { strict: !!sel.value, label: label(), mode });
             };
             try {
               let next;
@@ -215,9 +262,11 @@ export function createExtras(ctx) {
           };
           sel.onchange = () => {
             if (!name.value) name.placeholder = label();
+            syncNative();
             load();
           };
           q.onchange = load;
+          syncNative();
           load();
           $('#cd-ok', m).onclick = () => {
             if (!preview) return toast('Escolha uma câmera que funcione', 'err');
@@ -233,7 +282,8 @@ export function createExtras(ctx) {
     stopPreview();
     if (!res) {
       if (cur && releasedCur) {
-        const rec = await getCamera(cur.videoId || undefined, cur.quality || '720').catch(() => null);
+        const curMode = cur.quality && !['720', '1080', '480'].includes(cur.quality) ? cur.quality : 'auto';
+        const rec = await getCamera(cur.videoId || undefined, cur.quality || '720', { label: cur.label, mode: curMode }).catch(() => null);
         if (rec) attach(cur, rec, cur.mic);
       }
       return;

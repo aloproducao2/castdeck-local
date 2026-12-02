@@ -4,10 +4,25 @@
 // O bridge é experimental; nada é enviado automaticamente e o host sempre aprova o que vai ao ar.
 import { $, esc, icons, toast, confirmDialog } from '../ui.js';
 import { makeQR } from './qr.js';
+import { paintWidgetPreview } from './widgets-draw.js';
 
 const fmtTime = (t) => new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+const safeDisplayName = (name, fallback = 'Contato do WhatsApp') => {
+  const s = String(name ?? '').trim();
+  if (!s) return fallback;
+  const digits = s.replace(/\D/g, '');
+  if (digits.length >= 8 && /^[+\d\s().-]+$/.test(s)) return fallback;
+  return s;
+};
 const kindLabel = { text: 'Texto', image: 'Imagem', audio: 'Áudio', video: 'Vídeo', document: 'Arquivo', sticker: 'Figurinha', unsupported: 'Mídia' };
 const PUBLIC_TEXT = 'Mande sua mensagem para o programa';
+const RECEIVE_FIELDS = [
+  ['audio', 'Áudios'],
+  ['image', 'Imagens'],
+  ['video', 'Vídeos'],
+  ['sticker', 'Figurinhas'],
+];
+
 
 function drawQr(canvas, text) {
   if (!canvas || !text) return;
@@ -33,11 +48,11 @@ function drawQr(canvas, text) {
   }
 }
 
-export function createWhatsApp({ S, api, modal, messages }) {
+export function createWhatsApp({ S, comp, api, modal, messages }) {
   let open = false;
   let panel = null;
   let busy = false;
-  let wa = { status: 'off', qr: null, messages: [], chats: [], account: null, error: null };
+  let wa = { status: 'off', qr: null, messages: [], chats: [], account: null, error: null, settings: { audio: true, image: true, video: true, sticker: true } };
   let chatFilter = 'all';
   let search = '';
   let publicOn = false;
@@ -46,15 +61,57 @@ export function createWhatsApp({ S, api, modal, messages }) {
   let typeFilter = 'all';
   const seenInbox = new Set();
   const preview = { audio: null, id: null, name: '', playing: false };
+  const waSettings = () => (wa.settings ||= { audio: true, image: true, video: true, sticker: true });
+  function receiveSettingsHtml() {
+    const s = waSettings();
+    return `<details class="wa-receive"><summary>Receber do WhatsApp</summary><div class="wa-receive-grid">${RECEIVE_FIELDS.map(([k, label]) => `<label class="check wa-receive-item"><span>${label}</span><span class="switch"><input type="checkbox" data-wa-receive="${k}" ${s[k] !== false ? 'checked' : ''}><span></span></span></label>`).join('')}</div><small class="hint">Desligado = novas mensagens desse tipo não entram na caixa nem baixam mídia.</small></details>`;
+  }
+  async function setReceive(kind, enabled) {
+    try {
+      const s = await api('/whatsapp/settings', { method: 'PUT', body: { [kind]: !!enabled } });
+      wa.settings = s || waSettings();
+      toast(`${kind === 'audio' ? 'Áudios' : kind === 'image' ? 'Imagens' : kind === 'video' ? 'Vídeos' : 'Figurinhas'} ${enabled ? 'ativados' : 'desativados'} no WhatsApp`, 'ok');
+      if (open) render();
+      renderPanel();
+    } catch (e) {
+      toast('WhatsApp: ' + (e.message || e.name), 'err');
+      if (open) render();
+      renderPanel();
+    }
+  }
   const fmtAudioTime = (s) => `${Math.floor((Number(s) || 0) / 60)}:${String(Math.floor((Number(s) || 0) % 60)).padStart(2, '0')}`;
 
   const msgList = () => (wa.messages || []).slice().sort((a, b) => b.at - a.at);
   const chats = () => {
     const map = new Map();
-    for (const c of wa.chats || []) map.set(c.id, c);
-    for (const m of wa.messages || []) if (!map.has(m.chatId)) map.set(m.chatId, { id: m.chatId, name: m.chatName || m.name, group: m.group, at: m.at });
+    for (const c of wa.chats || []) map.set(c.id, { ...c, name: safeDisplayName(c.name, c.group ? 'Grupo do WhatsApp' : 'Contato do WhatsApp') });
+    for (const m of wa.messages || []) if (!map.has(m.chatId)) map.set(m.chatId, { id: m.chatId, name: safeDisplayName(m.chatName || m.name, m.group ? 'Grupo do WhatsApp' : 'Contato do WhatsApp'), group: m.group, at: m.at });
     return [...map.values()].sort((a, b) => (b.at || 0) - (a.at || 0));
   };
+  // Atualiza os cartões sem derrubar a lista inteira a cada mensagem nova. Isso
+  // evita o "pisca" quando chegam várias figurinhas/áudios em sequência.
+  function syncCards(container, list, decorate, limit = 60) {
+    if (!container) return;
+    const desired = list.slice(0, limit);
+    const filterKey = `${chatFilter}|${typeFilter}|${search}|${messages?.airId || ''}`;
+    const ids = desired.map((m) => m.id).join('|');
+    const key = filterKey + '#' + ids;
+    if (container.dataset.waCardsKey === key) return;
+    const current = [...container.querySelectorAll('.msg-item')];
+    const currentIds = current.map((el) => el.dataset.id);
+    const canPrepend = container.dataset.waCardsFilter === filterKey
+      && desired.length > current.length
+      && currentIds.every((id) => desired.some((m) => m.id === id));
+    if (canPrepend) {
+      const have = new Set(currentIds);
+      const added = desired.filter((m) => !have.has(m.id));
+      container.prepend(...added.map((m) => decorate(m, messages.makeItem(m))));
+    } else {
+      container.replaceChildren(...desired.map((m) => decorate(m, messages.makeItem(m))));
+    }
+    container.dataset.waCardsKey = key;
+    container.dataset.waCardsFilter = filterKey;
+  }
   const waItems = () => messages?.items?.({ source: 'whatsapp' }) || [];
   const panelVisible = () => S.tab === 'whatsapp' || !!window.__castdeck?.floatWins?.has?.('whatsapp');
 
@@ -62,9 +119,11 @@ export function createWhatsApp({ S, api, modal, messages }) {
     const q = search.toLowerCase();
     return waItems().filter((m) => {
       if (chatFilter !== 'all' && m.sender !== chatFilter) return false;
+      const media = m.kind === 'image' || m.kind === 'video' || m.kind === 'sticker';
       if (typeFilter === 'audio' && !m.audio) return false;
-      if (typeFilter === 'text' && m.audio) return false;
-      return !q || `${m.name || ''} ${m.text || ''}`.toLowerCase().includes(q);
+      if (typeFilter === 'text' && (m.audio || media)) return false;
+      if (typeFilter === 'media' && !media) return false;
+      return !q || `${m.name || ''} ${m.text || ''} ${kindLabel[m.kind] || ''}`.toLowerCase().includes(q);
     });
   }
 
@@ -152,7 +211,7 @@ export function createWhatsApp({ S, api, modal, messages }) {
     a.preload = 'metadata';
     preview.audio = a;
     preview.id = m.id;
-    preview.name = m.name || m.chatName || 'Áudio do WhatsApp';
+    preview.name = safeDisplayName(m.name || m.chatName, 'Contato do WhatsApp');
     preview.playing = false;
     a.onplay = () => { preview.playing = true; paintPreviewDocks(); refreshListenButtons(); };
     a.onpause = () => { preview.playing = false; paintPreviewDocks(); refreshListenButtons(); };
@@ -211,7 +270,7 @@ export function createWhatsApp({ S, api, modal, messages }) {
 
   function statusPill() {
     const labels = { off: 'Desconectado', qr: 'Aguardando QR', connecting: 'Conectando', connected: 'Conectado', error: 'Erro', 'logged-out': 'Sessão encerrada' };
-    const kind = wa.status === 'connected' ? 'ok' : wa.status === 'qr' || wa.status === 'connecting' ? 'warn' : wa.status === 'error' ? 'err' : '';
+    const kind = wa.status === 'connected' ? 'ok' : wa.status === 'qr' || wa.status === 'connecting' ? 'warn' : wa.status === 'error' || wa.status === 'logged-out' ? 'err' : '';
     return `<span class="wa-pill ${kind}"><i></i>${labels[wa.status] || wa.status}</span>`;
   }
 
@@ -221,16 +280,21 @@ export function createWhatsApp({ S, api, modal, messages }) {
     for (const m of msgList().slice().reverse()) {
       if (seenInbox.has(m.id)) continue;
       seenInbox.add(m.id);
+      if (m.kind && m.kind !== 'text' && waSettings()[m.kind] === false) continue;
       if (!m.text && !m.audio && !m.mediaUrl) continue;
       messages.external({
         id: `wa:${m.id}`,
         chatId: m.chatId,
-        name: m.name || m.chatName || 'WhatsApp',
-        chatName: m.chatName || '',
+        name: safeDisplayName(m.name || m.chatName, 'Contato do WhatsApp'),
+        chatName: safeDisplayName(m.chatName, ''),
         text: m.text || '',
         dur: m.dur || 0,
         audio: !!m.audio,
         src: m.mediaUrl || '',
+        kind: m.kind || (m.audio ? 'audio' : 'text'),
+        mediaMime: m.mediaMime || '',
+        mediaW: m.mediaW || 0,
+        mediaH: m.mediaH || 0,
         at: m.at,
         source: 'whatsapp',
       });
@@ -287,6 +351,7 @@ export function createWhatsApp({ S, api, modal, messages }) {
           </div>
           <div class="wa-rail-pane ${railView === 'conn' ? 'active' : ''}" id="wa-pane-conn">
             <div class="wa-account" id="wa-account"></div>
+            ${receiveSettingsHtml()}
             <div class="wa-qr-wrap" id="wa-qr-wrap"></div>
             <div class="wa-rail-actions" id="wa-rail-actions"></div>
             <div class="wa-public" id="wa-public"></div>
@@ -305,6 +370,7 @@ export function createWhatsApp({ S, api, modal, messages }) {
             <button type="button" data-wa-filter="all" class="${typeFilter === 'all' ? 'active' : ''}">Todos</button>
             <button type="button" data-wa-filter="text" class="${typeFilter === 'text' ? 'active' : ''}">Texto</button>
             <button type="button" data-wa-filter="audio" class="${typeFilter === 'audio' ? 'active' : ''}">Áudios</button>
+            <button type="button" data-wa-filter="media" class="${typeFilter === 'media' ? 'active' : ''}">Mídia</button>
           </div>
           <div class="wa-list wa-cards" id="wa-list"></div>
           <div class="wa-preview" id="wa-preview" hidden></div>
@@ -339,6 +405,8 @@ export function createWhatsApp({ S, api, modal, messages }) {
       el.innerHTML = `<div class="wa-connected"><span class="wa-big-dot"></span><b>Conectado</b><small>Mensagens chegando no host</small></div>`;
     } else if (wa.status === 'connecting') {
       el.innerHTML = `<div class="wa-connecting"><span class="wa-spin"></span>Preparando o bridge…</div>`;
+    } else if (wa.status === 'logged-out' || wa.status === 'error') {
+      el.innerHTML = `<div class="wa-off"><span class="wa-off-ico">⚠</span><b>${wa.status === 'error' ? 'Erro no WhatsApp' : 'Sessão encerrada'}</b><small>${esc(wa.error || 'A sessão anterior não existe mais. Conecte para gerar um QR novo.')}</small></div>`;
     } else {
       el.innerHTML = `<div class="wa-off"><span class="wa-off-ico">${icons.chat}</span><b>WhatsApp desconectado</b><small>Conecte um número de teste. Use somente leitura.</small></div>`;
     }
@@ -350,16 +418,23 @@ export function createWhatsApp({ S, api, modal, messages }) {
     if (wa.status === 'connected') {
       el.innerHTML = `<button class="btn sm" id="wa-disconnect">Desconectar</button><button class="btn sm ghost" id="wa-logout">Sair da sessão</button>`;
     } else if (wa.status === 'qr' || wa.status === 'connecting') {
-      el.innerHTML = `<button class="btn sm ghost" id="wa-disconnect">Cancelar</button>`;
+      el.innerHTML = `<button class="btn sm ghost" id="wa-disconnect">Cancelar</button><button class="btn sm ghost" id="wa-reset" title="Apaga as credenciais locais e gera outro QR">Limpar sessão</button>`;
     } else {
-      el.innerHTML = `<button class="btn primary sm" id="wa-connect">Conectar WhatsApp</button>`;
+      el.innerHTML = `<button class="btn primary sm" id="wa-connect">Conectar WhatsApp</button>${wa.status === 'logged-out' || wa.status === 'error' ? '<button class="btn sm ghost" id="wa-reset" title="Apaga as credenciais antigas">Limpar sessão</button>' : ''}`;
     }
     el.querySelector('#wa-connect')?.addEventListener('click', () => act(() => api('/whatsapp/connect', { method: 'POST' })));
     el.querySelector('#wa-disconnect')?.addEventListener('click', () => act(() => api('/whatsapp/disconnect', { method: 'POST' })));
+    el.querySelector('#wa-reset')?.addEventListener('click', () => resetSession());
     el.querySelector('#wa-logout')?.addEventListener('click', async () => {
       if (!(await confirmDialog('Desconectar este WhatsApp e apagar a sessão local?\n\nVocê precisará ler um novo QR Code.', { ok: 'Sair da sessão', danger: true }))) return;
       act(() => api('/whatsapp/logout', { method: 'POST' }));
     });
+  }
+
+  async function resetSession() {
+    if (!(await confirmDialog('Apagar a sessão local do WhatsApp e gerar um QR novo?\n\nIsso remove as credenciais antigas e evita reconectar uma sessão fantasma.', { ok: 'Limpar sessão', danger: true }))) return;
+    await act(() => api('/whatsapp/logout', { method: 'POST' }));
+    await act(() => api('/whatsapp/connect', { method: 'POST' }));
   }
 
   function renderPublic() {
@@ -370,9 +445,39 @@ export function createWhatsApp({ S, api, modal, messages }) {
       el.innerHTML = '';
       return;
     }
-    el.innerHTML = `<div class="wa-public-card"><span class="wa-kicker">QR DO PÚBLICO</span><canvas id="wa-pub-cv"></canvas><b>Mande sua mensagem</b><small>Aponte a câmera: abre a conversa no WhatsApp conectado.</small><button class="btn sm ${publicOn ? 'danger' : 'primary'}" id="wa-pub-toggle">${publicOn ? 'Tirar QR do ar' : 'Mostrar no programa'}</button></div>`;
+    const layout = messages?.qrLayout?.() || { pos: 'br', size: 100, offsetX: 0, offsetY: 0 };
+    const posOpts = [['tl', 'Cima esq.'], ['tr', 'Cima dir.'], ['ml', 'Meio esq.'], ['mr', 'Meio dir.'], ['bl', 'Baixo esq.'], ['br', 'Baixo dir.']]
+      .map(([v, l]) => `<option value="${v}" ${layout.pos === v ? 'selected' : ''}>${l}</option>`).join('');
+    el.innerHTML = `<div class="wa-public-card"><span class="wa-kicker">QR DO PÚBLICO</span><canvas id="wa-pub-cv"></canvas><b>Mande sua mensagem</b><small>Aponte a câmera: abre a conversa no WhatsApp conectado.</small><button class="btn sm ${publicOn ? 'danger' : 'primary'}" id="wa-pub-toggle">${publicOn ? 'Tirar QR do ar' : 'Mostrar no programa'}</button>
+      <details class="wa-qr-layout" style="margin-top:8px;width:100%"><summary style="cursor:pointer;font-size:10px;color:var(--text-2)">Posição e tamanho do QR no vídeo</summary>
+        <div style="display:grid;gap:6px;margin-top:6px">
+          <select class="input" id="wa-qrpos" title="Posição do QR no vídeo">${posOpts}</select>
+          <label style="display:grid;gap:2px;font-size:10px;color:var(--text-2)">Tamanho <b id="wa-qrsize-v">${layout.size}%</b><input type="range" id="wa-qrsize" min="55" max="180" step="5" value="${layout.size}"></label>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
+            <label style="display:grid;gap:2px;font-size:10px;color:var(--text-2)">Horizontal <b id="wa-qrx-v">${layout.offsetX}%</b><input type="range" id="wa-qrx" min="-40" max="40" step="1" value="${layout.offsetX}"></label>
+            <label style="display:grid;gap:2px;font-size:10px;color:var(--text-2)">Vertical <b id="wa-qry-v">${layout.offsetY}%</b><input type="range" id="wa-qry" min="-40" max="40" step="1" value="${layout.offsetY}"></label>
+          </div>
+          <div class="wa-qr-pgm"><span>Prévia no PGM</span><canvas id="wa-qr-pgm" width="400" height="225"></canvas></div>
+        </div>
+      </details></div>`;
     drawQr(el.querySelector('#wa-pub-cv'), url);
+    const paintPgm = () => {
+      const cv = el.querySelector('#wa-qr-pgm');
+      const l = messages?.qrLayout?.() || layout;
+      if (cv) paintWidgetPreview(cv, comp, 'msgqr', { url, title: 'Mande sua mensagem', size: l.size, offsetX: l.offsetX, offsetY: l.offsetY }, l.pos || 'br');
+    };
+    paintPgm();
     el.querySelector('#wa-pub-toggle').onclick = togglePublicQr;
+    const apply = () => {
+      const c = messages?.setQrLayout?.({ pos: el.querySelector('#wa-qrpos').value, size: +el.querySelector('#wa-qrsize').value, offsetX: +el.querySelector('#wa-qrx').value, offsetY: +el.querySelector('#wa-qry').value });
+      if (c) {
+        el.querySelector('#wa-qrsize-v').textContent = (c.qrSize ?? 100) + '%';
+        el.querySelector('#wa-qrx-v').textContent = (c.qrOffsetX || 0) + '%';
+        el.querySelector('#wa-qry-v').textContent = (c.qrOffsetY || 0) + '%';
+      }
+      paintPgm();
+    };
+    for (const id of ['#wa-qrpos', '#wa-qrsize', '#wa-qrx', '#wa-qry']) el.querySelector(id)?.addEventListener(id === '#wa-qrpos' ? 'change' : 'input', apply);
   }
 
   function renderChats() {
@@ -382,7 +487,7 @@ export function createWhatsApp({ S, api, modal, messages }) {
     const list = chats();
     el.innerHTML = list.length
       ? `<button class="wa-chat ${chatFilter === 'all' ? 'active' : ''}" data-chat="all"><span>Todas</span><b>${all.length}</b></button>` +
-        list.map((c) => `<button class="wa-chat ${chatFilter === c.id ? 'active' : ''}" data-chat="${esc(c.id)}"><span>${c.group ? '▣ ' : ''}${esc(c.name || c.id)}</span><b>${all.filter((m) => m.sender === c.id).length}</b></button>`).join('')
+        list.map((c) => `<button class="wa-chat ${chatFilter === c.id ? 'active' : ''}" data-chat="${esc(c.id)}"><span>${c.group ? '▣ ' : ''}${esc(safeDisplayName(c.name, c.group ? 'Grupo do WhatsApp' : 'Contato do WhatsApp'))}</span><b>${all.filter((m) => m.sender === c.id).length}</b></button>`).join('')
       : `<p class="wa-muted">As conversas aparecem quando chegarem mensagens.</p>`;
     for (const b of el.querySelectorAll('[data-chat]')) b.onclick = () => { chatFilter = b.dataset.chat; renderChats(); renderList(); };
   }
@@ -395,12 +500,14 @@ export function createWhatsApp({ S, api, modal, messages }) {
     if (count) count.textContent = `${list.length} mensagem${list.length === 1 ? '' : 's'}`;
     paintFilterButtons();
     if (!list.length) {
-      const empty = typeFilter === 'audio' ? 'Nenhum áudio neste filtro.' : typeFilter === 'text' ? 'Nenhum texto neste filtro.' : 'Nenhuma mensagem aqui.';
+      const empty = typeFilter === 'audio' ? 'Nenhum áudio neste filtro.' : typeFilter === 'media' ? 'Nenhuma imagem ou vídeo neste filtro.' : typeFilter === 'text' ? 'Nenhum texto neste filtro.' : 'Nenhuma mensagem aqui.';
       panelEl.innerHTML = `<div class="wa-empty"><span>${icons.inbox}</span><b>${empty}</b><small>${waItems().length ? 'Troque o filtro ou a conversa.' : 'Quando alguém mandar uma mensagem, ela aparece nesta lista.'}</small></div>`;
+      delete panelEl.dataset.waCardsKey;
+      delete panelEl.dataset.waCardsFilter;
       paintPreviewDocks();
       return;
     }
-    panelEl.replaceChildren(...list.map((m) => decorateCard(m, messages.makeItem(m))));
+    syncCards(panelEl, list, (m, el) => decorateCard(m, el));
     paintPreviewDocks();
   }
 
@@ -433,20 +540,27 @@ export function createWhatsApp({ S, api, modal, messages }) {
       const next = await api('/whatsapp/status');
       if (next) {
         pollFails = 0;
-        const before = `${wa.messages?.length}|${wa.status}|${wa.qr || ''}|${wa.chats?.length}`;
         const prevStatus = wa.status;
+        const prevQr = wa.qr;
+        const prevChats = wa.chats?.length || 0;
+        const structural = prevStatus !== next.status || prevQr !== next.qr || prevChats !== (next.chats?.length || 0);
         wa = next;
         if (open && prevStatus !== wa.status) railView = wa.status === 'connected' ? 'chats' : wa.status === 'qr' || wa.status === 'off' ? 'conn' : railView;
-        const after = `${wa.messages?.length}|${wa.status}|${wa.qr || ''}|${wa.chats?.length}`;
-        const changed = before !== after;
         if (publicOn && !publicUrl()) {
           publicOn = false;
           messages?.hideQr?.();
         }
         ingestInbox();
-        if (open && (changed || !panel?.querySelector('#wa-list')?.childElementCount)) render();
-        // Não reconstrói o painel a cada 1,8 s: isso engolia cliques e reiniciava a sensação de foco.
-        if (panelVisible() && (changed || !document.querySelector('#panel-whatsapp .wa-panel-head'))) renderPanel();
+        if (open) {
+          if (structural || !panel?.querySelector('#wa-list')?.childElementCount) render();
+          else { renderChats(); renderList(); }
+        }
+        // Só reconstrói o painel inteiro quando o estado/conexão muda. Mensagens
+        // novas atualizam os cartões sem derrubar vídeos/figurinhas da lista.
+        if (panelVisible()) {
+          if (structural || !document.querySelector('#panel-whatsapp .wa-panel-head')) renderPanel();
+          else updatePanelCards();
+        }
       }
     } catch (e) {
       pollFails += 1;
@@ -463,12 +577,17 @@ export function createWhatsApp({ S, api, modal, messages }) {
     }
   }
 
+  let acting = false;
   async function act(fn) {
+    if (acting) return;
+    acting = true;
     try {
       await fn();
       await poll();
     } catch (e) {
       toast('WhatsApp: ' + (e.message || e.name), 'err');
+    } finally {
+      acting = false;
     }
   }
 
@@ -485,12 +604,14 @@ export function createWhatsApp({ S, api, modal, messages }) {
     if (chatsWith && chatsWith.value !== chatFilter) chatsWith.value = chatFilter;
     paintFilterButtons();
     if (!list.length) {
-      const empty = typeFilter === 'audio' ? 'Nenhum áudio neste filtro.' : typeFilter === 'text' ? 'Nenhum texto neste filtro.' : 'Nenhuma mensagem ainda.';
+      const empty = typeFilter === 'audio' ? 'Nenhum áudio neste filtro.' : typeFilter === 'media' ? 'Nenhuma imagem ou vídeo neste filtro.' : typeFilter === 'text' ? 'Nenhum texto neste filtro.' : 'Nenhuma mensagem ainda.';
       cards.innerHTML = `<div class="wa-empty"><span>${icons.inbox}</span><b>${empty}</b><small>${waItems().length ? 'Troque o filtro, a conversa ou a busca.' : 'As mensagens aparecem aqui quando chegarem.'}</small></div>`;
+      delete cards.dataset.waCardsKey;
+      delete cards.dataset.waCardsFilter;
       paintPreviewDocks();
       return;
     }
-    cards.replaceChildren(...list.slice(0, 60).map((m) => decorateCard(m, messages.makeItem(m))));
+    syncCards(cards, list, (m, el) => decorateCard(m, el), 60);
     paintPreviewDocks();
   }
 
@@ -518,11 +639,12 @@ export function createWhatsApp({ S, api, modal, messages }) {
         ${wa.status === 'connected'
           ? `<button class="btn sm" id="wp-disconnect">Desconectar</button>${isPopout ? '' : '<button class="btn sm ghost" id="wp-modal">Abrir caixa de entrada</button>'}`
           : wa.status === 'qr' || wa.status === 'connecting'
-            ? '<button class="btn sm ghost" id="wp-disconnect">Cancelar</button>'
-            : `<button class="btn sm primary" id="wp-connect">Conectar WhatsApp</button>${isPopout ? '' : '<button class="btn sm ghost" id="wp-modal">Abrir painel</button>'}`}
+            ? '<button class="btn sm ghost" id="wp-disconnect">Cancelar</button><button class="btn sm ghost" id="wp-reset">Limpar sessão</button>'
+            : `<button class="btn sm primary" id="wp-connect">Conectar WhatsApp</button>${wa.status === 'logged-out' || wa.status === 'error' ? '<button class="btn sm ghost" id="wp-reset">Limpar sessão</button>' : ''}${isPopout ? '' : '<button class="btn sm ghost" id="wp-modal">Abrir painel</button>'}`}
         ${isPopout ? '' : '<button class="btn sm ghost" id="wp-detach" title="Abrir em outra janela/monitor">⧉ Outra janela</button>'}
         <button class="btn sm ghost" id="wp-clear" title="Apagar mensagens recebidas do WhatsApp">Limpar</button>
       </div>
+      ${receiveSettingsHtml()}
       ${wa.status === 'qr' && wa.qr ? `<div class="wa-panel-card wa-panel-qr"><canvas id="wa-panel-conn-qr"></canvas><small>WhatsApp → Aparelhos conectados</small></div>` : ''}
       ${url ? `<details class="wa-panel-details" ${publicOn ? 'open' : ''}><summary>QR do público · mostrar no programa</summary><div class="wa-panel-public"><canvas id="wa-panel-pub-qr"></canvas><div class="wa-panel-public-txt"><b>Mande sua mensagem</b><small>O público lê e cai no WhatsApp conectado.</small><button class="btn sm ${publicOn ? 'danger' : 'primary'}" id="wp-public-toggle">${publicOn ? 'Tirar do ar' : 'Mostrar no programa'}</button></div></div></details>` : ''}
       <div class="wa-panel-tools">
@@ -531,10 +653,11 @@ export function createWhatsApp({ S, api, modal, messages }) {
           <button type="button" data-wa-filter="all" class="${typeFilter === 'all' ? 'active' : ''}">Todos</button>
           <button type="button" data-wa-filter="text" class="${typeFilter === 'text' ? 'active' : ''}">Texto</button>
           <button type="button" data-wa-filter="audio" class="${typeFilter === 'audio' ? 'active' : ''}">Áudios</button>
+          <button type="button" data-wa-filter="media" class="${typeFilter === 'media' ? 'active' : ''}">Mídia</button>
         </div>
         <select class="input" id="wa-panel-chat" title="Filtrar por conversa">
           <option value="all">Todas as conversas</option>
-          ${chatList.map((c) => `<option value="${esc(c.id)}" ${chatFilter === c.id ? 'selected' : ''}>${c.group ? '▣ ' : ''}${esc(c.name || c.id)}</option>`).join('')}
+          ${chatList.map((c) => `<option value="${esc(c.id)}" ${chatFilter === c.id ? 'selected' : ''}>${c.group ? '▣ ' : ''}${esc(safeDisplayName(c.name, c.group ? 'Grupo do WhatsApp' : 'Contato do WhatsApp'))}</option>`).join('')}
         </select>
         <button class="btn sm ghost icon" id="wp-refresh" title="Atualizar">↻</button>
       </div>
@@ -558,11 +681,15 @@ export function createWhatsApp({ S, api, modal, messages }) {
     });
     p.querySelector('#wp-connect')?.addEventListener('click', () => act(() => api('/whatsapp/connect', { method: 'POST' })));
     p.querySelector('#wp-disconnect')?.addEventListener('click', () => act(() => api('/whatsapp/disconnect', { method: 'POST' })));
+    p.querySelector('#wp-reset')?.addEventListener('click', resetSession);
     p.querySelector('#wp-modal')?.addEventListener('click', openPanel);
     p.querySelector('#wp-detach')?.addEventListener('click', detach);
     p.querySelector('#wp-clear')?.addEventListener('click', clearReceived);
     p.querySelector('#wp-public-toggle')?.addEventListener('click', togglePublicQr);
     p.querySelector('#wp-refresh')?.addEventListener('click', poll);
+    p.querySelectorAll('[data-wa-receive]').forEach((input) => {
+      input.onchange = () => setReceive(input.dataset.waReceive, input.checked);
+    });
     if (hadSearchFocus) {
       const input = p.querySelector('#wa-panel-search');
       input?.focus();
@@ -588,6 +715,9 @@ export function createWhatsApp({ S, api, modal, messages }) {
         m.querySelectorAll('[data-wa-filter]').forEach((b) => {
           b.onclick = () => setTypeFilter(b.dataset.waFilter);
         });
+        m.querySelectorAll('[data-wa-receive]').forEach((input) => {
+          input.onchange = () => setReceive(input.dataset.waReceive, input.checked);
+        });
         m.querySelector('#wa-refresh').onclick = poll;
         m.querySelector('#wa-detach')?.addEventListener('click', detach);
         m.querySelector('#wa-clear')?.addEventListener('click', clearReceived);
@@ -611,7 +741,7 @@ export function createWhatsApp({ S, api, modal, messages }) {
       renderChats();
       renderList();
     }
-    if (panelVisible()) renderPanel();
+    if (panelVisible()) updatePanelCards();
   });
 
   // O poll começa junto com o estúdio: as mensagens entram na aba Mensagens mesmo com a modal fechada.

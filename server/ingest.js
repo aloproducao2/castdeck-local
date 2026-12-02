@@ -105,6 +105,7 @@ export class Ingest {
         return {
           key: src.key,
           name: src.name,
+          kind: src.kind || '',
           live,
           protocol: p?.source?.type ? (/rtmp/i.test(p.source.type) ? 'RTMP' : /srt/i.test(p.source.type) ? 'SRT' : p.source.type) : null,
           video,
@@ -145,15 +146,15 @@ export class Ingest {
   }
 
   // ---------- fontes ----------
-  addSource(name) {
+  addSource(name, { api = true, kind = '' } = {}) {
     const { sources } = this.cfg();
     if (sources.length >= MAX_SOURCES) throw new Error(`Máximo de ${MAX_SOURCES} entradas.`);
     let key = newKey();
     while (sources.some((s) => s.key === key)) key = newKey();
-    const src = { key, name: cleanName(name, sources.length + 1) };
+    const src = { key, name: cleanName(name, sources.length + 1), ...(kind ? { kind } : {}) };
     this.save({ sources: [...sources, src] });
     this.writeConfig();
-    this.apiPath('add', key);
+    if (api) this.apiPath('add', key);
     return src;
   }
   renameSource(key, name) {
@@ -164,13 +165,15 @@ export class Ingest {
     this.save({ sources });
     return sources[i];
   }
-  removeSource(key) {
+  async removeSource(key, { force = false } = {}) {
     const { sources } = this.cfg();
-    if (!sources.some((s) => s.key === key)) return false;
-    this.save({ sources: sources.filter((s) => s.key !== key) });
+    const exists = sources.some((s) => s.key === key);
+    if (!exists && !force) return false;
+    if (exists) this.save({ sources: sources.filter((s) => s.key !== key) });
     this.stopConv(key);
     this.writeConfig();
-    this.apiPath('delete', key);
+    // force garante que uma entrada NDI que ficou no MediaMTX sem estar no cfg também saia.
+    await this.apiPath('delete', key);
     return true;
   }
 
@@ -268,11 +271,21 @@ export class Ingest {
 
   // O MediaMTX recarrega o arquivo sozinho, mas pela API a mudança vale na hora (e não derruba as outras fontes)
   async apiPath(op, key) {
-    if (this.status !== 'on') return;
-    try {
-      const url = `http://127.0.0.1:${API_PORT}/v3/config/paths/${op}/${encodeURIComponent(key)}`;
-      await fetch(url, { method: op === 'add' ? 'POST' : 'DELETE', headers: { 'Content-Type': 'application/json' }, body: op === 'add' ? '{}' : undefined, signal: AbortSignal.timeout(3000) });
-    } catch {}
+    if (this.status !== 'on') return false;
+    const url = `http://127.0.0.1:${API_PORT}/v3/config/paths/${op}/${encodeURIComponent(key)}`;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const r = await fetch(url, { method: op === 'add' ? 'POST' : 'DELETE', headers: { 'Content-Type': 'application/json' }, body: op === 'add' ? '{}' : undefined, signal: AbortSignal.timeout(3000) });
+        if (r.ok) return true;
+        // add idempotente e delete de caminho que já saiu
+        if (op === 'add' && r.status === 409) return true;
+        if (op === 'delete' && r.status === 404) return true;
+        if (attempt < 2) await new Promise((res) => setTimeout(res, 180 * (attempt + 1)));
+      } catch {
+        if (attempt < 2) await new Promise((res) => setTimeout(res, 180 * (attempt + 1)));
+      }
+    }
+    return false;
   }
 
   // processo antigo que ficou para trás (servidor encerrado à força): segura as portas e impede de ligar de novo

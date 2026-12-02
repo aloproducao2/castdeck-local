@@ -26,7 +26,7 @@ export function buildTauriLauncher(serverExe, outPath) {
 
   console.log('🦀 Compilando lançador nativo em Rust (Tauri 2.0)...');
   const tauriDir = path.resolve('src-tauri');
-  
+
   // Compila o binário em release
   const res = spawnSync(cargo, ['build', '--release'], {
     cwd: tauriDir,

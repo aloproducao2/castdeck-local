@@ -28,6 +28,12 @@ y multistream sin depender de una suscripción en la nube.
 
 ![CastDeck Local — estudio con invitados y mesa de corte](https://cast.flue.live/assets/img/estudio-grade.png)
 
+## Míralo en acción
+
+[![Mira la demostración de CastDeck](https://cast.flue.live/assets/img/video-comercial-es.jpg)](https://cast.flue.live/assets/video/castdeck-comercial-es.mp4)
+
+*Un recorrido rápido por el estudio, invitados en el navegador, layouts y multistream.*
+
 ## Por qué CastDeck
 
 CastDeck parte de una idea simple: **la videollamada es el corazón del directo**, pero el estudio no tiene
@@ -148,9 +154,4 @@ el código en productos cerrados. Los componentes de terceros mantienen sus lice
 
 ## Estado
 
-Versión **2.0.16** — replay instantáneo más completo: la pestaña **Replay** del estudio ahora funciona incluso con la ventana de la consola cerrada (disparadores, TAKE, EN VIVO, Guardar clip y velocidades operan directo en el PGM), lista de clips numerada con hora y orden invertible, monitores **Preview** y **Programa** simétricos, **pantalla completa** por monitor, paneles redimensionables y ventanas separadas de Preview/PGM con calidad total (misma imagen que la salida), además del playout cuadro a cuadro con reverso y **Suavizar** en 2×/4×. El **invitado que sale de la llamada es llevado automáticamente al sitio cast.flue.live** (con botón “Ir a cast.flue.live”). **2.0.16**: duplicar fuente (copia completa o recorte, ej.: 4 cuadrantes) con doble clic para el escenario; audio inteligente baja el Browser; clave como destino principal. Corrección crítica: se corrigió el error “videoKbps is not defined” que impedía entrar en vivo — la transmisión vuelve a iniciar con NVIDIA NVENC, Intel y libx264. Nuevo también: **co-host con panel en pestañas (En vivo, Escenario y Gráficos) y replay instantáneo**, **control remoto con REV, paso de cuadro y guardar clip**, **clips del búfer en playout cuadro a cuadro** y **previa de cámara sin espejo en la entrada**. Mantiene PIP (Libras), el Pad con pausa/seek, la cuenta regresiva, los efectos Longpipe y el auto-encuadre Abierto/Medio/Cerrado.
-[releases](https://github.com/aloproducao2/castdeck-local/releases).
-
-Hecho por **Miguel Kallemback / flue.live**, de Brasil para el mundo. 🌎
-
-> **Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org).** Ver [SIGNING.md](SIGNING.md).
+**Versión 2.0.91** — transmisión local-first con invitados en el navegador, layout de noticias en cuatro columnas, atajos personalizables OBS/vMix, API/Companion, subtítulos en vivo y NDI. Binarios en la página de [releases](https://github.com/aloproducao2/castdeck-local/releases).

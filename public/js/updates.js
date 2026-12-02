@@ -12,6 +12,10 @@ const K = { auto: 'cd-upd-auto', last: 'cd-upd-last', skip: 'cd-upd-skip' };
 const U = { state: 'idle', latest: null, at: 0, current: '', target: '', platform: '', onChange: () => {} };
 // atualização dentro do app (estado no servidor local: /api/update/*)
 const D = { state: 'idle', got: 0, total: 0, error: null, canInstall: false, timer: 0 };
+let autoTimer = 0;
+let autoDownloadTried = false;
+const skipped = () => !!U.latest && localStorage.getItem(K.skip) === U.latest.version;
+const autoEligible = () => isAuto() && U.platform !== 'android' && !skipped();
 
 const isAuto = () => localStorage.getItem(K.auto) !== '0';
 const cmp = (a, b) => {
@@ -50,6 +54,7 @@ export async function checkUpdates(manual = false) {
     U.at = Date.now();
     localStorage.setItem(K.last, JSON.stringify({ at: U.at, latest: found }));
     judge();
+    if (U.state === 'available' && autoEligible()) prepareAutoUpdate();
     if (manual) toast(U.state === 'available' ? `Nova versão v${found.version} disponível!` : `Tudo em dia: você já tem a versão mais recente (v${U.current}).`, 'ok');
   } catch {
     U.state = 'error';
@@ -90,10 +95,11 @@ function applyStatus(s) {
     });
   }
   if (before !== D.state) {
-    if (D.state === 'ready') toast(`Atualização v${s.version} baixada. Clique em "Reiniciar e atualizar".`, 'ok');
+    if (D.state === 'ready') toast(`Atualização v${s.version} baixada. Vai instalar automaticamente.`, 'ok');
     if (D.state === 'error' && before === 'downloading') toast(D.error || 'Falha ao baixar a atualização.', 'err');
     U.onChange();
   }
+  if (D.state === 'ready') scheduleAutoInstall();
 }
 
 function poll() {
@@ -103,12 +109,14 @@ function poll() {
     .catch(() => { D.timer = setTimeout(poll, 2000); });
 }
 
-async function startDownload() {
+async function startDownload({ auto = false } = {}) {
   try {
     applyStatus(await api('/update/download', { method: 'POST', body: {} }));
     poll();
+    return true;
   } catch (e) {
-    toast(e.message || 'Não consegui iniciar o download.', 'err');
+    if (!auto) toast(e.message || 'Não consegui iniciar o download.', 'err');
+    return false;
   }
 }
 
@@ -127,19 +135,48 @@ function restartingOverlay() {
   setTimeout(tick, 1500);
 }
 
-async function install() {
+async function install({ auto = false } = {}) {
   try {
     const r = await api('/update/install', { method: 'POST', body: {} });
     if (U.platform === 'android') {
       toast(r.permission
         ? 'Permita "Instalar apps desconhecidos" para o CastDeck, volte e toque em "Instalar atualização" de novo.'
         : 'Toque em "Atualizar" na tela do Android para concluir.', 'ok');
-      return;
+      return true;
     }
     restartingOverlay();
+    return true;
   } catch (e) {
-    toast(e.message || 'Não foi possível instalar a atualização.', 'err');
+    if (!auto) toast(e.message || 'Não foi possível instalar a atualização.', 'err');
+    return false;
   }
+}
+
+function scheduleAutoInstall(delay = 4000) {
+  clearTimeout(autoTimer);
+  if (!autoEligible() || !D.canInstall || D.state !== 'ready') return;
+  autoTimer = setTimeout(async () => {
+    if (!autoEligible() || D.state !== 'ready') return;
+    const ok = await install({ auto: true });
+    // Transmissão/gravação em andamento ou UAC recusado: tenta de novo em 1 min.
+    if (!ok) autoTimer = setTimeout(() => scheduleAutoInstall(0), 60000);
+  }, Math.max(500, delay));
+}
+
+function prepareAutoUpdate(delay = 1200) {
+  clearTimeout(autoTimer);
+  if (!autoEligible() || !D.canInstall) return;
+  autoTimer = setTimeout(async () => {
+    if (!autoEligible() || !D.canInstall) return;
+    if (D.state === 'ready') return scheduleAutoInstall(2500);
+    if (D.state === 'downloading' || D.state === 'installing') return;
+    if (D.state === 'error') return;
+    if (U.state === 'available' && !autoDownloadTried) {
+      autoDownloadTried = true;
+      const ok = await startDownload({ auto: true });
+      if (!ok) autoTimer = setTimeout(() => { autoDownloadTried = false; prepareAutoUpdate(0); }, 60000);
+    }
+  }, Math.max(500, delay));
 }
 
 // botões conforme o estado (dentro do app quando dá; senão, download pelo navegador)
@@ -193,7 +230,7 @@ export function updateRow() {
       <span class="pill ${pill[0]}">${pill[1]}</span>
       ${U.state === 'available' ? actions('upd-get2') : ''}
       <button class="btn sm" id="upd-check" ${U.state === 'checking' ? 'disabled' : ''}>Verificar agora</button>
-      <label class="upd-auto" title="Procura versões novas ao abrir o painel e a cada 6 horas"><input type="checkbox" id="upd-auto" ${isAuto() ? 'checked' : ''}> automática</label>
+      <label class="upd-auto" title="Baixa e instala versões novas sozinho ao abrir o painel e a cada 6 horas"><input type="checkbox" id="upd-auto" ${isAuto() ? 'checked' : ''}> automática</label>
     </span></div>`;
 }
 
@@ -213,7 +250,7 @@ export function bindUpdates() {
   const auto = document.getElementById('upd-auto');
   if (auto) auto.onchange = () => {
     localStorage.setItem(K.auto, auto.checked ? '1' : '0');
-    toast(auto.checked ? 'Verificação automática ligada' : 'Verificação automática desligada', 'ok');
+    toast(auto.checked ? 'Atualização automática ligada' : 'Atualização automática desligada', 'ok');
     if (auto.checked && Date.now() - U.at > EVERY) checkUpdates();
   };
 }
@@ -229,9 +266,13 @@ export function startUpdates(system, onChange) {
     if (last?.latest) { U.latest = last.latest; U.at = last.at; judge(); }
   } catch { /* cache inválido: ignora */ }
   const tick = () => { if (isAuto() && Date.now() - U.at > EVERY) checkUpdates(); };
-  // ao abrir sempre confere (se automática), depois a cada 6 h
-  if (isAuto()) checkUpdates();
   setInterval(tick, 30 * 60 * 1000);
   // servidor sabe se esta instalação se atualiza sozinha (versões antigas não têm a rota: fica o navegador)
-  api('/update/status').then((s) => { applyStatus(s); if (D.state === 'downloading') poll(); U.onChange(); }).catch(() => {});
+  api('/update/status')
+    .then((s) => { applyStatus(s); if (D.state === 'downloading') poll(); U.onChange(); })
+    .catch(() => {})
+    .finally(() => {
+      if (isAuto()) checkUpdates();
+      else if (U.state === 'available') prepareAutoUpdate();
+    });
 }

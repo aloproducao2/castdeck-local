@@ -1,4 +1,4 @@
-CastDeck Local — NDI
+﻿CastDeck Local — NDI
 
 O NDI é opcional e vem desligado por padrão.
 

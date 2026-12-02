@@ -119,8 +119,8 @@ export function createCameraPanel({ S, getSig, modal, getDevices, getInterface, 
     const colSum = [caps.colorTemperature ? LABELS.colorTemperature[1](val(ctl.colorTemperature, caps.colorTemperature)) : '', caps.whiteBalanceMode ? modeName('whiteBalanceMode', modeValue(caps, ctl, 'whiteBalanceMode')) : ''].filter(Boolean).join(' · ') || 'sem ajustes';
     // As três seções nascem abertas para o painel já mostrar o console inteiro; continuam colapsáveis.
     return section('lens', 'Lente', lensSum, lens, true)
-      + section('exposure', 'Exposição', expSum, exposure, true)
-      + section('color', 'Cor e imagem', colSum, color, true);
+      + section('exposure', 'Exposição', expSum, exposure, false)
+      + section('color', 'Cor e imagem', colSum, color, false);
   }
   function isLocalIO(s) {
     return !s.remoteCam && !s.ingest && (s.id === 'host:cam' || s.extraCam);

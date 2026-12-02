@@ -23,14 +23,25 @@ const MODES = [
   ['once', 'Tocar uma vez', 'play'],
 ];
 export const DEFAULT_PAD_GROUPS = [
+  { id: 'videos', name: 'Vídeos & Overlays', icon: '🎞️', color: 'pink' },
+  { id: 'vinhetas', name: 'Vinhetas & Marcas', icon: '📺', color: 'cyan' },
+  { id: 'efeitos', name: 'Efeitos', icon: '💥', color: 'red' },
+  { id: 'memes', name: 'Memes & Internet', icon: '😂', color: 'yellow' },
+  { id: 'musicas', name: 'Músicas', icon: '🎵', color: 'orange' },
   { id: 'plateia', name: 'Plateia & Auditório', icon: '👏', color: 'blue' },
   { id: 'cena', name: 'Cena & Transições', icon: '🎬', color: 'purple' },
-  { id: 'videos', name: 'Vídeos / Overlay', icon: '🎞️', color: 'pink' },
+  { id: 'animes', name: 'Animes', icon: '🌸', color: 'pink' },
+  { id: 'games', name: 'Games', icon: '🎮', color: 'purple' },
   { id: 'brasil', name: 'Brasil & TV', icon: '🇧🇷', color: 'cyan' },
+  { id: 'futebol', name: 'Futebol & Esportes', icon: '⚽', color: 'green' },
+  { id: 'gospel', name: 'Gospel & Igreja', icon: '🙏', color: 'purple' },
   { id: 'bolsonaro', name: 'Bolsonaro', icon: '🟢', color: 'green' },
   { id: 'lula', name: 'Lula', icon: '🔴', color: 'red' },
   { id: 'custom', name: 'Meus Samples', icon: '📁', color: 'orange' },
 ];
+// Ordem de leitura para o operador: overlays/vídeos primeiro, depois efeitos
+// curtos, memes e músicas; grupos de nicho ficam no fim.
+export const PAD_GROUPS_ORDER = DEFAULT_PAD_GROUPS.map((g) => g.id);
 export const PAD_CATEGORIES = [
   ['all', 'Todos'],
   ['fav', '★ Favoritos'],
@@ -260,6 +271,21 @@ export function createMusic({ studioId = 'local', mixer = null, onChange, getStu
     } catch {}
     return DEFAULT_PAD_GROUPS.map((g) => ({ ...g }));
   })();
+  // Reorganização única: a ordem antiga (Plateia, Cena, Vídeos...) escondia
+  // overlays e efeitos usados o tempo todo. Mantém grupos personalizados no fim.
+  try {
+    const reorgKey = ls('pad.groups.reorg.v2');
+    if (!localStorage.getItem(reorgKey)) {
+      const byId = new Map(padGroups.map((g) => [g.id, g]));
+      const videosGroup = byId.get('videos');
+      if (videosGroup && /Vídeos\s*\/\s*Overlay/i.test(videosGroup.name)) videosGroup.name = 'Vídeos & Overlays';
+      const ordered = PAD_GROUPS_ORDER.map((id) => byId.get(id)).filter(Boolean);
+      const extras = padGroups.filter((g) => !PAD_GROUPS_ORDER.includes(g.id));
+      padGroups = [...ordered, ...extras];
+      localStorage.setItem(ls('pad.groups'), JSON.stringify(padGroups));
+      localStorage.setItem(reorgKey, '1');
+    }
+  } catch {}
   let padDucked = false;
   let padPresets = [];
   let padMeta = (() => {
@@ -403,6 +429,7 @@ export function createMusic({ studioId = 'local', mixer = null, onChange, getStu
             nowPlaying: snap.nowPlaying,
             activeSamples: snap.activeSamples,
             playingCount: snap.playingCount,
+            ambient: snap.ambient,
           });
         } else {
           bridgeBc.postMessage({ type: 'state', studioId, studioName: getStudioName?.() || '', snap });
@@ -421,7 +448,7 @@ export function createMusic({ studioId = 'local', mixer = null, onChange, getStu
         return;
       }
       emitPadState({ tick: true });
-    }, 45);
+    }, 66); // ~15 fps de progresso: suficiente para o timer e mais leve durante vídeo
   }
 
   function stopPadTickIfIdle() {
@@ -664,6 +691,30 @@ export function createMusic({ studioId = 'local', mixer = null, onChange, getStu
     return true;
   }
 
+  function selectTrack(id) {
+    if (!track(id)) return false;
+    select(id);
+    emitPadState();
+    return true;
+  }
+
+  async function playTrack(id) {
+    if (id && !track(id)) return false;
+    if (id && id !== currentId) select(id);
+    await play();
+    return true;
+  }
+
+  function seekTrack(seconds) {
+    const dur = Number(audio.duration) || track()?.duration || 0;
+    if (!track() || !(dur > 0)) return false;
+    const pos = Math.max(0, Math.min(dur, Number(seconds) || 0));
+    try { audio.currentTime = pos; } catch { return false; }
+    paintTime();
+    emitPadState();
+    return true;
+  }
+
   async function renameTrack(id, nextName) {
     const t = track(id);
     const cleaned = String(nextName || '').trim().slice(0, 90);
@@ -864,14 +915,20 @@ export function createMusic({ studioId = 'local', mixer = null, onChange, getStu
     for (const p of padPresets) {
       const m = padMeta[p.id] || {};
       if (m.hidden) continue;
+      const kind = p.kind === 'video' || PAD_VIDEO_EXT.test(p.url || p.file || '') ? 'video' : 'audio';
+      // Vídeos ficam sempre no grupo Vídeos, independentemente de onde foram
+      // cadastrados; isso evita overlays espalhados por vários grupos.
+      const category = kind === 'video' && padGroups.some((g) => g.id === 'videos')
+        ? 'videos'
+        : validGroupId(m.category || p.category || 'brasil');
       merged.push({
         id: p.id,
         name: m.name || p.name,
-        category: validGroupId(m.category || p.category || 'brasil'),
+        category,
         color: m.color || p.color || 'blue',
         fav: !!m.fav,
         url: p.url,
-        kind: p.kind === 'video' || PAD_VIDEO_EXT.test(p.url || p.file || '') ? 'video' : 'audio',
+        kind,
         overlayMode: PAD_OVERLAY_MODES.includes(m.overlayMode || p.overlayMode) ? (m.overlayMode || p.overlayMode) : 'once',
         vSend: m.vSend !== false && p.vSend !== false,
         builtin: true,
@@ -881,15 +938,19 @@ export function createMusic({ studioId = 'local', mixer = null, onChange, getStu
     }
     for (const c of customRows) {
       const m = padMeta[c.id] || {};
+      const kind = c.kind === 'video' ? 'video' : 'audio';
+      const category = kind === 'video' && padGroups.some((g) => g.id === 'videos')
+        ? 'videos'
+        : validGroupId(m.category || c.category || 'custom');
       merged.push({
         id: c.id,
         name: m.name || c.name,
-        category: validGroupId(m.category || c.category || 'custom'),
+        category,
         color: m.color || c.color || 'purple',
         fav: !!m.fav,
         file: c.file,
         url: c.url,
-        kind: c.kind === 'video' ? 'video' : 'audio',
+        kind,
         overlayMode: PAD_OVERLAY_MODES.includes(m.overlayMode || c.overlayMode) ? (m.overlayMode || c.overlayMode) : 'once',
         vSend: m.vSend !== false && c.vSend !== false,
         builtin: false,
@@ -1764,6 +1825,7 @@ export function createMusic({ studioId = 'local', mixer = null, onChange, getStu
       lastSampleName: (padSamples.find((s) => s.id === lastPadSampleId) || padSamples[0])?.name || '',
       ambientPlaying: playing(),
       ambientName: track()?.name || '',
+      tracks: tracks.map(({ id, name, duration }) => ({ id, name, duration: Number(duration) || 0 })),
       ambient: {
         playing: playing(),
         currentId: currentId || '',
@@ -1885,20 +1947,36 @@ export function createMusic({ studioId = 'local', mixer = null, onChange, getStu
 
     const stopBtn = panel.querySelector('#pad-stop');
     if (stopBtn) stopBtn.disabled = snap.playingCount === 0;
-    panel.querySelectorAll('[data-pad-id]').forEach((btn) => {
-      const st = snap.activeSamples[btn.dataset.padId];
-      btn.classList.toggle('playing', !!st);
-      const fill = btn.querySelector('.pad-mini-fill');
-      if (fill) fill.style.width = st ? `${Math.round(st.pct * 100)}%` : '0%';
-      const durLbl = btn.querySelector('.pad-mini-dur');
+    // Atualiza apenas os tiles ativos; varrer os ~190 a cada tick custava caro.
+    const activeIds = new Set(Object.keys(snap.activeSamples || {}));
+    panel.querySelectorAll('.pad-mini-tile.playing').forEach((tile) => {
+      if (activeIds.has(tile.dataset.padId)) return;
+      tile.classList.remove('playing');
+      const fill = tile.querySelector('.pad-mini-fill');
+      if (fill) fill.style.width = '0%';
+      const durLbl = tile.querySelector('.pad-mini-dur');
       if (durLbl) {
-        if (st && st.duration > 0) durLbl.textContent = `${fmtPadClock(st.elapsed)} / -${fmtPadClock(st.remaining)}`;
+        const item = padSamples.find((x) => x.id === tile.dataset.padId);
+        durLbl.textContent = item?.duration ? fmtDur(item.duration) : 'MP3';
+      }
+    });
+    const escSel = (id) => (globalThis.CSS?.escape ? CSS.escape(id) : String(id).replace(/["\\]/g, '\\$&'));
+    for (const id of activeIds) {
+      const st = snap.activeSamples[id];
+      const tile = panel.querySelector(`[data-pad-id="${escSel(id)}"]`);
+      if (!tile) continue;
+      tile.classList.add('playing');
+      const fill = tile.querySelector('.pad-mini-fill');
+      if (fill) fill.style.width = `${Math.round((st.pct || 0) * 100)}%`;
+      const durLbl = tile.querySelector('.pad-mini-dur');
+      if (durLbl) {
+        if (st.duration > 0) durLbl.textContent = `${fmtPadClock(st.elapsed)} / -${fmtPadClock(st.remaining)}`;
         else {
-          const item = padSamples.find((x) => x.id === btn.dataset.padId);
+          const item = padSamples.find((x) => x.id === id);
           durLbl.textContent = item?.duration ? fmtDur(item.duration) : 'MP3';
         }
       }
-    });
+    }
   }
 
   // Arrastar/clicar na barra de progresso de um padrão = seek (padrão parado começa naquele ponto).
@@ -2061,24 +2139,21 @@ export function createMusic({ studioId = 'local', mixer = null, onChange, getStu
         <button type="button" role="tab" aria-selected="${viewMode === 'pad'}" class="music-mode-tab ${viewMode === 'pad' ? 'on' : ''}" data-music-view="pad">
           <span>🎛️</span><span>Pad (${padSamples.length})</span>
         </button>
-        <button type="button" class="btn sm ghost music-pop-pad" id="music-pad-qr" title="QR Code para controlar o Pad pelo celular">📱 QR</button>
-        <button type="button" class="btn sm ghost music-pop-pad" id="music-open-pad" title="Abrir a janela separada Pad (com grupos, cadastro em massa e fixar no topo)">↗ Janela Pad</button>
       </div>`;
 
     if (viewMode === 'pad') {
-      const catTabs = [
-        ['all', `Todos (${padSamples.length})`],
-        ['fav', `★ (${padSamples.filter((s) => s.fav).length})`],
-        ...padGroups.map((g) => [g.id, `${g.name} (${padSamples.filter((s) => s.category === g.id).length})`]),
-      ];
       panel.innerHTML = `
         <div class="music-head">
-          <div><b>🎛️ Pad de Efeitos</b><small>Disparo instantâneo para a live</small></div>
+          <div><b>🎛️ Pad de Efeitos</b><small>Painel interno · disparo instantâneo</small></div>
+          <div class="music-head-acts">
+            <button type="button" class="btn sm ghost" id="music-pad-qr" title="QR Code para controlar o Pad pelo celular">📱 QR</button>
+            <button type="button" class="btn sm ghost" id="music-open-pad" title="Abrir a janela separada do Pad externo">↗ Pad externo</button>
+          </div>
           <span class="music-status ${snap.playingCount ? 'on' : ''}" id="music-status">${snap.playingCount ? `Pad tocando (${snap.playingCount})` : `${padSamples.length} sons`}</span>
         </div>
         ${modeTabs}
 
-        <div class="pad-timer-card card ${snap.nowPlaying ? 'active' : ''}" id="pad-timer-card">
+        <div class="pad-timer-card card ${snap.playingCount ? 'active' : ''}" id="pad-timer-card">
           <div class="pad-timer-top">
             <strong id="pad-now-name">${snap.nowPlaying ? esc(snap.nowPlaying.name) : 'Pronto para disparar'}</strong>
             <span class="pad-timer-badge" id="pad-now-count">${snap.playingCount > 1 ? `${snap.playingCount} ativos` : snap.nowPlaying ? 'TOCANDO' : 'Parado'}</span>
@@ -2108,8 +2183,13 @@ export function createMusic({ studioId = 'local', mixer = null, onChange, getStu
           <input id="pad-vol" type="range" min="0" max="100" step="1" value="${Math.round(padVolume * 100)}" aria-label="Volume do Pad">
           <b id="pad-vol-val">${Math.round(padVolume * 100)}%</b>
         </div>
-        <div class="pad-cats" role="tablist" aria-label="Categorias do Pad">
-          ${catTabs.map(([id, label]) => `<button type="button" class="pad-cat ${padCategory === id ? 'on' : ''}" data-pad-cat="${esc(id)}">${esc(label)}</button>`).join('')}
+        <div class="pad-cats" aria-label="Categorias do Pad">
+          <button type="button" class="pad-cat ${padCategory === 'all' ? 'on' : ''}" data-pad-cat="all">🎛️ Todos <small>${padSamples.length}</small></button>
+          <button type="button" class="pad-cat ${padCategory === 'fav' ? 'on' : ''}" data-pad-cat="fav">★ <small>${padSamples.filter((s) => s.fav).length}</small></button>
+          <select class="input sm pad-cat-select" id="pad-cat-select" aria-label="Escolher grupo do Pad">
+            <option value="">Grupos…</option>
+            ${padGroups.map((g) => `<option value="${esc(g.id)}" ${padCategory === g.id ? 'selected' : ''}>${esc(g.name)} (${padSamples.filter((s) => s.category === g.id).length})</option>`).join('')}
+          </select>
         </div>
         <div class="pad-mini-grid" id="pad-mini-grid"></div>
         <div class="music-add-row">
@@ -2138,6 +2218,9 @@ export function createMusic({ studioId = 'local', mixer = null, onChange, getStu
       $('#pad-mute', panel)?.addEventListener('click', () => setPadMuted(!padMuted));
       $('#pad-vol', panel)?.addEventListener('input', (e) => setPadVolume(Number(e.target.value) / 100));
       $('#pad-search', panel)?.addEventListener('input', (e) => setPadSearch(e.target.value));
+      $('#pad-cat-select', panel)?.addEventListener('change', (e) => {
+        if (e.target.value) setPadCategory(e.target.value);
+      });
       panel.querySelectorAll('[data-pad-cat]').forEach((b) => {
         b.onclick = () => setPadCategory(b.dataset.padCat);
       });
@@ -2196,11 +2279,10 @@ export function createMusic({ studioId = 'local', mixer = null, onChange, getStu
 
     panel.innerHTML = `
       <div class="music-head">
-        <div><b>${icons.music} Trilha sonora</b><small>Áudio ambiente da live</small></div>
+        <div><b>${icons.music} Trilha sonora</b><small>Painel interno · áudio ambiente</small></div>
         <span class="music-status ${playingNow ? 'on' : ''}" id="music-status">${playingNow ? `Tocando · ${MODES.find(([id]) => id === mode)?.[1] || ''}` : t ? 'Pausado' : 'Sem faixas'}</span>
       </div>
       ${modeTabs}
-      <p class="hint music-hint">Toca em paralelo ao Playout e entra no programa, gravação e retorno. Arraste pela alça ⠿ ou use ↑/↓ para reorganizar a fila.</p>
 
       <div class="music-now card">
         <div class="music-now-row"><strong id="music-now-name">${t ? esc(t.name) : 'Nenhuma faixa selecionada'}</strong><span id="music-time">${fmtDur(audio.currentTime)} / ${fmtDur(audio.duration || t?.duration || 0)}</span></div>
@@ -2223,14 +2305,16 @@ export function createMusic({ studioId = 'local', mixer = null, onChange, getStu
         <b id="music-vol-val">${Math.round(volume * 100)}%</b>
       </div>
 
-      <label class="check music-monitor"><span>Ouvir no fone do host</span>
-        <span class="switch"><input id="music-monitor" type="checkbox" ${hostMon ? 'checked' : ''} aria-label="Enviar a trilha para o fone do host"><span></span></span>
-      </label>
-      <p class="hint music-monitor-hint">O programa continua com a trilha; isto controla apenas o retorno do host.</p>
-
-      <div class="music-modes" role="group" aria-label="Modo de repetição da trilha">
-        ${MODES.map(([id, label, icon]) => `<button class="music-mode ${mode === id ? 'on' : ''}" data-mode="${id}" title="${label}">${icons[icon]}<span>${label}</span></button>`).join('')}
-      </div>
+      <details class="music-adv">
+        <summary>Mais opções da trilha</summary>
+        <label class="check music-monitor"><span>Ouvir no fone do host</span>
+          <span class="switch"><input id="music-monitor" type="checkbox" ${hostMon ? 'checked' : ''} aria-label="Enviar a trilha para o fone do host"><span></span></span>
+        </label>
+        <p class="hint music-monitor-hint">O programa continua com a trilha; isto controla apenas o retorno do host.</p>
+        <div class="music-modes" role="group" aria-label="Modo de repetição da trilha">
+          ${MODES.map(([id, label, icon]) => `<button class="music-mode ${mode === id ? 'on' : ''}" data-mode="${id}" title="${label}">${icons[icon]}<span>${label}</span></button>`).join('')}
+        </div>
+      </details>
 
       <div class="m-section-head"><h4>Faixas (${tracks.length})</h4><span class="hint">${tracks.length}/${MAX_TRACKS}</span></div>
       <div class="music-list" id="music-list">${list}</div>
@@ -2464,6 +2548,7 @@ export function createMusic({ studioId = 'local', mixer = null, onChange, getStu
     toggle,
     step,
     setMode,
+    seekTo,
     setVolume,
     setMuted,
     setMonitor,
@@ -2503,6 +2588,10 @@ export function createMusic({ studioId = 'local', mixer = null, onChange, getStu
     syncPadFromMixer,
     subscribePad,
     getPadSnapshot,
+    selectTrack,
+    playTrack,
+    moveTrackBy,
+    seekTrack,
     getActiveVideoOverlays,
     openPadWindow,
     closePadWindow,
@@ -2528,6 +2617,7 @@ export function createMusic({ studioId = 'local', mixer = null, onChange, getStu
       'movePadGroup', 'movePadGroupBy', 'movePad', 'movePadBy', 'movePadToGroup', 'updatePadMeta',
       'removePadSample', 'clearAllPads', 'restorePresetPads', 'addPadFiles',
       'play', 'pause', 'stop', 'toggle', 'step', 'setVolume', 'setMuted', 'setMode',
+      'selectTrack', 'playTrack', 'moveTrackBy', 'seekTrack',
     ]);
     bridgeBc.onmessage = async (ev) => {
       const d = ev?.data;

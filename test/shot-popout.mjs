@@ -31,4 +31,3 @@ console.log(m.result.result.value);
 const shot = await pop.send('Page.captureScreenshot', { format: 'png' });
 fs.writeFileSync(process.env.OUT || 'dist/popout.png', Buffer.from(shot.result.data, 'base64'));
 process.exit(0);
-

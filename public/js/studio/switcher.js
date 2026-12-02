@@ -73,7 +73,8 @@ export function createSwitcher({ S, comp, $, esc, toast, sendControl, onAir, onP
         <div class="sw-tbar-track"><div class="sw-tbar-fill" id="sw-tbar-fill"></div><div class="sw-tbar-handle" id="sw-tbar-handle"></div></div>
       </div>
       <div class="sw-ms" id="sw-ms" role="group" aria-label="Duração do AUTO">${MS_OPTS.map((ms) => `<button data-ms="${ms}">${ms < 1000 ? String(ms / 1000).replace('.', ',') : '1'}s</button>`).join('')}</div>
-      <button class="sw-ftb" id="sw-ftb" title="Fade to black: escurece o programa inteiro (gráficos inclusive). Clique de novo para voltar">FTB</button>`;
+      <button class="sw-ftb" id="sw-ftb" title="Fade to black: escurece o programa inteiro (gráficos inclusive). Clique de novo para voltar">FTB</button>
+      <button class="sw-dtv" id="sw-dtv" type="button" hidden title="Diretor automático das Câmeras Automáticas ativo — clique para desligar tudo">● DTV AUTO</button>`;
     // A lista de fontes é o backstage agrupado. Não existe uma segunda barra de miniaturas.
     $('#switcher').innerHTML = `
       <div class="sw-bus-head">

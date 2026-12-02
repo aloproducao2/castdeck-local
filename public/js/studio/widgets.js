@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Aba Widgets: enquetes (votação pelo chat e pelo celular via QR Code) e códigos QR no ar.
-import { renderQr, normalizeUrl, qrValid } from './widgets-draw.js';
+import { renderQr, normalizeUrl, qrValid, paintWidgetPreview } from './widgets-draw.js';
+import { weatherIconKey, weatherEmoji } from './weather-icons.js';
+import { cityCoords } from '../weather-data.js';
+
+const LOCALE = () => window.CD_LOCALE || navigator.language || 'pt-BR';
+const tr = (s) => window.CDi18n?.t?.(s) ?? s;
 
 const POS = [
   ['bl', 'Embaixo à esquerda'],
@@ -239,11 +244,12 @@ export function createWidgets({ S, comp, $, $$, esc, h, toast, icons, modal, sav
   }
 
   async function openQrModal(existing) {
-    const item = existing ? { ...existing } : { id: uid(), title: '', url: '', showTitle: false, deco: '', color: '#7c5cff', useBrand: !!S.brand.color, pos: 'br' };
+    const item = existing ? { ...existing } : { id: uid(), title: '', url: '', showTitle: false, deco: '', color: '#7c5cff', useBrand: !!S.brand.color, pos: 'br', size: 30, offsetX: 0, offsetY: 0 };
     if (!existing && S.brand.logo) item.deco = '';
     const res = await modal(
       `<h3>${existing ? 'Editar código QR' : 'Novo código QR'}</h3>
        <div class="qm-preview"><canvas id="qm-cv" width="320" height="340"></canvas></div>
+       <div class="qm-pgm-preview"><span>Prévia no PGM</span><canvas id="qm-pgm" width="400" height="225"></canvas></div>
        <div class="field"><span>Informações</span>
          <input class="input" id="qm-title" maxlength="40" placeholder="Título (ex.: Siga o canal)" value="${esc(item.title)}">
          <input class="input" id="qm-url" maxlength="200" placeholder="https://www.example.com" value="${esc(item.url)}" inputmode="url" autocomplete="off" style="margin-top:8px">
@@ -254,6 +260,11 @@ export function createWidgets({ S, comp, $, $$, esc, h, toast, icons, modal, sav
          <div class="row" style="gap:8px"><input type="color" id="qm-color" class="qm-color" value="${item.color || '#7c5cff'}"><div class="qm-hex"><i>#</i><input class="input" id="qm-hex" maxlength="6" value="${(item.color || '#7c5cff').slice(1)}"></div></div>
          <label class="check qm-sw" style="margin-top:8px"><span>Usar cor da marca</span><span class="switch"><input type="checkbox" id="qm-brand" ${item.useBrand ? 'checked' : ''}><span></span></span></label></div>
        <label class="field"><span>Posição no vídeo</span><select class="input" id="qm-pos">${posOpts(item.pos || 'br')}</select></label>
+       <div class="field"><span>Tamanho do QR <b id="qm-size-v">${Number(item.size) || 30}%</b></span><input type="range" id="qm-size" min="12" max="70" step="1" value="${Number(item.size) || 30}"></div>
+       <div class="row" style="gap:10px">
+         <div class="field grow"><span>Ajuste horizontal <b id="qm-x-v">${Number(item.offsetX) || 0}%</b></span><input type="range" id="qm-x" min="-40" max="40" step="1" value="${Number(item.offsetX) || 0}"></div>
+         <div class="field grow"><span>Ajuste vertical <b id="qm-y-v">${Number(item.offsetY) || 0}%</b></span><input type="range" id="qm-y" min="-40" max="40" step="1" value="${Number(item.offsetY) || 0}"></div>
+       </div>
        <div class="modal-actions"><button class="btn" data-close>Cancelar</button><button class="btn primary" id="qm-ok" ${existing ? 'data-save' : ''} disabled>${existing ? 'Salvar' : 'Criar'}</button></div>`,
       {
         onMount: (m, close) => {
@@ -264,6 +275,8 @@ export function createWidgets({ S, comp, $, $$, esc, h, toast, icons, modal, sav
             ok.disabled = !valid;
             cv.height = item.showTitle && item.title ? 340 : 320;
             drawQrTo(cv, { ...item, url: valid ? item.url : '' }, 300);
+            const pgmCv = $('#qm-pgm', m);
+            if (pgmCv) paintWidgetPreview(pgmCv, comp, 'qr', { ...item, url: valid ? item.url : '' }, item.pos || 'br');
           };
           const err = (t) => ($('#qm-err', m).textContent = t);
           const sync = () => {
@@ -272,6 +285,13 @@ export function createWidgets({ S, comp, $, $$, esc, h, toast, icons, modal, sav
             item.showTitle = $('#qm-show', m).checked;
             item.useBrand = $('#qm-brand', m).checked;
             item.pos = $('#qm-pos', m).value;
+            item.size = +$('#qm-size', m).value || 30;
+            item.offsetX = +$('#qm-x', m).value || 0;
+            item.offsetY = +$('#qm-y', m).value || 0;
+            const label = (id, v) => { const el = $(id, m); if (el) el.textContent = v + '%'; };
+            label('#qm-size-v', item.size);
+            label('#qm-x-v', item.offsetX);
+            label('#qm-y-v', item.offsetY);
             const u = item.url;
             err(u && !qrValid(u) ? 'Link muito longo ou inválido.' : '');
             paint();
@@ -324,7 +344,7 @@ export function createWidgets({ S, comp, $, $$, esc, h, toast, icons, modal, sav
             $('#qm-brand', m).checked = false;
             paint();
           };
-          $$('#qm-title,#qm-url,#qm-show,#qm-brand,#qm-pos', m).forEach((el) => {
+          $$('#qm-title,#qm-url,#qm-show,#qm-brand,#qm-pos,#qm-size,#qm-x,#qm-y', m).forEach((el) => {
             el.oninput = sync;
             el.onchange = sync;
           });
@@ -543,10 +563,467 @@ export function createWidgets({ S, comp, $, $$, esc, h, toast, icons, modal, sav
     });
   }
 
+  // ---------------- relógio / clima / previsão ----------------
+  const liveCfg = () => {
+    const b = S.brand || (S.brand = {});
+    if (!b.liveWidgets) b.liveWidgets = {};
+    const lw = b.liveWidgets;
+    lw.clock ||= { pos: 'tr', hour12: false, showDate: true, small: false, open: false };
+    lw.weather ||= { pos: 'bl', city: 'São Paulo', units: 'celsius', small: false, open: false };
+    lw.forecast ||= { pos: 'br', city: 'São Paulo', units: 'celsius', small: false, open: false };
+    return lw;
+  };
+  const isOn = (key) => !!comp.wg?.has?.(key);
+  const showClockW = () => {
+    const cfg = liveCfg().clock;
+    comp.wg.show('clock', 'clock', () => {
+      const now = new Date();
+      const time = now.toLocaleTimeString(LOCALE(), { hour: '2-digit', minute: '2-digit', hour12: !!cfg.hour12 });
+      const secs = now.toLocaleTimeString(LOCALE(), { second: '2-digit' }).replace(/\D/g, '').padStart(2, '0');
+      return {
+        time,
+        seconds: cfg.showDate ? secs : '',
+        date: now.toLocaleDateString(LOCALE(), { weekday: 'short', day: '2-digit', month: 'short' }).replace(/\./g, ''),
+        showDate: cfg.showDate !== false,
+        small: !!cfg.small,
+      };
+    }, cfg.pos || 'tr');
+    onAir();
+    paintLive();
+  };
+  const hideClockW = () => { comp.wg.hide('clock'); paintLive(); };
+  const WX_TTL = 10 * 60 * 1000;
+  const WMO = {
+    0: ['Céu limpo', '☀️'], 1: ['Predomínio de sol', '🌤️'], 2: ['Parcialmente nublado', '⛅'], 3: ['Nublado', '☁️'],
+    45: ['Neblina', '🌫️'], 48: ['Neblina com geada', '🌫️'], 51: ['Garoa leve', '🌦️'], 53: ['Garoa', '🌦️'], 55: ['Garoa forte', '🌧️'],
+    61: ['Chuva leve', '🌦️'], 63: ['Chuva', '🌧️'], 65: ['Chuva forte', '🌧️'], 66: ['Chuva gelada', '🌧️'], 67: ['Chuva gelada forte', '🌧️'],
+    71: ['Neve leve', '🌨️'], 73: ['Neve', '🌨️'], 75: ['Neve forte', '❄️'], 77: ['Grãos de neve', '🌨️'],
+    80: ['Pancadas leves', '🌦️'], 81: ['Pancadas', '🌧️'], 82: ['Pancadas fortes', '⛈️'],
+    85: ['Pancadas de neve', '🌨️'], 86: ['Pancadas de neve forte', '❄️'],
+    95: ['Trovoada', '⛈️'], 96: ['Trovoada com granizo', '⛈️'], 99: ['Trovoada forte com granizo', '⛈️'],
+  };
+  const wxInfo = (code) => WMO[code] || ['Tempo estável', '🌤️'];
+  const wxCacheKey = () => 'castdeck.wx.' + (liveCfg().weather.city || 'sp').toLowerCase();
+  let wxData = null;
+  let wxErr = '';
+  let wxBusy = false;
+  const wxPlaceholder = () => ({ city: liveCfg().weather.city || 'Clima', temp: '--', desc: 'Carregando…', icon: 'cloudy-fill', emoji: '⛅', extra: '', min: '--', max: '--', rain: '--', days: [] });
+  async function geocodeCity(city) {
+    const local = cityCoords(city);
+    if (local) return { at: Date.now(), lat: local.lat, lon: local.lon, label: city };
+    const key = 'castdeck.geo.' + city.toLowerCase();
+    try {
+      const cached = JSON.parse(localStorage.getItem(key) || 'null');
+      if (cached && Date.now() - cached.at < 7 * 864e5) return cached;
+    } catch {}
+    const r = await fetch('https://geocoding-api.open-meteo.com/v1/search?count=1&language=pt&format=json&name=' + encodeURIComponent(city));
+    if (!r.ok) throw new Error('Geocoding HTTP ' + r.status);
+    const j = await r.json();
+    const h = j.results?.[0];
+    if (!h) throw new Error('Cidade não encontrada: ' + city);
+    const parts = [h.name, h.admin1, h.country_code].filter(Boolean)
+      .filter((v, i, a) => i === 0 || String(v).toLowerCase() !== String(a[0]).toLowerCase());
+    const out = { at: Date.now(), lat: h.latitude, lon: h.longitude, label: parts.join(', ') };
+    try { localStorage.setItem(key, JSON.stringify(out)); } catch {}
+    return out;
+  }
+  async function refreshWeather(force = false) {
+    const cfg = liveCfg().weather;
+    if (wxBusy) return;
+    if (!force) {
+      try {
+        const c = JSON.parse(localStorage.getItem(wxCacheKey()) || 'null');
+        if (c && Date.now() - c.at < WX_TTL) { wxData = c.data; window.__castdeckWx = wxData; wxErr = ''; paintWeatherStatus(); return; }
+      } catch {}
+    }
+    wxBusy = true;
+    wxErr = '';
+    try {
+      const geo = cfg.lat && cfg.lon ? { lat: cfg.lat, lon: cfg.lon, label: cfg.city } : await geocodeCity(cfg.city || 'São Paulo');
+      cfg.lat = geo.lat; cfg.lon = geo.lon;
+      const url = 'https://api.open-meteo.com/v1/forecast?latitude=' + geo.lat + '&longitude=' + geo.lon +
+        '&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m,precipitation,is_day' +
+        '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max&timezone=auto&forecast_days=3' +
+        (cfg.units === 'fahrenheit' ? '&temperature_unit=fahrenheit&wind_speed_unit=mph' : '');
+      const r = await fetch(url);
+      if (!r.ok) throw new Error('Clima HTTP ' + r.status);
+      const j = await r.json();
+      const cur = j.current || {};
+      const [desc, emoji] = wxInfo(cur.weather_code);
+      const icon = weatherIconKey(cur.weather_code, cur.is_day !== 0);
+      const daily = j.daily || {};
+      const days = (daily.time || []).slice(0, 3).map((dt, i) => {
+        const [d2, emoji2] = wxInfo(daily.weather_code?.[i]);
+        const i2 = weatherIconKey(daily.weather_code?.[i], true);
+        const date = new Date(dt + 'T12:00:00');
+        return {
+          label: date.toLocaleDateString(LOCALE(), { weekday: 'short' }).replace(/\./g, ''),
+          icon: i2,
+          emoji: emoji2,
+          desc: tr(d2),
+          max: Math.round(daily.temperature_2m_max?.[i]) + '°',
+          min: Math.round(daily.temperature_2m_min?.[i]) + '°',
+          rain: Math.max(0, Number(daily.precipitation_sum?.[i]) || 0).toFixed(1) + ' mm',
+          prob: Math.round(Number(daily.precipitation_probability_max?.[i]) || 0),
+        };
+      });
+      const unit = cfg.units === 'fahrenheit' ? '°F' : '°C';
+      wxData = {
+        city: geo.label || cfg.city,
+        temp: Math.round(cur.temperature_2m) + unit,
+        desc: tr(desc),
+        icon,
+        emoji,
+        extra: '💧 ' + Math.round(cur.relative_humidity_2m ?? 0) + '% · 💨 ' + Math.round(cur.wind_speed_10m ?? 0) + (cfg.units === 'fahrenheit' ? ' mph' : ' km/h'),
+        min: Math.round(daily.temperature_2m_min?.[0]) + '°',
+        max: Math.round(daily.temperature_2m_max?.[0]) + '°',
+        rain: Math.max(0, Number(daily.precipitation_sum?.[0]) || 0).toFixed(1) + ' mm',
+        prob: Math.round(Number(daily.precipitation_probability_max?.[0]) || 0),
+        feels: Math.round(cur.apparent_temperature ?? cur.temperature_2m) + unit,
+        isDay: cur.is_day !== 0,
+        updatedAt: Date.now(),
+        days,
+      };
+      window.__castdeckWx = wxData;
+      try { localStorage.setItem(wxCacheKey(), JSON.stringify({ at: Date.now(), data: wxData })); } catch {}
+    } catch (e) {
+      wxErr = e.message || String(e);
+    } finally {
+      wxBusy = false;
+      paintWeatherStatus();
+    }
+  }
+  const showWeatherW = () => {
+    const cfg = liveCfg().weather;
+    comp.wg.show('weather', 'weather', () => ({ ...(wxData || wxPlaceholder()), small: !!cfg.small }), cfg.pos || 'bl');
+    onAir();
+    refreshWeather();
+    paintLive();
+  };
+  const hideWeatherW = () => { comp.wg.hide('weather'); paintLive(); };
+  const showForecastW = () => {
+    const cfg = liveCfg().forecast;
+    comp.wg.show('forecast', 'forecast', () => (wxData ? { city: wxData.city, days: wxData.days, range: forecastRange(wxData.days), small: !!cfg.small } : { city: cfg.city, days: [], small: !!cfg.small }), cfg.pos || 'br');
+    onAir();
+    refreshWeather();
+    paintLive();
+  };
+  const hideForecastW = () => { comp.wg.hide('forecast'); paintLive(); };
+  // Tela cheia: uma camada 'full' cobre o PGM com a versão grande do widget ativo.
+  let fullKey = null;
+  let fullTarget = 'pgm';
+  let fullTimer = null;
+  const fullGet = (k) => {
+    if (k === 'clock') {
+      const cfg = liveCfg().clock;
+      return () => {
+        const now = new Date();
+        return {
+          time: now.toLocaleTimeString(LOCALE(), { hour: '2-digit', minute: '2-digit', hour12: !!cfg.hour12 }),
+          seconds: now.toLocaleTimeString(LOCALE(), { second: '2-digit' }).replace(/\D/g, '').padStart(2, '0'),
+          date: now.toLocaleDateString(LOCALE(), { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' }),
+          city: liveCfg().weather.city || '',
+          showDate: cfg.showDate !== false,
+        };
+      };
+    }
+    if (k === 'weather') return () => ({ ...(wxData || wxPlaceholder()), full: true });
+    return () => (wxData ? { city: wxData.city, days: wxData.days, range: forecastRange(wxData.days) } : { city: cfgCity(), days: [] });
+  };
+  const cfgCity = () => liveCfg().weather.city || 'Clima';
+  const forecastRange = (days = []) => (days.length >= 2 ? days[0].label + ' — ' + days[days.length - 1].label : '');
+  function hideFull() {
+    if (fullTimer) { clearTimeout(fullTimer); fullTimer = null; }
+    comp.wg.hide('full');
+    fullKey = null;
+    fullTarget = 'pgm';
+    paintLive();
+  }
+  function showFull(k, target = 'pgm') {
+    if (fullKey === k && fullTarget === target) { hideFull(); return; }
+    if (fullTimer) { clearTimeout(fullTimer); fullTimer = null; }
+    const cfg = liveCfg()[k];
+    comp.wg.hide('full');
+    comp.wg.show('full', k + 'Full', fullGet(k), 'full', target);
+    fullKey = k;
+    fullTarget = target;
+    onAir();
+    const secs = Number(cfg.timer) || 0;
+    if (secs > 0) {
+      fullTimer = setTimeout(() => {
+        fullTimer = null;
+        comp.wg.hide('full');
+        fullKey = null;
+        fullTarget = 'pgm';
+        paintLive();
+        toast('Tela cheia encerrada pelo timer', 'ok');
+      }, secs * 1000);
+    }
+    if (k !== 'clock') refreshWeather();
+    paintLive();
+  }
+  setInterval(() => {
+    if (isOn('weather') || isOn('forecast')) refreshWeather();
+  }, WX_TTL);
+
+  function pageUrl() {
+    const cfg = liveCfg().weather;
+    const q = new URLSearchParams({ cidade: cfg.city || 'São Paulo', unidades: cfg.units || 'celsius', clock: '1', weather: '1', forecast: '1' });
+    if (cfg.lat && cfg.lon) { q.set('lat', cfg.lat); q.set('lon', cfg.lon); }
+    return location.origin + '/widgets.html?' + q.toString();
+  }
+  // ---------------- seletor pesquisável de cidade ----------------
+  const CITY_PRESETS = [
+    ['São Paulo', 'SP · Brasil'], ['Rio de Janeiro', 'RJ · Brasil'], ['Brasília', 'DF · Brasil'],
+    ['Belo Horizonte', 'MG · Brasil'], ['Salvador', 'BA · Brasil'], ['Fortaleza', 'CE · Brasil'],
+    ['Recife', 'PE · Brasil'], ['Porto Alegre', 'RS · Brasil'], ['Curitiba', 'PR · Brasil'],
+    ['Manaus', 'AM · Brasil'], ['Belém', 'PA · Brasil'], ['Goiânia', 'GO · Brasil'],
+    ['Campinas', 'SP · Brasil'], ['Florianópolis', 'SC · Brasil'], ['Vitória', 'ES · Brasil'],
+    ['Natal', 'RN · Brasil'], ['João Pessoa', 'PB · Brasil'], ['Maceió', 'AL · Brasil'],
+    ['Aracaju', 'SE · Brasil'], ['Teresina', 'PI · Brasil'], ['São Luís', 'MA · Brasil'],
+    ['Cuiabá', 'MT · Brasil'], ['Campo Grande', 'MS · Brasil'], ['Porto Velho', 'RO · Brasil'],
+    ['Rio Branco', 'AC · Brasil'], ['Macapá', 'AP · Brasil'], ['Boa Vista', 'RR · Brasil'],
+    ['Palmas', 'TO · Brasil'], ['Santos', 'SP · Brasil'], ['Ribeirão Preto', 'SP · Brasil'],
+    ['Lisboa', 'Portugal'], ['Porto', 'Portugal'], ['Madri', 'Espanha'], ['Barcelona', 'Espanha'],
+    ['Paris', 'França'], ['Londres', 'Reino Unido'], ['Nova York', 'EUA'], ['Miami', 'EUA'],
+    ['Los Angeles', 'EUA'], ['Buenos Aires', 'Argentina'], ['Santiago', 'Chile'],
+    ['Montevidéu', 'Uruguai'], ['Cidade do México', 'México'], ['Tóquio', 'Japão'],
+    ['Roma', 'Itália'], ['Berlim', 'Alemanha'], ['Toronto', 'Canadá'], ['Sydney', 'Austrália'],
+  ];
+  let cityCleanup = null;
+  let cityDebounce = 0;
+  let cityAbort = null;
+  const cityNorm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  function setupCityPicker(root) {
+    const combo = $('#wg-city-combo', root);
+    const input = $('#wg-city-search', root);
+    const menu = $('#wg-city-menu', root);
+    if (!combo || !input || !menu) return;
+    let items = [];
+    let active = -1;
+    const close = () => { menu.hidden = true; combo.classList.remove('open'); input.setAttribute('aria-expanded', 'false'); active = -1; };
+    const open = (list, note = '') => {
+      items = list;
+      active = -1;
+      menu.hidden = false;
+      const r = combo.getBoundingClientRect();
+      menu.style.position = 'fixed';
+      menu.style.left = r.left + 'px';
+      menu.style.top = (r.bottom + 4) + 'px';
+      menu.style.width = r.width + 'px';
+      combo.classList.add('open');
+      input.setAttribute('aria-expanded', 'true');
+      menu.innerHTML = note
+        ? `<div class="wg-city-note">${esc(note)}</div>`
+        : list.length
+          ? list.map((it, i) => `<button type="button" class="wg-city-item" data-city="${i}"><b>${esc(it.name)}</b><span>${esc(it.region || '')}</span></button>`).join('')
+          : '<div class="wg-city-note">Nenhuma cidade encontrada.</div>';
+      menu.querySelectorAll('[data-city]').forEach((b) => { b.onmousedown = (e) => { e.preventDefault(); select(items[Number(b.dataset.city)]); }; });
+    };
+    const apply = async (hit) => {
+      const lw = liveCfg();
+      const name = String(hit?.name || input.value || '').trim();
+      if (!name) return;
+      lw.weather.city = name;
+      lw.weather.lat = Number.isFinite(hit?.lat) ? hit.lat : null;
+      lw.weather.lon = Number.isFinite(hit?.lon) ? hit.lon : null;
+      lw.forecast.city = name;
+      lw.forecast.lat = lw.weather.lat;
+      lw.forecast.lon = lw.weather.lon;
+      input.value = name;
+      saveStudio();
+      close();
+      await refreshWeather(true);
+      paintLive();
+    };
+    const select = (hit) => { if (hit) apply(hit); };
+    const local = (q) => CITY_PRESETS.filter(([n, r]) => cityNorm(n).includes(q) || cityNorm(r).includes(q)).slice(0, 12)
+      .map(([name, region]) => ({ name, region }));
+    const remote = async (q) => {
+      if (cityAbort) cityAbort.abort();
+      cityAbort = new AbortController();
+      const lang = (window.CD_LANG === 'pt' ? 'pt' : window.CD_LANG) || 'pt';
+      const r = await fetch('https://geocoding-api.open-meteo.com/v1/search?count=8&format=json&language=' + encodeURIComponent(lang) + '&name=' + encodeURIComponent(q), { signal: cityAbort.signal });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const j = await r.json();
+      return (j.results || []).map((h) => ({
+        name: h.name,
+        region: [h.admin1, h.country_code].filter(Boolean).join(' · '),
+        lat: h.latitude,
+        lon: h.longitude,
+      }));
+    };
+    const search = () => {
+      const q = cityNorm(input.value.trim());
+      if (cityDebounce) { clearTimeout(cityDebounce); cityDebounce = 0; }
+      if (!q || q.length < 2) { open(q ? local(q) : CITY_PRESETS.map(([name, region]) => ({ name, region }))); return; }
+      const loc = local(q);
+      open(loc);
+      cityDebounce = setTimeout(async () => {
+        try {
+          const res = await remote(input.value.trim());
+          const seen = new Set();
+          const merged = [...loc, ...res].filter((it) => { const k = cityNorm(it.name + it.region); if (seen.has(k)) return false; seen.add(k); return true; });
+          if (document.activeElement === input) open(merged);
+        } catch (e) { if (e?.name !== 'AbortError') open(loc); }
+      }, 320);
+    };
+    input.addEventListener('focus', () => { input.select(); search(); });
+    input.addEventListener('click', () => { if (menu.hidden) search(); });
+    input.addEventListener('input', search);
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { close(); input.blur(); return; }
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (menu.hidden) { search(); return; }
+        const n = menu.querySelectorAll('[data-city]').length;
+        if (!n) return;
+        active = (active + (e.key === 'ArrowDown' ? 1 : n - 1)) % n;
+        menu.querySelectorAll('[data-city]').forEach((b, i) => b.classList.toggle('active', i === active));
+        menu.querySelectorAll('[data-city]')[active]?.scrollIntoView({ block: 'nearest' });
+        return;
+      }
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        if (active >= 0 && items[active]) apply(items[active]);
+        else if (items[0]) apply(items[0]);
+        else apply({ name: input.value.trim() });
+      }
+    });
+    input.addEventListener('blur', () => { setTimeout(() => { if (document.activeElement !== input) close(); }, 160); });
+    combo.querySelector('#wg-city-toggle')?.addEventListener('click', () => { if (menu.hidden) { input.focus(); search(); } else close(); });
+    combo.querySelector('#wg-city-refresh')?.addEventListener('click', () => { apply({ name: liveCfg().weather.city || input.value }); });
+    const outside = (e) => { if (!combo.contains(e.target) && !menu.contains(e.target)) close(); };
+    document.addEventListener('pointerdown', outside);
+    const onScroll = () => close();
+    document.addEventListener('scroll', onScroll, true);
+    window.addEventListener('resize', onScroll);
+    cityCleanup = () => { document.removeEventListener('pointerdown', outside); document.removeEventListener('scroll', onScroll, true); window.removeEventListener('resize', onScroll); };
+  }
+
+  function paintWeatherStatus() {
+    const st = $('#wg-wx-status');
+    if (!st) return;
+    st.textContent = wxBusy ? 'Atualizando clima…' : wxErr ? 'Clima: ' + wxErr : wxData ? 'Atualizado · ' + wxData.city : 'Escolha a cidade acima.';
+  }
+  function paintLive() {
+    const box = $('#wg-live');
+    if (!box) return;
+    const cfg = liveCfg();
+    const cityField = () => '';
+    const row = (key, label, on, posKey, icon) => `<details class="wg-acc" data-wg="${posKey}" ${cfg[posKey].open ? 'open' : ''}>
+      <summary>
+        <span class="wg-live-ico">${icon}</span>
+        <strong>${esc(label)}</strong>
+        <span class="wg-wx-state ${on ? 'on' : ''}">${on ? '● No ar' : 'Fora do ar'}</span>
+      </summary>
+      <div class="wg-live-body">
+        ${cityField(posKey)}
+        <div class="wg-live-acts">
+          <select class="input wg-live-size" data-size="${posKey}" title="Tamanho da tag"><option value="normal" ${!cfg[posKey].small ? 'selected' : ''}>Normal</option><option value="small" ${cfg[posKey].small ? 'selected' : ''}>Pequeno</option></select>
+          <select class="input wg-live-pos" data-pos="${posKey}" title="Posição na tela">${posOpts(cfg[posKey].pos || 'br')}</select>
+          <select class="input wg-live-timer" data-timer="${posKey}" title="Timer da tela cheia">
+            ${[[0, 'Sem timer'], [10, '10 s'], [30, '30 s'], [60, '1 min'], [300, '5 min']].map(([v, l]) => `<option value="${v}" ${(Number(cfg[posKey].timer) || 0) === v ? 'selected' : ''}>${l}</option>`).join('')}
+          </select>
+          <button class="btn ${fullKey === key && fullTarget === 'pgm' ? 'danger' : 'ghost'} sm" data-full="${key}" data-target="pgm" title="Tela cheia no PGM">${fullKey === key && fullTarget === 'pgm' ? '✕ PGM' : '⛶ PGM'}</button>
+          <button class="btn ${fullKey === key && fullTarget === 'pvw' ? 'danger' : 'ghost'} sm" data-full="${key}" data-target="pvw" title="Tela cheia na prévia">${fullKey === key && fullTarget === 'pvw' ? '✕ PVW' : '⛶ PVW'}</button>
+          <button class="btn ${on ? 'danger' : 'primary'} sm" data-live="${key}">${on ? '✕ Tirar do PGM' : '▶ Mostrar no PGM'}</button>
+        </div>
+      </div>
+    </details>`;
+    box.innerHTML = row('clock', 'Relógio', isOn('clock'), 'clock', '🕒') +
+      row('weather', 'Clima agora', isOn('weather'), 'weather', '🌤️') +
+      row('forecast', 'Previsão 3 dias', isOn('forecast'), 'forecast', '📅');
+    box.querySelectorAll('details.wg-acc').forEach((det) => {
+      det.ontoggle = () => { const k = det.dataset.wg; if (k) liveCfg()[k].open = det.open; };
+    });
+    const picker = $('#wg-city-search');
+    if (picker && document.activeElement !== picker) picker.value = cfg.weather.city || '';
+    const st = $('#wg-wx-status');
+    if (st) st.textContent = wxBusy ? 'Atualizando clima…' : wxErr ? 'Clima: ' + wxErr : wxData ? 'Atualizado · ' + wxData.city : 'Escolha a cidade acima.';
+    box.querySelectorAll('[data-live]').forEach((b) => {
+      b.onclick = () => {
+        const k = b.dataset.live;
+        if (k === 'clock') isOn('clock') ? hideClockW() : showClockW();
+        else if (k === 'weather') isOn('weather') ? hideWeatherW() : showWeatherW();
+        else if (k === 'forecast') isOn('forecast') ? hideForecastW() : showForecastW();
+      };
+    });
+    box.querySelectorAll('[data-size]').forEach((sel) => {
+      sel.onchange = () => {
+        const k = sel.dataset.size;
+        liveCfg()[k].small = sel.value === 'small';
+        saveStudio();
+        if (isOn(k)) {
+          const c0 = liveCfg()[k];
+          const get = k === 'clock' ? (() => {
+            const now = new Date();
+            return { time: now.toLocaleTimeString(LOCALE(), { hour: '2-digit', minute: '2-digit', hour12: !!c0.hour12 }), date: now.toLocaleDateString(LOCALE(), { weekday: 'short', day: '2-digit', month: 'short' }).replace(/\./g, ''), showDate: c0.showDate !== false, small: !!c0.small };
+          }) : k === 'weather' ? (() => ({ ...(wxData || wxPlaceholder()), small: !!c0.small })) : (() => (wxData ? { city: wxData.city, days: wxData.days, range: forecastRange(wxData.days), small: !!c0.small } : { city: c0.city, days: [], small: !!c0.small }));
+          comp.wg.show(k, k, get, c0.pos || 'br');
+        }
+        paintLive();
+      };
+    });
+    box.querySelectorAll('[data-timer]').forEach((sel) => {
+      sel.onchange = () => {
+        const k = sel.dataset.timer;
+        liveCfg()[k].timer = Number(sel.value) || 0;
+        saveStudio();
+        if (fullKey === k) {
+          if (fullTimer) { clearTimeout(fullTimer); fullTimer = null; }
+          const secs = Number(sel.value) || 0;
+          if (secs > 0) fullTimer = setTimeout(() => { fullTimer = null; comp.wg.hide('full'); fullKey = null; fullTarget = 'pgm'; paintLive(); }, secs * 1000);
+        }
+      };
+    });
+    box.querySelectorAll('[data-full]').forEach((b) => {
+      b.onclick = () => showFull(b.dataset.full, b.dataset.target || 'pgm');
+    });
+    box.querySelectorAll('[data-pos]').forEach((sel) => {
+      sel.onchange = () => {
+        const k = sel.dataset.pos;
+        liveCfg()[k].pos = sel.value;
+        saveStudio();
+        if (isOn(k)) {
+          const c0 = liveCfg()[k];
+          const get = k === 'clock' ? (() => {
+            const now = new Date();
+            return { time: now.toLocaleTimeString(LOCALE(), { hour: '2-digit', minute: '2-digit', hour12: !!c0.hour12 }), date: now.toLocaleDateString(LOCALE(), { weekday: 'short', day: '2-digit', month: 'short' }).replace(/\./g, ''), showDate: c0.showDate !== false, small: !!c0.small };
+          }) : k === 'weather' ? (() => ({ ...(wxData || wxPlaceholder()), small: !!c0.small })) : (() => (wxData ? { city: wxData.city, days: wxData.days, range: forecastRange(wxData.days), small: !!c0.small } : { city: c0.city, days: [], small: !!c0.small }));
+          comp.wg.show(k, k, get, sel.value);
+        }
+        paintLive();
+      };
+    });
+    const pageOpen = $('#wg-page-open');
+    if (pageOpen) pageOpen.onclick = () => window.open(pageUrl(), 'castdeck-widgets', 'width=1280,height=720');
+    const pageCopy = $('#wg-page-copy');
+    if (pageCopy) pageCopy.onclick = () => copyText(pageUrl()).then(() => toast('Link da página copiado', 'ok')).catch(() => {});
+  }
+
   function render() {
     const p = $('#panel-widgets');
     if (!p) return;
     p.innerHTML = `
+      <h4>Relógio, clima e previsão</h4>
+      <p class="hint" style="margin:0 0 10px">Tags desenhadas no vídeo e uma página pronta para tela cheia (monitor, TV ou navegador de fonte). O clima usa Open-Meteo, sem chave de API.</p>
+      <div class="wg-city-hero">
+        <div class="wg-city-kicker">Cidade do clima</div>
+        <div class="wg-city-combo" id="wg-city-combo">
+          <span class="wg-city-pin">📍</span>
+          <input id="wg-city-search" class="wg-city-input" placeholder="Pesquisar cidade…" autocomplete="off" role="combobox" aria-expanded="false" aria-autocomplete="list" value="${esc(liveCfg().weather.city || '')}">
+          <button class="wg-city-btn" id="wg-city-refresh" type="button" title="Atualizar clima">↻</button>
+          <button class="wg-city-btn" id="wg-city-toggle" type="button" title="Abrir lista de cidades" aria-label="Abrir lista de cidades">▾</button>
+        </div>
+        <div class="wg-city-menu" id="wg-city-menu" hidden></div>
+        <div class="wg-city-status hint" id="wg-wx-status"></div>
+      </div>
+      <div id="wg-live"></div>
+      <div class="row" style="gap:6px;margin-top:10px;flex-wrap:wrap">
+        <button class="btn sm primary" id="wg-page-open" type="button">⛶ Abrir página em tela cheia</button>
+        <button class="btn sm ghost" id="wg-page-copy" type="button">Copiar link</button>
+      </div>
       <h4>Enquetes</h4>
       <p class="hint" style="margin:0 0 10px">Crie uma pergunta e o público vota pelo celular (QR Code que aparece junto da enquete) ou digitando o número da opção no chat (estúdio ou redes). O resultado aparece ao vivo no vídeo.</p>
       <button class="btn" id="pl-new" style="width:100%">${icons.plus} Nova enquete</button>
@@ -557,6 +1034,10 @@ export function createWidgets({ S, comp, $, $$, esc, h, toast, icons, modal, sav
       <div id="wg-qrs" style="margin-top:10px"></div>`;
     paintPolls();
     paintQrs();
+    paintLive();
+    cityCleanup?.();
+    setupCityPicker(p);
+    refreshWeather().catch(() => {});
     $('#pl-new', p).onclick = () => openPollModal();
     $('#qr-new', p).onclick = () => openQrModal();
   }
@@ -605,6 +1086,10 @@ export function createWidgets({ S, comp, $, $$, esc, h, toast, icons, modal, sav
   function clearAir() {
     if (airPoll) hidePoll();
     if (airQr) hideQr();
+    hideClockW();
+    hideWeatherW();
+    hideForecastW();
+    hideFull();
     if ($('#wg-polls')) {
       paintPolls();
       paintQrs();
@@ -615,13 +1100,19 @@ export function createWidgets({ S, comp, $, $$, esc, h, toast, icons, modal, sav
   function deckItems() {
     const st = { ready: '', open: ' · votando', closed: ' · resultado' };
     return [
+      { id: 'clock', label: '🕒 Relógio', on: isOn('clock') },
+      { id: 'weather', label: '🌤️ Clima agora', on: isOn('weather') },
+      { id: 'forecast', label: '📅 Previsão 3 dias', on: isOn('forecast') },
       ...polls().map((p) => ({ id: 'poll:' + p.id, label: `📊 ${p.question.slice(0, 40)}${st[p.state] || ''}`, on: airPoll === p.id })),
       ...qrs().map((q) => ({ id: 'qr:' + q.id, label: `▦ QR ${(q.title || q.url.replace(/^https?:\/\//, '')).slice(0, 40)}`, on: airQr === q.id })),
     ];
   }
   function deckToggle(id) {
     const [kind, key] = id.split(':');
-    if (kind === 'qr') {
+    if (kind === 'clock') isOn('clock') ? hideClockW() : showClockW();
+    else if (kind === 'weather') isOn('weather') ? hideWeatherW() : showWeatherW();
+    else if (kind === 'forecast') isOn('forecast') ? hideForecastW() : showForecastW();
+    else if (kind === 'qr') {
       const q = qrs().find((x) => x.id === key);
       if (!q) return;
       if (airQr === q.id) hideQr();
@@ -637,6 +1128,7 @@ export function createWidgets({ S, comp, $, $$, esc, h, toast, icons, modal, sav
       paintPolls();
       paintQrs();
     }
+    paintLive();
   }
 
   return { render, onChatMessage, clearAir, deckItems, deckToggle };

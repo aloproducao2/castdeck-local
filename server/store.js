@@ -164,7 +164,7 @@ export class Store {
 
   // ---------- Studios ----------
   listStudios() {
-    return this.data.studios.map(({ brand, banners, gcTemplates, session, ...s }) => s);
+    return this.data.studios.map(({ brand, banners, gcTemplates, gcPacks, session, ...s }) => s);
   }
   getStudio(id) {
     return this.data.studios.find((s) => s.id === id) || null;
@@ -177,6 +177,7 @@ export class Store {
       brand: null,
       banners: [],
       gcTemplates: [],
+      gcPacks: [],
     };
     this.data.studios.unshift(studio);
     this.save();
@@ -197,6 +198,10 @@ export class Store {
     }
     if (Array.isArray(patch.gcTemplates)) {
       s.gcTemplates = patch.gcTemplates.slice(0, 80);
+      content = true;
+    }
+    if (Array.isArray(patch.gcPacks)) {
+      s.gcPacks = patch.gcPacks.slice(0, 40);
       content = true;
     }
     // revisão do conteúdo (marca/GCs): o estúdio manda a revisão que conhece e o servidor recusa gravações

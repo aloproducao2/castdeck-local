@@ -168,7 +168,7 @@ export function createIngest(ctx) {
         continue;
       }
       const s = S.sources.get(sid(key));
-      if (s && !s.custom && s.label !== si.name) addVideoSource(sid(key), undefined, { label: si.name });
+      if (s && !s.custom && s.label !== si.name) addVideoSource(sid(key), undefined, { label: si.name, ingestNdi: si.kind === 'ndi' });
       if (!si.play) {
         if (c.pc) dropConn(key);
       } else if (!c.pc || c.play !== si.play) connect(key);
@@ -191,7 +191,7 @@ export function createIngest(ctx) {
     const si = srcInfo(key);
     if (!si) return false;
     if (!conns.has(key)) conns.set(key, { pc: null, stream: null, play: null, busy: false, retryAt: 0 });
-    if (!S.sources.has(sid(key))) addVideoSource(sid(key), null, { kind: 'camera', label: si.name, ownerId: 'host', ingest: true, ingestKey: key, camOff: true, ingestLive: false });
+    if (!S.sources.has(sid(key))) addVideoSource(sid(key), null, { kind: 'camera', label: si.name, ownerId: 'host', ingest: true, ingestKey: key, ingestNdi: si.kind === 'ndi', camOff: true, ingestLive: false });
     persist();
     connect(key);
     startPoll();
@@ -241,14 +241,14 @@ export function createIngest(ctx) {
     const inStudio = conns.has(s.key);
     const meta = metaText(s);
     const open = openKey === s.key;
-    const urls = s.urls;
+    const urls = s.urls || {};
     const playUrls = s.playUrls || {
-      rtmp: urls.rtmp,
+      rtmp: urls.rtmp || '',
       srt: `srt://${(info?.lan?.[0] || 'localhost')}:${info?.ports?.srt || 8890}?streamid=read:${s.key}`,
       rtsp: `rtsp://${(info?.lan?.[0] || 'localhost')}:${info?.ports?.rtsp || 19998}/${s.key}`,
     };
     const playerUrl = `${location.origin}/player/${encodeURIComponent(s.key)}`;
-    const qrUrl = qrMode === 'srt' ? urls.srt : urls.rtmp;
+    const qrUrl = qrMode === 'srt' ? urls.srt || '' : urls.rtmp || '';
     const row = (label, val) => `<div class="ing-url"><span>${label}</span><code>${esc(val)}</code><button class="btn ghost sm icon" data-copy="${esc(val)}" title="Copiar">⧉</button></div>`;
     return `
       <div class="ing-src${s.live ? ' live' : ''}" data-key="${s.key}">
@@ -294,6 +294,9 @@ export function createIngest(ctx) {
   function renderList(force = false) {
     const m = modalEl;
     if (!m) return;
+    // Entradas NDI têm painel próprio; misturá-las aqui quebrava "Endereços" e o
+    // botão de excluir (a chave não é um path RTMP/SRT) e travava o modal.
+    const list = (info?.sources || []).filter((s) => s.kind !== 'ndi');
     const struct = info
       ? {
           available: info.available,
@@ -301,7 +304,7 @@ export function createIngest(ctx) {
           status: info.status,
           error: info.error,
           lan: info.lan,
-          sources: (info.sources || []).map((s) => ({
+          sources: list.map((s) => ({
             key: s.key,
             name: s.name,
             live: s.live,
@@ -335,8 +338,8 @@ export function createIngest(ctx) {
     const body = $('#ing-list', m);
     if (!info) body.innerHTML = '<div class="ing-empty">Não foi possível falar com o servidor do CastDeck.</div>';
     else if (!info.available) body.innerHTML = '<div class="ing-empty">Esta versão não traz o receptor RTMP/SRT (MediaMTX). Ele vem embutido nas versões para Windows, Linux e macOS.</div>';
-    else if (!info.sources.length) body.innerHTML = '<div class="ing-empty">Nenhuma entrada ainda. Crie uma para cada drone ou câmera: cada uma tem a própria chave.</div>';
-    else body.innerHTML = info.sources.map(sourceCard).join('');
+    else if (!list.length) body.innerHTML = '<div class="ing-empty">Nenhuma entrada ainda. Crie uma para cada drone ou câmera: cada uma tem a própria chave.</div>';
+    else body.innerHTML = list.map(sourceCard).join('');
     $('#ing-add', m).disabled = !info?.available;
     const lan = info?.lan || [];
     $('#ing-lan', m).innerHTML = lan.length > 1

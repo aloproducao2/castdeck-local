@@ -12,6 +12,11 @@ const AXES = ['pan', 'tilt', 'zoom'];
 const DIGITAL_CAPS = { pan: { min: -1, max: 1, step: 0.01 }, tilt: { min: -1, max: 1, step: 0.01 }, zoom: { min: 1, max: 3, step: 0.01 } };
 const ONVIF_CAPS = { pan: { min: -1, max: 1, step: 0.01 }, tilt: { min: -1, max: 1, step: 0.01 }, zoom: { min: 0, max: 1, step: 0.01 } };
 const ONVIF_KEY = 'castdeck.ptz.onvif.';
+const VISCA_KEY = 'castdeck.ptz.visca.';
+const PTZ_CAMS_KEY = 'castdeck.ptz.cameras';
+const PTZ_BIND_KEY = 'castdeck.ptz.bind.';
+const VISCA_DEFAULTS = { port: 52381, username: 'admin', password: 'qwer1234#', hosts: ['10.10.10.21', '10.10.10.23'] };
+const VISCA_CAPS = { pan: { min: -1, max: 1, step: 0.01 }, tilt: { min: -1, max: 1, step: 0.01 }, zoom: { min: 0, max: 1, step: 0.01 } };
 const AXIS_LABEL = { pan: 'Pan', tilt: 'Tilt', zoom: 'Zoom' };
 const MIDI_ACTIONS = [
   ...AXES.map((id) => ({ id, label: AXIS_LABEL[id], kind: 'axis' })),
@@ -51,6 +56,14 @@ export function createPtzHud({ S, getSig, applyAdjust }) {
   let digitalAdjust = null;
   let digitalRaf = 0;
   let nativeHasPanTilt = false;
+  let viscaConfig = null;
+  let viscaOn = false;
+  let viscaBusy = false;
+  let viscaQueued = null;
+  let viscaErrAt = 0;
+  let viscaOnline = false;
+  let viscaLastError = '';
+  let viscaEditingId = null;
   let onvifConfig = null;
   let onvifOn = false;
   let onvifDraft = null;
@@ -74,6 +87,10 @@ export function createPtzHud({ S, getSig, applyAdjust }) {
   let activeMove = null;
   let moveTimer = 0;
   let drag = null;
+  let joyEl = null;
+  let stickEl = null;
+  let viscaJoyLast = 0;
+  let viscaZoomAt = 0;
   let openState = false;
   let armed = false;
   let lastError = '';
@@ -175,6 +192,7 @@ export function createPtzHud({ S, getSig, applyAdjust }) {
           <canvas id="ptz-digital-cv" width="480" height="270" hidden></canvas>
           <span class="ptz-tag" id="ptz-live-tag">PREVIEW</span>
           <div class="ptz-reticle" aria-hidden="true"></div>
+          <div id="ptz-joy" aria-hidden="true" style="position:absolute;left:50%;top:50%;width:76px;height:76px;margin:-38px 0 0 -38px;border:1px solid rgba(255,255,255,.27);border-radius:50%;background:rgba(10,8,20,.16);pointer-events:none;z-index:2"><div id="ptz-stick" style="position:absolute;left:50%;top:50%;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;background:rgba(167,139,250,.58);border:1px solid #bba7ff;box-shadow:0 2px 10px rgba(0,0,0,.35);transition:transform .06s ease-out"></div></div>
         </div>
         <div class="ptz-state"><b id="ptz-state">Selecione uma câmera</b><span id="ptz-badges"></span></div>
         <div class="ptz-pad" aria-label="Direcional PTZ">
@@ -211,11 +229,26 @@ export function createPtzHud({ S, getSig, applyAdjust }) {
         <div class="ptz-onvif-actions"><button type="button" id="onvif-save" disabled>Salvar e usar</button></div>
         <p class="ptz-midi-note"><b>Experimental:</b> a câmera precisa estar na mesma rede do PC e aceitar ONVIF. O vídeo USB continua vindo pelo navegador; o controle vai por HTTP/XML. Valide antes de usar ao vivo.</p>
       </div>
+      <div class="ptz-onvif" id="ptz-visca-panel" hidden>
+        <div class="ptz-onvif-head"><b>Câmeras PTZ · VISCA</b><span>TCP 52381</span></div>
+        <div id="visca-list" class="ptz-onvif-found"></div>
+        <div class="ptz-onvif-actions"><button type="button" id="visca-new">+ Nova câmera</button><button type="button" id="visca-close">Fechar</button><span id="visca-status"></span></div>
+        <div class="ptz-onvif-grid">
+          <label class="ptz-onvif-profile" style="grid-column:1/-1"><span>Nome</span><input id="visca-name" placeholder="Câmera .21"></label>
+          <label><span>IP / host</span><input id="visca-host" inputmode="decimal" placeholder="10.10.10.21"></label>
+          <label><span>Porta</span><input id="visca-port" inputmode="numeric" value="52381"></label>
+          <label><span>Usuário</span><input id="visca-user" autocomplete="username" value="admin"></label>
+          <label><span>Senha</span><input id="visca-pass" type="password" autocomplete="current-password" value="qwer1234#"></label>
+        </div>
+        <div class="ptz-onvif-actions"><button type="button" data-visca-ip="10.10.10.21">Preencher .21</button><button type="button" data-visca-ip="10.10.10.23">Preencher .23</button><button type="button" id="visca-test">Testar</button><button type="button" id="visca-delete" disabled>Excluir</button><button type="button" id="visca-save" disabled>Salvar e usar nesta câmera</button></div>
+        <p class="ptz-midi-note">Cadastre várias câmeras e escolha qual controla cada fonte. Senha padrão de fábrica: <b>admin / qwer1234#</b>. VISCA não usa login HTTP; a senha fica salva como referência.</p>
+      </div>
       <footer class="ptz-foot">
         <button type="button" id="ptz-arm" aria-pressed="false">Armar teclado</button>
         <button type="button" id="ptz-midi-toggle">MIDI</button>
         <button type="button" id="ptz-digital" hidden>Digital (host)</button>
         <button type="button" id="ptz-onvif" hidden>ONVIF</button>
+        <button type="button" id="ptz-visca" hidden>VISCA</button>
         <button type="button" id="ptz-recover" hidden>Reconectar</button>
         <button type="button" id="ptz-adv-toggle">Ajustes</button>
         <span class="grow"></span>
@@ -230,6 +263,8 @@ export function createPtzHud({ S, getSig, applyAdjust }) {
     root.appendChild(back);
     sourceSelect = root.querySelector('#ptz-camera');
     video = root.querySelector('#ptz-video');
+    joyEl = root.querySelector('#ptz-joy');
+    stickEl = root.querySelector('#ptz-stick');
     stateEl = root.querySelector('#ptz-state');
     zoomEl = root.querySelector('#ptz-zoom');
     speedEl = root.querySelector('#ptz-speed');
@@ -275,6 +310,7 @@ export function createPtzHud({ S, getSig, applyAdjust }) {
   function setSource(id) {
     stopMove();
     closeOnvifPanel();
+    closeViscaPanel();
     source = S.sources.get(id) || null;
     sourceId = source?.id || null;
     mode = source?.remoteCam ? 'remote' : source?.ingestKey ? 'ndi' : 'uvc';
@@ -284,6 +320,10 @@ export function createPtzHud({ S, getSig, applyAdjust }) {
     remotePhysical = false;
     digitalOn = false;
     digitalAdjust = null;
+    viscaConfig = null;
+    viscaOn = false;
+    viscaOnline = false;
+    viscaLastError = '';
     onvifConfig = null;
     onvifOn = false;
     onvifOnline = false;
@@ -324,8 +364,11 @@ export function createPtzHud({ S, getSig, applyAdjust }) {
       readSettings();
       pos.focus = Number.isFinite(pos.focus) ? pos.focus : 0.5;
       if (sourceId) {
+        viscaConfig = loadViscaConfig(sourceId);
         onvifConfig = loadOnvifConfig(sourceId);
-        if (onvifConfig && !nativeHasPanTilt) {
+        if (viscaConfig && !nativeHasPanTilt) {
+          applyViscaConfig(viscaConfig);
+        } else if (onvifConfig && !nativeHasPanTilt) {
           mode = 'onvif';
           onvifOn = true;
           caps = { ...ONVIF_CAPS };
@@ -531,6 +574,7 @@ export function createPtzHud({ S, getSig, applyAdjust }) {
 
   function openOnvifPanel() {
     if (!source || source.remoteCam || source.ingestKey) return;
+    closeViscaPanel();
     const panel = root.querySelector('#ptz-onvif-panel');
     if (!panel) return;
     const cfg = onvifConfig || {};
@@ -676,6 +720,231 @@ export function createPtzHud({ S, getSig, applyAdjust }) {
     toast('Controle ONVIF ativado.', 'ok');
   }
 
+  function loadPtzCameras() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(PTZ_CAMS_KEY) || 'null');
+      if (Array.isArray(raw) && raw.length) return raw.filter((c) => c && c.host);
+    } catch {}
+    const defaults = [
+      { id: 'cam-21', name: 'Câmera .21', host: '10.10.10.21', port: 52381, username: 'admin', password: 'qwer1234#' },
+      { id: 'cam-23', name: 'Câmera .23', host: '10.10.10.23', port: 52381, username: 'admin', password: 'qwer1234#' },
+    ];
+    try { localStorage.setItem(PTZ_CAMS_KEY, JSON.stringify(defaults)); } catch {}
+    return defaults;
+  }
+
+  function savePtzCameras(list) {
+    try { localStorage.setItem(PTZ_CAMS_KEY, JSON.stringify(list)); } catch {}
+  }
+
+  function loadViscaConfig(id) {
+    const list = loadPtzCameras();
+    let boundId = '';
+    try { boundId = localStorage.getItem(PTZ_BIND_KEY + id) || ''; } catch {}
+    let cam = list.find((c) => c.id === boundId);
+    if (!cam) {
+      try {
+        const legacy = JSON.parse(localStorage.getItem(VISCA_KEY + id) || 'null');
+        if (legacy?.host) {
+          cam = list.find((c) => c.host === legacy.host);
+          if (!cam) {
+            cam = { ...VISCA_DEFAULTS, ...legacy, id: 'cam-' + Date.now().toString(36), name: 'Câmera ' + legacy.host };
+            list.push(cam);
+            savePtzCameras(list);
+          }
+          try { localStorage.setItem(PTZ_BIND_KEY + id, cam.id); } catch {}
+        }
+      } catch {}
+    }
+    return cam || null;
+  }
+
+  function applyViscaConfig(cfg) {
+    viscaConfig = { ...VISCA_DEFAULTS, ...cfg };
+    viscaOn = true;
+    mode = 'visca';
+    caps = { ...VISCA_CAPS };
+    ranges = {};
+    for (const a of AXES) ranges[a] = rangeOf(a);
+    const pp = viscaConfig.pos || {};
+    pos = {
+      pan: Number.isFinite(+pp.pan) ? +pp.pan : 0,
+      tilt: Number.isFinite(+pp.tilt) ? +pp.tilt : 0,
+      zoom: Number.isFinite(+pp.zoom) ? +pp.zoom : 0.5,
+      focus: 0.5,
+    };
+    renderState();
+    renderControls();
+    renderPresets();
+  }
+
+  async function viscaSend(payload) {
+    if (!viscaConfig?.host) return false;
+    viscaQueued = { host: viscaConfig.host, port: viscaConfig.port || VISCA_DEFAULTS.port, ...payload };
+    if (viscaBusy) return true;
+    viscaBusy = true;
+    try {
+      while (viscaQueued) {
+        const body = viscaQueued;
+        viscaQueued = null;
+        try {
+          const r = await fetch('/api/ptz/visca/command', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+          });
+          const data = await r.json().catch(() => ({}));
+          if (!r.ok) throw new Error(data.error || 'HTTP ' + r.status);
+          viscaOnline = true;
+          viscaLastError = '';
+        } catch (e) {
+          viscaOnline = false;
+          viscaLastError = e.message;
+          if (Date.now() - viscaErrAt > 3000) {
+            viscaErrAt = Date.now();
+            toast('VISCA: ' + e.message, 'err');
+          }
+        }
+        renderState();
+      }
+    } finally { viscaBusy = false; }
+    return true;
+  }
+
+  function viscaEscape(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  function renderViscaList() {
+    const box = root?.querySelector('#visca-list');
+    if (!box) return;
+    const list = loadPtzCameras();
+    if (!list.length) {
+      box.innerHTML = '<p class="ptz-midi-note">Nenhuma câmera cadastrada. Clique em “+ Nova câmera”.</p>';
+      return;
+    }
+    const bound = sourceId ? (() => { try { return localStorage.getItem(PTZ_BIND_KEY + sourceId) || ''; } catch { return ''; } })() : '';
+    box.innerHTML = list.map((c) => '<div style="display:flex;align-items:center;gap:4px;border-top:1px solid rgba(255,255,255,.06);padding:4px 0">' +
+      '<button type="button" data-visca-use="' + viscaEscape(c.id) + '" style="flex:1;text-align:left;border:1px solid ' + (c.id === bound ? 'rgba(167,139,250,.7)' : 'rgba(255,255,255,.12)') + ';background:' + (c.id === bound ? 'rgba(167,139,250,.18)' : 'rgba(255,255,255,.04)') + ';color:#d8cff0;border-radius:5px;padding:4px 6px;font:10px Inter,sans-serif;cursor:pointer">' +
+      (c.id === bound ? '● ' : '') + viscaEscape(c.name || c.host) + ' · ' + viscaEscape(c.host) + '</button>' +
+      '<button type="button" data-visca-edit="' + viscaEscape(c.id) + '" title="Editar" style="border:1px solid rgba(255,255,255,.12);background:transparent;color:#bdb2cf;border-radius:4px;padding:3px 5px;cursor:pointer">✎</button>' +
+      '<button type="button" data-visca-del="' + viscaEscape(c.id) + '" title="Excluir" style="border:1px solid rgba(255,255,255,.12);background:transparent;color:#e08a9d;border-radius:4px;padding:3px 5px;cursor:pointer">✕</button>' +
+      '</div>').join('');
+    box.querySelectorAll('[data-visca-use]').forEach((b) => (b.onclick = () => useViscaCamera(b.dataset.viscaUse)));
+    box.querySelectorAll('[data-visca-edit]').forEach((b) => (b.onclick = () => editViscaCamera(b.dataset.viscaEdit)));
+    box.querySelectorAll('[data-visca-del]').forEach((b) => (b.onclick = () => deleteViscaCamera(b.dataset.viscaDel)));
+  }
+
+  function fillViscaForm(cam, { editing = false } = {}) {
+    root.querySelector('#visca-name').value = cam?.name || '';
+    root.querySelector('#visca-host').value = cam?.host || '';
+    root.querySelector('#visca-port').value = cam?.port || VISCA_DEFAULTS.port;
+    root.querySelector('#visca-user').value = cam?.username || VISCA_DEFAULTS.username;
+    root.querySelector('#visca-pass').value = cam?.password || VISCA_DEFAULTS.password;
+    root.querySelector('#visca-delete').disabled = !editing;
+    root.querySelector('#visca-save').disabled = !cam?.host;
+    root.querySelector('#visca-status').textContent = editing ? 'Editando câmera cadastrada.' : 'Nova câmera. Teste e salve.';
+  }
+
+  function useViscaCamera(id) {
+    const cam = loadPtzCameras().find((c) => c.id === id);
+    if (!cam || !sourceId) return;
+    try { localStorage.setItem(PTZ_BIND_KEY + sourceId, cam.id); } catch {}
+    applyViscaConfig(cam);
+    closeViscaPanel();
+    toast('PTZ VISCA: ' + (cam.name || cam.host), 'ok');
+    viscaSend({ action: 'stop' });
+  }
+
+  function editViscaCamera(id) {
+    const cam = loadPtzCameras().find((c) => c.id === id);
+    if (!cam) return;
+    viscaEditingId = id;
+    fillViscaForm(cam, { editing: true });
+    root.querySelector('#visca-name').focus();
+  }
+
+  function deleteViscaCamera(id) {
+    const list = loadPtzCameras();
+    const cam = list.find((c) => c.id === id);
+    if (!cam) return;
+    if (!confirm('Excluir a câmera PTZ ' + (cam.name || cam.host) + '?')) return;
+    const next = list.filter((c) => c.id !== id);
+    savePtzCameras(next);
+    if (viscaConfig?.id === id) { viscaConfig = null; viscaOn = false; mode = 'uvc'; viscaOnline = false; }
+    if (viscaEditingId === id) { viscaEditingId = null; fillViscaForm(null); }
+    renderViscaList();
+    renderState();
+    renderControls();
+  }
+
+  function openViscaPanel({ add = false } = {}) {
+    if (!source || source.remoteCam || source.ingestKey) return;
+    closeOnvifPanel();
+    const panel = root.querySelector('#ptz-visca-panel');
+    if (!panel) return;
+    const bound = loadViscaConfig(sourceId);
+    viscaEditingId = bound?.id || null;
+    fillViscaForm(add ? null : bound || null, { editing: !!bound && !add });
+    renderViscaList();
+    panel.removeAttribute('hidden');
+    panel.classList.add('open');
+    root.querySelector('#visca-host').focus();
+  }
+
+  function closeViscaPanel() {
+    const panel = root?.querySelector('#ptz-visca-panel');
+    if (panel) { panel.classList.remove('open'); panel.hidden = true; }
+  }
+
+  async function testVisca() {
+    const host = root.querySelector('#visca-host').value.trim();
+    const status = root.querySelector('#visca-status');
+    if (!host) { status.textContent = 'Informe o IP da câmera.'; return; }
+    status.textContent = 'Testando TCP 52381…';
+    root.querySelector('#visca-save').disabled = true;
+    try {
+      const r = await fetch('/api/ptz/visca/test', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ host }),
+      });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(data.error || 'HTTP ' + r.status);
+      viscaOnline = true;
+      viscaLastError = '';
+      status.textContent = 'VISCA respondeu · versão ' + String(data.version || '').slice(0, 40);
+      root.querySelector('#visca-save').disabled = false;
+    } catch (e) {
+      viscaOnline = false;
+      viscaLastError = e.message;
+      status.textContent = 'Falhou: ' + e.message;
+      root.querySelector('#visca-save').disabled = true;
+    }
+    renderState();
+  }
+
+  function saveVisca() {
+    const host = root.querySelector('#visca-host').value.trim();
+    if (!host) return;
+    const list = loadPtzCameras();
+    const cam = {
+      id: viscaEditingId || ('cam-' + Date.now().toString(36)),
+      name: root.querySelector('#visca-name').value.trim() || ('Câmera ' + host),
+      host,
+      port: Number(root.querySelector('#visca-port').value) || VISCA_DEFAULTS.port,
+      username: root.querySelector('#visca-user').value || VISCA_DEFAULTS.username,
+      password: root.querySelector('#visca-pass').value || VISCA_DEFAULTS.password,
+    };
+    const idx = list.findIndex((c) => c.id === cam.id);
+    if (idx >= 0) list[idx] = { ...list[idx], ...cam };
+    else list.push(cam);
+    savePtzCameras(list);
+    if (sourceId) { try { localStorage.setItem(PTZ_BIND_KEY + sourceId, cam.id); } catch {} }
+    viscaEditingId = cam.id;
+    applyViscaConfig(cam);
+    closeViscaPanel();
+    renderViscaList();
+    toast('Câmera PTZ salva · ' + cam.name, 'ok');
+    viscaSend({ action: 'stop' });
+  }
+
   async function loadNdiStatus(seq, { quiet = false } = {}) {
     const key = ndiKey;
     if (!key || seq !== ndiSeq) return;
@@ -723,6 +992,7 @@ export function createPtzHud({ S, getSig, applyAdjust }) {
     stateEl.textContent = source.label || source.id;
     let driver;
     if (mode === 'digital') driver = 'Digital (host)';
+    else if (mode === 'visca') driver = viscaOnline ? 'PTZ VISCA' : 'VISCA (teste)';
     else if (mode === 'onvif') driver = onvifOnline ? 'PTZ ONVIF' : 'ONVIF reconectando…';
     else if (mode === 'remote') driver = canMove() ? 'PTZ remoto' : has('zoom') ? 'Zoom remoto' : 'Sem PTZ remoto';
     else if (mode === 'ndi') driver = ndiLoading ? 'NDI PTZ…' : ndiSupported ? 'PTZ NDI' : /^NDI\b/i.test(source.label || '') ? 'Sem PTZ NDI' : 'Entrada sem PTZ';
@@ -733,7 +1003,7 @@ export function createPtzHud({ S, getSig, applyAdjust }) {
     tag.classList.toggle('live', live);
     root.querySelector('#ptz-dot').classList.toggle('on', !!source.stream && !source.camOff);
     const guest = source.remoteCam ? S.guests.get(source.ownerId) : null;
-    root.querySelector('#ptz-badges').innerHTML = badge(driver, canMove() && (mode !== 'onvif' || onvifOnline) ? 'ok' : 'warn') + (source.camOff ? badge('sem sinal', 'warn') : '') + (guest?.state?.camVisible === false ? badge('aba remota oculta', 'warn') : '') + (lastError || onvifLastError ? badge('erro', 'warn') : '');
+    root.querySelector('#ptz-badges').innerHTML = badge(driver, canMove() && (mode !== 'onvif' || onvifOnline) && (mode !== 'visca' || viscaOnline) ? 'ok' : 'warn') + (source.camOff ? badge('sem sinal', 'warn') : '') + (guest?.state?.camVisible === false ? badge('aba remota oculta', 'warn') : '') + (lastError || onvifLastError ? badge('erro', 'warn') : '');
     stateEl.title = lastError || driver;
     root.classList.toggle('no-ptz', !canMove() && !has('zoom'));
     const obtn = root.querySelector('#ptz-onvif');
@@ -744,8 +1014,16 @@ export function createPtzHud({ S, getSig, applyAdjust }) {
       obtn.textContent = onvifOn ? 'ONVIF ligado' : 'ONVIF';
       obtn.title = onvifOn ? 'Reconfigurar o controle ONVIF desta câmera' : 'Configurar controle ONVIF por IP';
     }
+    const vbtn = root.querySelector('#ptz-visca');
+    if (vbtn) {
+      vbtn.hidden = !(!!source && !source.remoteCam && !source.ingestKey && (!nativeHasPanTilt || viscaOn));
+      vbtn.classList.toggle('on', viscaOn);
+      vbtn.setAttribute('aria-pressed', String(viscaOn));
+      vbtn.textContent = viscaOn ? 'VISCA ligado' : 'VISCA';
+      vbtn.title = viscaOn ? 'Reconfigurar o controle VISCA desta câmera' : 'Configurar controle VISCA por IP';
+    }
     const rbtn = root.querySelector('#ptz-recover');
-    if (rbtn) rbtn.hidden = !(mode === 'remote' || mode === 'onvif');
+    if (rbtn) rbtn.hidden = !(mode === 'remote' || mode === 'onvif' || mode === 'visca');
     const dbtn = root.querySelector('#ptz-digital');
     if (dbtn) {
       dbtn.hidden = !(!!source.remoteCam && !remotePhysical);
@@ -893,6 +1171,12 @@ export function createPtzHud({ S, getSig, applyAdjust }) {
     if (!Number.isFinite(v)) return;
     pos[k] = v;
     lastError = '';
+    if (mode === 'visca') {
+      if (!viscaOn || !viscaConfig) return;
+      if (k === 'zoom') viscaSend({ action: 'zoom', zoom: pos.zoom });
+      if (k === 'zoom') updateZoomOut();
+      return;
+    }
     if (mode === 'onvif') {
       if (!onvifOn || !onvifConfig) return;
       onvifSend({ action: 'absolute', pan: pos.pan, tilt: pos.tilt, zoom: pos.zoom });
@@ -929,6 +1213,12 @@ export function createPtzHud({ S, getSig, applyAdjust }) {
   function step(k, dir) {
     const r = rangeOf(k);
     if (!r) return;
+    if (mode === 'visca') {
+      const speed = Number(speedEl?.value) || 1;
+      if (k === 'zoom') viscaSend({ action: 'zoom_move', direction: dir, duration: 80 });
+      else viscaSend({ action: 'pan_tilt', pan: k === 'pan' ? dir : 0, tilt: k === 'tilt' ? -dir : 0, speed: Math.min(1, speed * 0.55), duration: 90 });
+      return;
+    }
     let d = dir;
     if (k === 'pan' && adv.invertPan) d = -d;
     if (k === 'tilt' && adv.invertTilt) d = -d;
@@ -941,6 +1231,14 @@ export function createPtzHud({ S, getSig, applyAdjust }) {
   function startMove(panDir, tiltDir) {
     stopMove();
     if (!canMove()) return;
+    if (mode === 'visca') {
+      if (!viscaOn) return;
+      const p = adv.invertPan ? -panDir : panDir;
+      const t = -(adv.invertTilt ? -tiltDir : tiltDir);
+      activeMove = { pan: p, tilt: t };
+      viscaSend({ action: 'pan_tilt', pan: p, tilt: t, speed: Math.min(1, (Number(speedEl?.value) || 1) * 0.5) });
+      return;
+    }
     if (mode === 'onvif') {
       if (!onvifOn) return;
       const p = adv.invertPan ? -panDir : panDir;
@@ -966,6 +1264,7 @@ export function createPtzHud({ S, getSig, applyAdjust }) {
     moveTimer = 0;
     if (wasMoving && mode === 'ndi' && ndiSupported) ndiSend({ action: 'stop' });
     if (wasMoving && mode === 'onvif' && onvifOn) onvifSend({ action: 'stop' });
+    if (wasMoving && mode === 'visca' && viscaOn) viscaSend({ action: 'stop' });
   }
 
   function moveTo(k, value) {
@@ -982,6 +1281,7 @@ export function createPtzHud({ S, getSig, applyAdjust }) {
     if (!sourceId || (!canMove() && !has('zoom'))) return toast('Esta câmera não expõe PTZ.', 'err');
     if (mode === 'ndi') ndiSend({ action: 'preset_store', preset: n });
     if (mode === 'onvif') saveOnvifPreset(n);
+    if (mode === 'visca') viscaSend({ action: 'preset_set', preset: n });
     presets[sourceId] ||= {};
     presets[sourceId][n] = capture();
     activePreset = n;
@@ -997,6 +1297,7 @@ export function createPtzHud({ S, getSig, applyAdjust }) {
     if (activePreset === n) activePreset = null;
     savePresets();
     renderPresets();
+    if (mode === 'visca') viscaSend({ action: 'preset_clear', preset: n });
     if (mode === 'onvif' && onvifConfig?.nativePresets?.[n]) {
       const token = onvifConfig.nativePresets[n];
       delete onvifConfig.nativePresets[n];
@@ -1025,6 +1326,15 @@ export function createPtzHud({ S, getSig, applyAdjust }) {
   }
 
   function presetRecall(n) {
+    if (mode === 'visca') {
+      viscaSend({ action: 'preset_goto', preset: n });
+      activePreset = n;
+      renderPresets();
+      const p = presets[sourceId]?.[n];
+      if (p) { pos.pan = p.pan; pos.tilt = p.tilt; pos.zoom = p.zoom; renderControls(); }
+      toast('Preset ' + n + ' solicitado à câmera VISCA.', 'ok');
+      return;
+    }
     if (mode === 'onvif' && onvifConfig?.nativePresets?.[n]) {
       onvifSend({ action: 'preset_goto', presetToken: onvifConfig.nativePresets[n] });
       activePreset = n;
@@ -1055,6 +1365,13 @@ export function createPtzHud({ S, getSig, applyAdjust }) {
   }
 
   function home() {
+    if (mode === 'visca') {
+      if (!viscaOn) return;
+      pos = { pan: 0, tilt: 0, zoom: 0.5 };
+      viscaSend({ action: 'home' });
+      renderControls();
+      return;
+    }
     if (mode === 'onvif') {
       if (!onvifOn) return;
       pos = { pan: 0, tilt: 0, zoom: 0.5 };
@@ -1093,6 +1410,37 @@ export function createPtzHud({ S, getSig, applyAdjust }) {
     if (has('zoom')) moveTo('zoom', ranges.zoom.min);
   }
 
+  function setStick(x, y) {
+    if (!stickEl) return;
+    const r = 22;
+    const len = Math.hypot(x, y);
+    const s = len > 1 ? 1 / len : 1;
+    stickEl.style.transform = 'translate(' + (x * s * r).toFixed(1) + 'px,' + (y * s * r).toFixed(1) + 'px)';
+  }
+
+  function viscaJoystick(dx, dy, active = true) {
+    if (!viscaOn || !viscaConfig) return;
+    const w = drag?.w || 1;
+    const h = drag?.h || 1;
+    let x = clamp(dx / (w / 2), -1, 1);
+    let y = clamp(-dy / (h / 2), -1, 1);
+    if (adv.invertPan) x = -x;
+    if (adv.invertTilt) y = -y;
+    setStick(x, y);
+    y = -y; // a câmera usa o tilt VISCA invertido em relação à tela
+    const mag = Math.min(1, Math.hypot(x, y));
+    if (!active || mag < 0.06) {
+      viscaSend({ action: 'stop' });
+      return;
+    }
+    if (Date.now() - viscaJoyLast < 70) return;
+    viscaJoyLast = Date.now();
+    const dead = 0.06;
+    const nx = Math.abs(x) < dead ? 0 : x;
+    const ny = Math.abs(y) < dead ? 0 : y;
+    viscaSend({ action: 'pan_tilt', pan: nx, tilt: ny, speed: mag });
+  }
+
   function directMove(dx, dy) {
     if (!drag) return;
     if (adv.invertPan) dx = -dx;
@@ -1119,6 +1467,10 @@ export function createPtzHud({ S, getSig, applyAdjust }) {
 
   function onKey(e) {
     if (!openState || root.hidden) return;
+    if (root.querySelector('#ptz-visca-panel')?.classList.contains('open')) {
+      if (e.key === 'Escape') { closeViscaPanel(); e.preventDefault(); e.stopPropagation(); }
+      return;
+    }
     if (root.querySelector('#ptz-onvif-panel')?.classList.contains('open')) {
       if (e.key === 'Escape') { closeOnvifPanel(); e.preventDefault(); e.stopPropagation(); }
       return;
@@ -1265,6 +1617,8 @@ export function createPtzHud({ S, getSig, applyAdjust }) {
     if (mode === 'remote' && source.ownerId) {
       getSig?.()?.send?.({ type: 'control', to: source.ownerId, action: 'reconnect' });
       toast('Solicitando reconexão da câmera remota…', 'info');
+    } else if (mode === 'visca') {
+      testVisca();
     } else if (mode === 'onvif') {
       onvifStatusAt = 0;
       onvifRefreshStatus();
@@ -1281,6 +1635,18 @@ export function createPtzHud({ S, getSig, applyAdjust }) {
     root.querySelector('#ptz-midi-toggle').onclick = () => midiPanel.classList.toggle('open');
     root.querySelector('#ptz-midi-on').onclick = () => startMidi();
     root.querySelector('#ptz-onvif').onclick = () => openOnvifPanel();
+    root.querySelector('#ptz-visca').onclick = () => openViscaPanel();
+    root.querySelector('#visca-test').onclick = () => testVisca();
+    root.querySelector('#visca-save').onclick = () => saveVisca();
+    root.querySelector('#visca-close').onclick = () => closeViscaPanel();
+    root.querySelector('#visca-new').onclick = () => { viscaEditingId = null; fillViscaForm(null); renderViscaList(); };
+    root.querySelector('#visca-delete').onclick = () => { if (viscaEditingId) deleteViscaCamera(viscaEditingId); };
+    root.querySelectorAll('[data-visca-ip]').forEach((b) => (b.onclick = () => {
+      const known = loadPtzCameras().find((c) => c.host === b.dataset.viscaIp);
+      viscaEditingId = known?.id || null;
+      fillViscaForm(known || { name: 'Câmera ' + b.dataset.viscaIp, host: b.dataset.viscaIp, port: VISCA_DEFAULTS.port, username: VISCA_DEFAULTS.username, password: VISCA_DEFAULTS.password }, { editing: !!known });
+      testVisca();
+    }));
     root.querySelector('#ptz-recover').onclick = () => recoverCamera();
     root.querySelector('#ptz-adv-toggle').onclick = () => root.querySelector('#ptz-adv').toggleAttribute('hidden');
     root.querySelector('#ptz-invert-pan').onchange = (e) => { adv.invertPan = e.target.checked; saveAdv(); };
@@ -1301,7 +1667,21 @@ export function createPtzHud({ S, getSig, applyAdjust }) {
     root.querySelector('#ptz-digital').onclick = () => (digitalOn ? disableDigital() : enableDigital());
     midiDevice.onchange = () => { midi.device = midiDevice.value; };
     speedEl.oninput = () => { root.querySelector('#ptz-speed-out').textContent = `${Number(speedEl.value).toFixed(1)}×`; };
-    zoomEl.oninput = () => { if (has('zoom')) setAxis('zoom', ranges.zoom.min + (Number(zoomEl.value) / 1000) * (ranges.zoom.max - ranges.zoom.min)); };
+    zoomEl.oninput = () => {
+      if (!has('zoom')) return;
+      const target = ranges.zoom.min + (Number(zoomEl.value) / 1000) * (ranges.zoom.max - ranges.zoom.min);
+      if (mode === 'visca') {
+        const delta = target - pos.zoom;
+        pos.zoom = target;
+        root.querySelector('#ptz-zoom-out').textContent = (Number(pos.zoom) || 0).toFixed(2) + '×';
+        if (Math.abs(delta) > 0.008 && Date.now() - viscaZoomAt > 90) {
+          viscaZoomAt = Date.now();
+          viscaSend({ action: 'zoom_move', direction: delta > 0 ? 1 : -1, duration: 160 });
+        }
+        return;
+      }
+      setAxis('zoom', target);
+    };
     root.querySelectorAll('[data-zoom]').forEach((b) => (b.onclick = () => step('zoom', +b.dataset.zoom)));
     root.querySelectorAll('[data-focus]').forEach((b) => (b.onclick = () => focusStep(+b.dataset.focus)));
     root.querySelector('#ptz-autofocus').onclick = () => autoFocus();
@@ -1342,13 +1722,21 @@ export function createPtzHud({ S, getSig, applyAdjust }) {
       if (!canMove() || e.button !== 0) return;
       try { pv.setPointerCapture?.(e.pointerId); } catch {}
       drag = { id: e.pointerId, x: e.clientX, y: e.clientY, pan: pos.pan, tilt: pos.tilt, w: pv.clientWidth, h: pv.clientHeight };
+      if (mode === 'visca') { viscaJoyLast = 0; viscaJoystick(0, 0, true); }
       e.preventDefault();
     });
     pv.addEventListener('pointermove', (e) => {
       if (!drag || e.pointerId !== drag.id) return;
-      directMove(e.clientX - drag.x, e.clientY - drag.y);
+      const dx = e.clientX - drag.x;
+      const dy = e.clientY - drag.y;
+      if (mode === 'visca') viscaJoystick(dx, dy, true);
+      else directMove(dx, dy);
     });
-    const endDrag = (e) => { if (drag && e.pointerId === drag.id) drag = null; };
+    const endDrag = (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      drag = null;
+      if (mode === 'visca') { setStick(0, 0); viscaSend({ action: 'stop' }); }
+    };
     pv.addEventListener('pointerup', endDrag);
     pv.addEventListener('pointercancel', endDrag);
     pv.addEventListener('lostpointercapture', () => (drag = null));

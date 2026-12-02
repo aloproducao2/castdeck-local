@@ -1,0 +1,36 @@
+{
+  "$schema": "https://cast.flue.live/plugins/schema/plugin-v1.json",
+  "id": "castdeck.chat-banner",
+  "name": "Banner do chat",
+  "description": "Transforma mensagens do chat interno em um banner no vídeo, com o nome de quem escreveu e a mensagem como subtítulo.",
+  "version": "1.0.0",
+  "author": { "name": "flue.live — Miguel Kallemback", "url": "https://cast.flue.live" },
+  "license": "AGPL-3.0-only",
+  "homepage": "https://cast.flue.live/plugins",
+  "engines": { "castdeck": ">=2.0.0", "api": 1 },
+  "tier": "code",
+  "entry": "src/index.js",
+  "permissions": ["events:chat", "overlay:show", "storage:own"],
+  "events": ["chat"],
+  "tags": ["chat", "banner", "convidado", "ao vivo"],
+  "settings": [
+    { "key": "prefixo", "label": "Prefixo para publicar (vazio = toda mensagem)", "type": "text", "default": "!banner" },
+    { "key": "duracao", "label": "Duração do banner (segundos)", "type": "number", "default": 8 },
+    { "key": "cor", "label": "Cor de destaque (#hex)", "type": "text", "default": "#7c5cff" },
+    { "key": "mostrarNome", "label": "Mostrar o nome de quem escreveu", "type": "checkbox", "default": true },
+    { "key": "incluirRedes", "label": "Incluir comentários das redes (YouTube/Twitch)", "type": "checkbox", "default": false },
+    { "key": "ignorarComandos", "label": "Ignorar mensagens que começam com ! ou /", "type": "checkbox", "default": true }
+  ],
+  "usage": [
+    "No chat do estúdio, escreva: !banner Sua mensagem",
+    "O nome de quem escreveu vira o título e a mensagem vira o subtítulo, no canto inferior esquerdo.",
+    "Sem o prefixo configurado (vazio), toda mensagem do chat vira banner — use com moderação.",
+    "Para comentários das redes, ligue \"Incluir comentários das redes\"."
+  ],
+  "examples": [
+    { "tipo": "chat", "texto": "!banner Olá, pessoal! Estamos ao vivo.", "usuario": "Ana" },
+    { "tipo": "chat", "texto": "!banner Recado: o sorteio é às 20h", "usuario": "Equipe" }
+  ],
+  "test": { "tipo": "chat", "texto": "!banner Teste do banner do chat", "usuario": "Equipe" },
+  "i18n": ["pt-BR", "en", "es"]
+}

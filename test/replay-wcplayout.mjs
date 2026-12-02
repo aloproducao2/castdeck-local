@@ -83,8 +83,16 @@ try {
       await sleep(700);
       const tRev = p.currentTime;
       p.pause();
+      // velocidade 0,5× precisa ser respeitada (antes era forçada para ~0,98× e o sync
+      // ficava dando seek no decoder a cada 250 ms, causando engasgo)
+      p.setSpeed(0.5);
+      p.seek(0);
+      p.play();
+      await sleep(900);
+      const tSlow = p.currentTime;
+      p.pause();
       const dEnd = p.drawnFrames;
-      const out = { info, tPlay, tStep, tStepBack, tSeek, tRev, dPlay, dEnd, w: p.canvas.width, h: p.canvas.height, fps: p.fps, dur: p.duration };
+      const out = { info, tPlay, tStep, tStepBack, tSeek, tRev, tSlow, dPlay, dEnd, w: p.canvas.width, h: p.canvas.height, fps: p.fps, dur: p.duration };
       p.dispose();
       return { ok: true, ...out };
     } catch (e) {
@@ -99,6 +107,7 @@ try {
   ok('passo para trás reduz o tempo', Number(r?.tStepBack) < Number(r?.tStep), `${r?.tStepBack} < ${r?.tStep}`);
   ok('seek para 2 s', Math.abs(Number(r?.tSeek) - 2) < 0.25, r?.tSeek);
   ok('reverse reduz o tempo', Number(r?.tRev) < Number(r?.tSeek) - 0.15, `${r?.tRev} < ${r?.tSeek}`);
+  ok('velocidade 0,5× é respeitada', Number(r?.tSlow) > 0.3 && Number(r?.tSlow) < 0.68, r?.tSlow);
   ok('desenhou quadros no canvas', Number(r?.dEnd) > 20 && Number(r?.w) > 100, `${r?.dEnd} draws, ${r?.w}x${r?.h}`);
   replay.ws.close(); studio.ws.close();
 } catch (e) {

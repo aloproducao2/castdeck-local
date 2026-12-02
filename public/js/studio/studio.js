@@ -13,6 +13,7 @@ import { createAudioPanel } from './audio-ui.js';
 import { createMusic } from './music.js';
 import { createNdiOutput } from './ndi.js';
 import { createBrowserSources } from './browser-source.js';
+import { createAutoFrame } from './auto-frame.js';
 import { VideoFx, FX_BACKGROUNDS } from './vfx.js';
 import { LongpipeFx, LP_DEFAULT } from './longpipe-fx.js';
 import { Broadcaster } from './broadcaster.js';
@@ -32,6 +33,7 @@ import { inspectFile, describeFormat } from '../media-support.js';
 import { mountHardwareSection } from './hwvideo-ui.js';
 import { editDestination, deleteDestination, toggleDestination, showKeyHelp, prepareDestination, destState, CONNECTABLE } from '../destinations.js';
 import { createOutputs } from './outputs.js';
+import { CALL_QUALITY_PROFILES, normalizeCallQuality, callQualitySettings, callQualityLabel, codecLabel, hostReturnProfile, preferCodec } from './codec-policy.js';
 import { createProjectors } from './projector.js';
 import { createSwitcher } from './switcher.js';
 import { createAutoVoice } from './autoswitch.js';
@@ -103,9 +105,9 @@ const S = {
   status: null,
   local: { cam: null, mic: null, camOn: true, micOn: true, screen: null, name: 'Host' },
   mediaCount: 0,
-  playlist: { on: false, loop: false, follow: true, order: [] },
+  playlist: { on: false, loop: false, follow: true, order: [], itemLoops: [] },
   outKey: '',
-  intercom: { talk: {}, listen: {}, ifb: true, ifbLevel: 0.18, ptt: false, latch: false },
+  intercom: { talk: {}, listen: {}, ifb: true, ifbLevel: 0.18, ptt: false, latch: false, solo: null, names: {}, groups: null, groupOf: {} },
 };
 
 let comp, mixer, sig, programStream, broadcaster, ticker, social, news, gcDesigner, audioPanel, vfx, lp, multiRec, plugins;
@@ -137,6 +139,11 @@ let raffle; // sorteio ao vivo (QR Code + chat)
 let breaks; // blocos de Break Comercial
 let dsk; // DSK 1 e 2 (camadas por cima do programa)
 let browserSources; // fonte Browser (página URL em navegador headless)
+let autoFrame; // câmeras automáticas (uma fonte vira várias, com enquadramento por rosto)
+let mvHandle = null; // multiviewer aberto
+let mvHost = null; // container do multiviewer na prévia
+let mvWhere = ""; // "pvw" ou "pgm"
+let sideBootstrapped = false; // painel já aplicou o estado inicial nesta sessão?
 let cameras; // painel "Câmeras": preview e ajustes das câmeras locais/remotas
 let ptz; // HUD PTZ: UVC, presets, teclado e MIDI
 let whatsapp; // ponte local WhatsApp (desktop)
@@ -202,13 +209,12 @@ const TAB_GROUPS = [
     // e quebrava no meio da palavra ("Interativida de").
     short: 'Interação',
     icon: 'spark',
-    hint: 'Enquetes com votação, códigos QR e mensagens do público no ar',
+    hint: 'WhatsApp, mensagens do público, sorteio e widgets/QR',
     tabs: [
-      ['widgets', 'Widgets & QR', 'widgets', 'Enquetes (votação pelo celular ou chat) e códigos QR no ar'],
-      ['raffle', 'Sorteio', 'spark', 'Sorteio ao vivo com QR Code na tela e captura pelo chat'],
-      ['messages', 'Mensagens', 'inbox', 'O público manda texto curto ou áudio pelo QR Code; você escolhe o que vai ao ar'],
       ['whatsapp', 'WhatsApp', 'whatsapp', 'Bridge local: receba mensagens e áudios do WhatsApp e escolha o que vai ao ar'],
-      ['plugins', 'Plugins', 'spark', 'Plugins gratuitos: comandos de chat, luz, planilha, agenda e mais'],
+      ['messages', 'Mensagens', 'inbox', 'O público manda texto curto ou áudio pelo QR Code; você escolhe o que vai ao ar'],
+      ['raffle', 'Sorteio', 'spark', 'Sorteio ao vivo com QR Code na tela e captura pelo chat'],
+      ['widgets', 'Widgets & QR', 'widgets', 'Enquetes (votação pelo celular ou chat) e códigos QR no ar'],
     ],
   },
   {
@@ -229,10 +235,12 @@ const TAB_GROUPS = [
     id: 'setup',
     label: 'Ajustes',
     icon: 'settings',
-    hint: 'Destinos e qualidade, câmera e microfone',
+    hint: 'Destinos e qualidade, câmera e microfone, plugins',
     tabs: [
       ['output', 'Destinos', 'broadcast', 'Destinos da transmissão, qualidade e gravação'],
       ['devices', 'Dispositivos', 'cam', 'Seu nome, câmera, microfone, câmeras extras e pasta das gravações'],
+      ['models', 'Modelos', 'folder', 'Apague os modelos de legenda baixados e libere espaço em disco'],
+      ['plugins', 'Plugins', 'spark', 'Plugins gratuitos: comandos de chat, luz, planilha, agenda e mais'],
     ],
   },
 ];
@@ -299,6 +307,25 @@ async function boot() {
   saver.rev = typeof S.studio.rev === 'number' ? S.studio.rev : 0;
   await loadIce();
   S.brand = { ...DEFAULT_BRAND, ...(S.studio.brand || {}) };
+  // Limpa fundos inválidos de versões anteriores (o bug antigo salvava "data:,").
+  {
+    const validBg = (v) => typeof v === 'string' && v.length > 32 && v !== 'data:,';
+    let changed = false;
+    if (Array.isArray(S.brand.customBackgrounds)) {
+      const clean = S.brand.customBackgrounds.filter(validBg);
+      if (clean.length !== S.brand.customBackgrounds.length) {
+        S.brand.customBackgrounds = clean;
+        changed = true;
+      }
+    }
+    if (S.brand.background?.type === 'image' && !validBg(S.brand.background.value)) {
+      S.brand.background = { type: 'gradient', value: '' };
+      changed = true;
+    }
+    if (changed) setTimeout(() => { try { saveStudio(); } catch {} }, 600);
+  }
+  // Perfil da chamada: "auto" mantém exatamente a negociação antiga do navegador.
+  S.brand.callQuality = normalizeCallQuality(S.brand.callQuality);
   // Camada global dos overlays em relação ao DSK (estúdios antigos assumem "atrás").
   S.brand.overlayLayers = { ...DEFAULT_BRAND.overlayLayers, ...(S.brand.overlayLayers || {}) };
   S.brand.overlayLayers.aboveDsk = !!S.brand.overlayLayers.aboveDsk;
@@ -306,6 +333,7 @@ async function boot() {
   S.brand.autoPlayMedia = S.brand.autoPlayMedia !== false;
   S.banners = S.studio.banners || [];
   S.gcTemplates = S.studio.gcTemplates || [];
+  S.gcPacks = S.studio.gcPacks || [];
   S.layout = S.brand.layout || 'grid';
   if (S.layout.startsWith('c-') && !(S.brand.customLayouts || []).some((c) => c.id === S.layout)) S.layout = 'grid';
   S.preset = S.system.presets[S.brand.preset] ? S.brand.preset : '720p30';
@@ -436,6 +464,7 @@ async function buildStudio() {
         <div class="sw-pvw-box" id="sw-pvw-box" hidden></div>
         <div class="sw-tcol" id="sw-tcol" hidden aria-label="Transição"></div>
         <div class="program-box">
+          <div class="mv-stage" id="mv-stage" hidden></div>
           <div class="program" id="program">
             <canvas id="program-canvas"></canvas>
             <div class="dropmark" id="dropmark" hidden></div>
@@ -465,6 +494,7 @@ async function buildStudio() {
       <button class="ctrl" id="c-cam"><span class="ctrl-ico"></span><span>Câmera</span></button>
       <button class="ctrl cam-recover" id="c-cam-recover" hidden title="A câmera parou. Clique para tentar reabrir sem perder o áudio."><span class="ctrl-ico">${icons.camOff}</span><span>Reabrir câmera</span></button>
       <button class="ctrl" id="c-invite" title="Chamar convidados para o estúdio"><span class="ctrl-ico">${icons.invite}</span><span>Convidar</span></button>
+      <button class="ctrl" id="c-intercom" title="Intercom rápido: PTT, grupos e convidados"><span class="ctrl-ico">${icons.mic}</span><span>Intercom</span></button>
       <i class="ctrl-sep"></i>
       <button class="ctrl" id="c-media" title="Vídeos, áudios e imagens"><span class="ctrl-ico">${icons.film}</span><span>Mídia</span></button>
       <button class="ctrl" id="c-screen" ${CAN_SHARE_SCREEN ? '' : 'hidden'}><span class="ctrl-ico">${icons.screen}</span><span>Tela</span></button>
@@ -519,6 +549,7 @@ async function buildStudio() {
       <div class="panel" id="panel-music"></div>
       <div class="panel" id="panel-intercom"></div>
       <div class="panel" id="panel-captions"></div>
+<div class="panel" id="panel-models"></div>
       <div class="panel" id="panel-director"></div>
       <div class="panel" id="panel-output"></div>
       <div class="panel" id="panel-display"></div>
@@ -551,10 +582,22 @@ async function buildStudio() {
   comp.vfx = vfx;
   // efeitos avançados (Longpipe): outro motor, escolhido por fonte no diálogo de efeitos
   lp = new LongpipeFx();
-  for (const [id, c] of Object.entries(loadPrefs().fx || {})) {
-    if (!id.startsWith('host:')) continue;
-    if (c?.engine === 'longpipe') continue; // restaurado quando a câmera subir (addVideoSource)
-    vfx.set(id, c).catch(() => { });
+  {
+    const fxPrefs = loadPrefs().fx || {};
+    const legacy = Object.entries(fxPrefs).find(([id, c]) => id.startsWith('host:') && c?.engine !== 'longpipe' && c?.track);
+    if (!S.brand.fxFollow && legacy) {
+      // Quem já usava "seguir rosto" por fonte passa para o rastreio global,
+      // que é o único que enquadra corretamente a saída 9:16.
+      S.brand.fxFollow = true;
+      S.brand.fxFraming = legacy[1]?.framing || S.brand.fxFraming || 'medium';
+      saveStudio();
+    }
+    for (const [id, c] of Object.entries(fxPrefs)) {
+      if (!id.startsWith('host:')) continue;
+      if (c?.engine === 'longpipe') continue; // restaurado quando a câmera subir (addVideoSource)
+      vfx.set(id, S.brand.fxFollow ? { ...c, track: false } : c).catch(() => { });
+    }
+    vfx.setGlobalReframe(!!S.brand.fxFollow, S.brand.fxFraming || 'medium').catch(() => { });
   }
   applyPreset();
   // celular: a barra de baixo rola de lado; o degradê na borda direita avisa que há mais botões
@@ -586,9 +629,12 @@ async function buildStudio() {
     onSaveBanner: (item) => {
       S.banners.push(item);
       gcSel = item.id;
+      // Confirma visualmente: abre a Fita para o operador ver o GC recém-cadastrado.
+      S.brand.gcPanelView = 'bar';
       saveStudio();
       renderBannersPanel();
-      toast(`GC “${item.title}” cadastrado na barra!`, 'ok');
+      const same = S.banners.filter((b) => String(b.title || '') === String(item.title || '')).length;
+      toast(`GC “${item.title}” cadastrado na fita${same > 1 ? ` (${same}º com esse nome)` : ''}!`, 'ok');
     },
     getGuest: () => [...S.guests.values()][0] || null,
     getHeadline: () => news.latestHeadline?.() || '',
@@ -618,7 +664,7 @@ async function buildStudio() {
         c.textContent = n;
       }),
   });
-  whatsapp = S.system.platform === 'android' ? null : createWhatsApp({ S, api, modal, messages });
+  whatsapp = S.system.platform === 'android' ? null : createWhatsApp({ S, comp, api, modal, messages });
   sports = createSports({ S, comp, $, $$, esc, toast, icons, modal, saveStudio, toggleBanner, readImage, pickFile, onAir: () => renderGcBar() });
   news.apply();
   if ((S.brand.rssFeeds || []).some((f) => f.on)) news.refreshAll(true);
@@ -627,8 +673,18 @@ async function buildStudio() {
   mixer = new AudioMixer();
   // ajustes dos canais do host (volume, redução de ruído) e master ficam salvos entre sessões
   const mp = loadPrefs().mixer || {};
-  for (const [k, v] of Object.entries(mp.ch || {})) mixer.prefs.set(k, v);
-  if (mp.master != null) mixer.setMaster(mp.master);
+  const prefOk = (k) => k.startsWith('host:') || k === 'pad:sfx' || k === 'music:ambient';
+  for (const [k, v] of Object.entries(mp.ch || {})) if (prefOk(k)) mixer.prefs.set(k, v);
+  let masterWasZero = false;
+  if (mp.master != null) {
+    const mv = Number(mp.master);
+    if (Number.isFinite(mv) && mv > 0.01) mixer.setMaster(mv);
+    else {
+      masterWasZero = true;
+      savePrefs({ mixer: { ...(loadPrefs().mixer || {}), master: 1 } }); // evita PGM mudo preso
+    }
+  }
+  if (masterWasZero) setTimeout(() => toast('O master estava em 0 ao abrir; restaurei o áudio do PGM. Abra o Mixer se quiser ajustar.', 'warn'), 1200);
   mixer.onPrefs = (id, p) => {
     if (!id.startsWith('host:') && id !== 'pad:sfx' && id !== 'music:ambient') return;
     const cur = loadPrefs().mixer || {};
@@ -658,6 +714,9 @@ async function buildStudio() {
     attachDeviceAudioToScreen: (id) => attachDeviceAudioToScreen(id),
     detachScreenAudio: () => detachScreenAudio(),
     startScreen: (mode) => startScreen(mode),
+    addAudioInput: (id) => addAudioInput(id),
+    capturePcAudio: () => capturePcAudio(),
+    removeAudioSource: (id) => removeAudioSource(id),
   });
   await mixer.resume();
   music = createMusic({ studioId, mixer, getStudioName: () => S.studio?.name || '' });
@@ -777,6 +836,8 @@ async function buildStudio() {
     tabLabels: Object.fromEntries(TAB_GROUPS.flatMap((g) => g.tabs.map(([id, label]) => [id, label]))),
     get ndi() { return ndiOut; },
     applySpeakerMode: (safe) => applySpeakerMode(safe),
+    setCallQuality: (profile) => setCallQuality(profile),
+    get callQuality() { return callQualityId(); },
     social,
     vview,
     replayEngine,
@@ -790,12 +851,19 @@ async function buildStudio() {
     duplicateSource: (id, opts) => duplicateSource(S.sources.get(id), opts),
     addVideoSource,
     removeSource,
+    removeSourceWithFileChoice,
+    shortcuts: { list: shortcutList, run: runShortcut },
+    shortcutList,
+    runShortcut,
     setStage,
     renderTiles,
     toast,
     createAudioPanel,
     renderAudioPanel,
     audioPanel,
+    addAudioInput,
+    capturePcAudio,
+    removeAudioSource,
     renderTab: (tab) => renderTabContent(tab),
     renderTabContent: (tab) => renderTabContent(tab),
     popouts: new Map(),
@@ -856,7 +924,14 @@ async function buildStudio() {
     },
   });
   switcher.mount();
+  applySideForMode(!!S.switcher);
+  $('#sw-dtv')?.addEventListener('click', () => {
+    const n = autoFrame?.disableDirectors?.() || 0;
+    if (n) refreshDtvIndicator();
+    else toast('Nenhum diretor automático estava ligado.', 'info');
+  });
   window.__castdeck.switcher = switcher;
+  window.__castdeck.gcDesigner = gcDesigner;
   bindPreviewDrag();
   autoVoice = createAutoVoice({ S, comp, mixer, switcher, $, toast, setSolo, openTab: (t) => openSideTab(t), ritmoApi: { setStage: (ids) => setStage(ids), setLayout: softLayout } });
   autoVoice.mount();
@@ -1061,9 +1136,11 @@ async function buildStudio() {
       set(false);
       openShortcuts();
     };
+    $('#btn-shortcuts')?.addEventListener('click', () => openShortcuts());
     $('#tools-panel').onclick = () => {
       set(false);
       const st = $('.studio');
+      if (st?.classList.contains('side-closed')) setSideClosed(false);
       if (st?.classList.contains('side-mini')) setSideMini(false);
       else $('.studio')?.classList.add('panel-open');
       syncPanelState?.();
@@ -1241,23 +1318,387 @@ async function buildStudio() {
     setReadyPop(true);
   }
 
-  function openShortcuts() {
-    modal(`<h3>Atalhos do estúdio</h3>
-      <p class="sub">Atalhos funcionam fora de campos de texto e com o estúdio em foco.</p>
-      <div class="shortcut-sec"><h4>Navegação &amp; Comandos</h4><div class="shortcut-grid">
-        <span><kbd>Ctrl</kbd> + <kbd>K</kbd> Busca rápida de painéis</span><span><kbd>?</kbd> Abrir esta ajuda</span>
-        <span><kbd>Esc</kbd> Fechar janela / tirar destaque</span><span><kbd>Duplo clique</kbd> Destacar ou ir ao ar (Redes)</span>
-      </div></div>
-      <div class="shortcut-sec"><h4>Palco, Cenas &amp; Telas</h4><div class="shortcut-grid">
-        <span><kbd>F1</kbd>–<kbd>F6</kbd> Aplicar cena rápida</span><span><kbd>F</kbd> Tela cheia do programa</span>
-        <span><kbd>Shift</kbd> + <kbd>F</kbd> Tela cheia da mesa</span><span><kbd>Shift</kbd> + <kbd>P</kbd> Projetor em outra tela</span>
-      </div></div>
-      <div class="shortcut-sec"><h4>Mesa de Corte &amp; Replay</h4><div class="shortcut-grid">
-        <span><kbd>1</kbd>–<kbd>9</kbd> / <kbd>0</kbd> Selecionar Prévia (0 = Cena)</span><span><kbd>Shift</kbd> + <kbd>1</kbd>–<kbd>9</kbd> Corte direto ao vivo</span>
-        <span><kbd>Espaço</kbd> / <kbd>Enter</kbd> Corte seco (CORTE)</span><span><kbd>T</kbd> Transição suave (AUTO)</span>
-        <span><kbd>Shift</kbd> + <kbd>R</kbd> Abrir Replay &amp; VAR</span><span><kbd>F8</kbd> / <kbd>F9</kbd> / <kbd>F10</kbd> Clipe 5 s / 10 s / 15 s</span>
-      </div></div>
-      <div class="modal-actions"><button class="btn primary" data-close>Entendi</button></div>`);
+  // Registro único de ações do Painel de Atalhos. Também é a API usada pelo Companion:
+  // qualquer ação listada aqui pode ser chamada por POST /api/v1/studios/:id/action
+  // com {"tipo":"shortcut.run","id":"layout.grid"}.
+  let shortcutCache = null;
+  let shortcutCacheAt = 0;
+  function shortcutActions() {
+    const now = performance.now();
+    if (shortcutCache && now - shortcutCacheAt < 700) return shortcutCache;
+    const out = [];
+    const add = (id, cat, label, hint, run, opts = {}) => out.push({
+      id, cat, label, hint,
+      key: opts.key || '',
+      aliases: opts.aliases || '',
+      active: !!opts.active,
+      disabled: !!opts.disabled,
+      run,
+    });
+    const customLayouts = (S.brand.customLayouts || []).map((c) => ({ id: c.id, label: c.label, custom: true }));
+    const layouts = [...LAYOUTS.map((l) => ({ id: l.id, label: l.label })), ...customLayouts];
+
+    add('mode.studio', 'pgm', 'Modo Estúdio', 'palco principal + cenas', () => {
+      if (!switcher) return;
+      switcher.setMode(false);
+    }, { active: !S.switcher, aliases: 'studio palco' });
+    add('mode.switcher', 'pgm', 'Modo Mesa (PGM)', 'prévia + programa (OBS/vMix)', () => {
+      if (!switcher) return toast?.('Mesa de corte indisponível neste dispositivo.', 'warn');
+      switcher.setMode(true);
+    }, { active: !!S.switcher, aliases: 'switcher mesa corte pgm programa' });
+    if (switcher) {
+      add('pgm.cut', 'pgm', 'CORTE', S.switcher ? 'manda a prévia para o programa' : 'ative o Modo Mesa para usar', () => switcher.take('cut'), { key: 'Espaço', disabled: !S.switcher, aliases: 'cut corte seco pgm programa' });
+      add('pgm.auto', 'pgm', 'AUTO', S.switcher ? 'transição suave da prévia para o programa' : 'ative o Modo Mesa para usar', () => switcher.take('mix'), { key: 'T', disabled: !S.switcher, aliases: 'auto dissolver transicao pgm' });
+      add('pgm.ftb', 'pgm', S.ftb ? 'Voltar do FTB' : 'Fade to black', S.switcher ? 'escurece ou volta o programa' : 'ative o Modo Mesa para usar', () => switcher.setBlack(!S.ftb), { active: !!S.ftb, disabled: !S.switcher, aliases: 'ftb black preto tela pgm' });
+    }
+
+    for (let i = 0; i < 6; i++) {
+      const sc = (S.brand.quickScenes || [])[i];
+      add('scene.' + (i + 1), 'cenas', sc?.name || 'Cena ' + (i + 1), sc ? 'aplicar cena' : 'cena vazia', () => {
+        if (!sc) return toast?.('Essa cena está vazia. Salve na barra de cenas.', 'warn');
+        scenes?.apply(i);
+      }, { key: 'F' + (i + 1), disabled: !sc, aliases: 'cena f' + (i + 1) });
+    }
+
+    for (const l of layouts) {
+      add('layout.' + l.id, 'layouts', l.label, l.custom ? 'layout personalizado' : 'layout do programa', () => setLayout(l.id), {
+        active: S.layout === l.id,
+        aliases: 'layout ' + l.id + (l.custom ? ' personalizado custom' : ''),
+      });
+    }
+
+    const sources = [...S.sources.values()].filter((s) => s.id !== 'replay:out' && !s.derivedFrom);
+    for (const s of sources) {
+      const isAuto = !!s.autoFrame;
+      add('source.pgm.' + s.id, 'fontes', s.label || s.id, isAuto ? 'cortar câmera automática' : 'ir direto ao programa', () => {
+        if (isAuto) cutAutoSource(s.id);
+        else if (S.switcher) switcher?.cutTo(s.id);
+        else if (S.solo !== s.id) setSolo(s.id);
+      }, { key: s.autoKey || '', active: S.solo === s.id || S.take === s.id, aliases: (s.label || '') + ' fonte camera pgm direto ' + (s.kind || '') });
+      if (S.switcher) {
+        add('source.preview.' + s.id, 'fontes', 'PVW · ' + (s.label || s.id), 'colocar na prévia da mesa', () => switcher.setPreview(s.id), { aliases: (s.label || '') + ' preview pvw previa ' + (s.kind || '') });
+      }
+    }
+
+    for (const b of (S.banners || [])) {
+      add('gc.' + b.id, 'gcs', b.title || b.id, S.activeBanner === b.id ? 'esconder GC' : 'colocar GC no ar', () => toggleBanner(b.id), {
+        active: S.activeBanner === b.id,
+        aliases: (b.title || '') + ' ' + (b.subtitle || '') + ' gc grafismo banner',
+      });
+    }
+    if (S.activeBanner) {
+      add('gc.hideall', 'gcs', 'Esconder GC', 'tira o GC do ar', () => toggleBanner(S.activeBanner), { aliases: 'gc grafismo esconder limpar' });
+    }
+
+    const queue = (S.playlist.order || []).map((id) => S.sources.get(id)).filter((s) => s && s.kind === 'media');
+    for (const s of queue) {
+      add('playout.play.' + s.id, 'playout', s.label || s.id, 'tocar este vídeo no playout', () => playMedia(s.id), {
+        active: !s.el?.paused,
+        aliases: (s.label || '') + ' video playout tocar playlist',
+      });
+    }
+    if (queue.length) {
+      add('playout.start', 'playout', 'Iniciar playout', 'toca a fila do começo/selecionado', () => playlistStart(), { aliases: 'playout fila iniciar play' });
+      add('playout.next', 'playout', 'Próximo do playout', 'avança a fila', () => playlistStep(S.playlist.current, 1), { aliases: 'playout proximo next' });
+      add('playout.prev', 'playout', 'Anterior do playout', 'volta a fila', () => playlistStep(S.playlist.current, -1), { aliases: 'playout anterior prev' });
+      add('playout.stop', 'playout', 'Parar mídias', 'pausa tudo que estiver tocando', () => {
+        for (const s of S.sources.values()) if (s.kind === 'media') { try { s.el?.pause(); } catch {} }
+        toast?.('Mídias paradas.', 'info');
+      }, { aliases: 'playout parar stop pausar' });
+    }
+
+    for (const g of TAB_GROUPS) {
+      for (const [tab, label] of g.tabs) {
+        if (tab === 'replay') continue; // replay tem console próprio
+        add('panel.' + tab, 'paineis', 'Abrir ' + label, g.label, () => openSideTab(tab), { aliases: label + ' painel aba ' + tab });
+      }
+    }
+    add('fullscreen.program', 'paineis', 'Tela cheia do programa', 'expande o PGM', () => document.querySelector('[data-fs="program"]')?.click(), { key: 'F', aliases: 'fullscreen tela cheia programa pgm f' });
+    add('fullscreen.studio', 'paineis', 'Tela cheia do estúdio', 'expande a mesa inteira', () => document.querySelector('[data-fs="studio"]')?.click(), { key: 'Shift+F', aliases: 'fullscreen tela cheia estudio mesa' });
+    add('panel.fullscreen', 'paineis', 'Painel em tela cheia', 'expande o painel lateral de mídia/GCs', () => {
+      const side = $('#side');
+      if (!side) return;
+      const st = $('.studio');
+      if (st?.classList.contains('side-closed')) $('#btn-panel')?.click();
+      toggleFull(side);
+    }, { aliases: 'painel tela cheia fullscreen lateral' });
+    add('fullscreen.exit', 'paineis', 'Sair da tela cheia', 'volta ao painel normal', () => (document.fullscreenElement ? document.exitFullscreen?.() : document.querySelector('[data-fs="program"]')?.click()), { aliases: 'fullscreen sair exit' });
+
+    add('live.mic', 'acoes', S.local.micOn ? 'Microfone ligado' : 'Microfone mudo', 'alternar microfone do host', () => $('#c-mic')?.click(), { active: !!S.local.micOn, aliases: 'mic microfone mudo mute audio' });
+    add('live.record', 'acoes', S.recording ? 'Parar gravação' : 'Gravar programa', 'gravação local em MP4', () => { S.recording ? stopRecord() : openRecordModal(); }, { active: !!S.recording, aliases: 'gravar gravacao record mp4' });
+    add('live.stream', 'acoes', S.streaming ? 'Parar transmissão' : 'Transmitir ao vivo', 'abre destinos se necessário', () => { S.streaming ? stopLive() : openGoLive(); }, { active: !!S.streaming, aliases: 'live transmissao stream ao vivo' });
+    shortcutCache = out;
+    shortcutCacheAt = now;
+    return out;
+  }
+
+  function runShortcut(id) {
+    const acao = shortcutActions().find((a) => a.id === String(id));
+    if (!acao) { toast?.('Atalho não encontrado: ' + id, 'warn'); return false; }
+    if (acao.disabled) { toast?.('Atalho indisponível agora.', 'warn'); return false; }
+    try { acao.run(); shortcutCacheAt = 0; return true; } catch (e) { console.warn('[shortcut]', e); toast?.('Falha ao executar atalho: ' + (e?.message || e), 'err'); return false; }
+  }
+
+  // ---------- teclas personalizadas (estilo OBS/vMix) ----------
+  const HOTKEY_STORE = 'castdeck.hotkeys.v1';
+  let hotkeyCapture = false;
+  let apiActionsSig = '';
+  let apiActionsAt = 0;
+  let hotkeyMap = (() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem(HOTKEY_STORE) || '{}');
+      return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+    } catch { return {}; }
+  })();
+  const saveHotkeys = () => { try { localStorage.setItem(HOTKEY_STORE, JSON.stringify(hotkeyMap)); } catch {} };
+  const hotkeyPretty = (token) => String(token || '').replace(/\+/g, ' + ').replace(/^Key/, '').replace(/^Digit/, '').replace(/^Numpad/, 'Num ');
+  const hotkeyToken = (e) => {
+    const code = String(e.code || '');
+    if (!code || /^(Shift|Control|Alt|Meta)(Left|Right)?$/.test(code)) return '';
+    const mods = [];
+    if (e.ctrlKey) mods.push('Ctrl');
+    if (e.altKey) mods.push('Alt');
+    if (e.shiftKey) mods.push('Shift');
+    if (e.metaKey) mods.push('Meta');
+    let key = code;
+    if (/^Key[A-Z]$/.test(code)) key = code.slice(3);
+    else if (/^Digit\d$/.test(code)) key = code.slice(5);
+    else if (/^Numpad\d$/.test(code)) key = 'Num' + code.slice(6);
+    else if (code === 'Space') key = 'Space';
+    else if (code === 'Enter' || code === 'NumpadEnter') key = 'Enter';
+    else if (code === 'Escape') key = 'Esc';
+    else if (code === 'ArrowUp' || code === 'ArrowDown' || code === 'ArrowLeft' || code === 'ArrowRight') key = code.replace('Arrow', '');
+    return [...mods, key].join('+');
+  };
+  const actionKey = (a) => hotkeyMap[a.id] || a.key || '';
+  const publishApiActions = (force = false) => {
+    try {
+      if (!sig?.send) return;
+      const list = shortcutList().map((a) => ({ id: a.id, cat: a.cat, label: a.label, hint: a.hint, key: a.key, active: a.active, disabled: a.disabled }));
+      const payload = { type: 'api-actions', actions: list };
+      const signature = JSON.stringify(payload);
+      if (!force && signature === apiActionsSig && Date.now() - apiActionsAt < 30000) return;
+      apiActionsSig = signature;
+      apiActionsAt = Date.now();
+      sig.send(payload);
+    } catch {}
+  };
+  function applyHotkeyProfile(name) {
+    if (name === 'castdeck') hotkeyMap = {};
+    else {
+      const actions = shortcutActions();
+      const map = {
+        'pgm.cut': 'Space', 'pgm.auto': 'T',
+        'fullscreen.program': 'F', 'fullscreen.studio': 'Shift+F',
+        'live.record': 'Shift+F7', 'live.stream': 'Shift+F8',
+      };
+      const scenes = actions.filter((a) => /^scene\.\d$/.test(a.id)).slice(0, 6);
+      scenes.forEach((a, i) => (map[a.id] = 'F' + (i + 1)));
+      const sources = actions.filter((a) => /^source\.pgm\./.test(a.id)).slice(0, 9);
+      sources.forEach((a, i) => (map[a.id] = (name === 'vmix' ? '' : 'Shift+') + (i + 1)));
+      hotkeyMap = map;
+    }
+    saveHotkeys();
+    publishApiActions(true);
+    toast(name === 'castdeck' ? 'Atalhos do CastDeck restaurados.' : `Perfil ${name === 'vmix' ? 'vMix' : 'OBS'} aplicado às teclas.`, 'ok');
+    return hotkeyMap;
+  }
+  function openHotkeyEditor() {
+    const CAT = { cenas: 'Cenas rápidas', fontes: 'Fontes', layouts: 'Layouts', gcs: 'GCs', playout: 'Playout', pgm: 'PGM / Mesa', paineis: 'Painéis', acoes: 'Ações ao vivo' };
+    const ORDER = ['pgm', 'cenas', 'fontes', 'layouts', 'gcs', 'playout', 'paineis', 'acoes'];
+    const draw = () => {
+      const actions = shortcutActions().filter((a) => !a.disabled);
+      return ORDER.map((cat) => {
+        const list = actions.filter((a) => a.cat === cat);
+        if (!list.length) return '';
+        return `<div class="sc-hk-group"><b>${esc(CAT[cat] || cat)}</b>${list.map((a) => `<div class="sc-hk-row"><span class="grow"><span>${esc(a.label)}</span><small>${esc(a.hint || a.id)}</small></span><kbd>${esc(hotkeyPretty(actionKey(a)) || '—')}</kbd><button type="button" class="btn sm ghost" data-hk-set="${esc(a.id)}">Definir</button><button type="button" class="btn sm ghost icon" data-hk-clr="${esc(a.id)}" title="Remover tecla personalizada">✕</button></div>`).join('')}</div>`;
+      }).join('');
+    };
+    modal(`<div class="sc-hotkeys-editor"><h3>Teclas e atalhos</h3>
+      <p class="sub">Personalize como no OBS/vMix. As teclas definidas aqui substituem os atalhos fixos e valem fora de campos de texto.</p>
+      <div class="sc-profile-row"><span class="hint grow">Perfis rápidos:</span><button type="button" class="btn sm" data-hk-profile="castdeck">CastDeck</button><button type="button" class="btn sm" data-hk-profile="obs">OBS</button><button type="button" class="btn sm" data-hk-profile="vmix">vMix</button></div>
+      <div id="sc-hk-list">${draw()}</div>
+      <p class="hint" style="margin:8px 0 0">Dica: clique em Definir e pressione a tecla. Esc cancela. Evite combinar com Ctrl+K, F8–F10 (Replay) e atalhos do navegador.</p>
+      <div class="modal-actions"><button class="btn" data-close>Fechar</button></div></div>`, {
+      onMount(m) {
+        m.parentElement?.classList.add('modal-no-blur');
+        const bind = () => {
+          m.querySelectorAll('[data-hk-set]').forEach((b) => b.addEventListener('click', () => {
+            const id = b.dataset.hkSet;
+            hotkeyCapture = true;
+            b.textContent = 'Pressione…';
+            const done = (token) => {
+              window.removeEventListener('keydown', onKey, true);
+              hotkeyCapture = false;
+              if (token) {
+                for (const k of Object.keys(hotkeyMap)) if (hotkeyMap[k] === token) delete hotkeyMap[k];
+                hotkeyMap[id] = token;
+                saveHotkeys();
+                publishApiActions(true);
+                toast(`Tecla ${hotkeyPretty(token)} definida para ${shortcutActions().find((a) => a.id === id)?.label || id}.`, 'ok');
+              }
+              const list = m.querySelector('#sc-hk-list');
+              if (list) list.innerHTML = draw();
+              bind();
+            };
+            const onKey = (ev) => {
+              if (ev.key === 'Escape') { ev.preventDefault(); ev.stopImmediatePropagation(); done(''); return; }
+              const token = hotkeyToken(ev);
+              if (!token) return;
+              ev.preventDefault();
+              ev.stopImmediatePropagation();
+              done(token);
+            };
+            window.addEventListener('keydown', onKey, true);
+          }));
+          m.querySelectorAll('[data-hk-clr]').forEach((b) => b.addEventListener('click', () => {
+            delete hotkeyMap[b.dataset.hkClr];
+            saveHotkeys();
+            publishApiActions(true);
+            const list = m.querySelector('#sc-hk-list');
+            if (list) list.innerHTML = draw();
+            bind();
+          }));
+        };
+        m.querySelectorAll('[data-hk-profile]').forEach((b) => b.addEventListener('click', () => {
+          applyHotkeyProfile(b.dataset.hkProfile);
+          const list = m.querySelector('#sc-hk-list');
+          if (list) list.innerHTML = draw();
+          bind();
+        }));
+        bind();
+      },
+    });
+  }
+  function initHotkeys() {
+    window.addEventListener('keydown', (e) => {
+      if (hotkeyCapture || e.repeat || e.isComposing) return;
+      if (e.target?.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+      if (document.querySelector('.modal-back')) return;
+      const token = hotkeyToken(e);
+      if (!token) return;
+      const id = Object.keys(hotkeyMap).find((k) => hotkeyMap[k] === token);
+      if (!id) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      runShortcut(id);
+    }, true);
+    publishApiActions(true);
+    setInterval(() => publishApiActions(false), 10000);
+  }
+
+  function shortcutList() {
+    return shortcutActions().map((a) => ({ id: a.id, cat: a.cat, label: a.label, hint: a.hint, key: actionKey(a), active: a.active, disabled: a.disabled }));
+  }
+
+
+  function openShortcuts() { openShortcutDeck(); }
+
+  function openShortcutDeck() {
+    const apiBase = `${location.origin}/api/v1`;
+    const CAT = { cenas: 'Cenas rápidas', fontes: 'Fontes diretas (PGM)', layouts: 'Layouts', gcs: 'GCs / Grafismo', playout: 'Playout', pgm: 'PGM / Mesa', paineis: 'Painéis e telas', acoes: 'Ações ao vivo' };
+    const ORDER = ['pgm', 'cenas', 'fontes', 'layouts', 'gcs', 'playout', 'paineis', 'acoes'];
+    const html = `<div class="shortcut-panel">
+      <div class="sc-title-row"><h3>Painel de atalhos</h3><span class="sc-count" id="sc-count"></span></div>
+      <p class="sub">Clique para executar agora. Replay fica no console separado. Os atalhos de teclado seguem valendo fora de campos de texto.</p>
+      <div class="sc-toolbar">
+        <input class="input sc-search" id="sc-search" type="search" placeholder="Pesquisar atalho, fonte, GC, layout, vídeo…" autocomplete="off">
+        <button type="button" class="btn sm" id="sc-copy-list" title="Lista de IDs para usar no Bitfocus Companion">⧉ Lista Companion</button>
+      </div>
+      <div class="sc-row" style="margin:0 0 8px"><button type="button" class="btn sm" id="sc-hotkeys">Personalizar teclas</button><button type="button" class="btn sm ghost" id="sc-companion-page">Abrir página do Companion</button></div>
+      <div class="sc-filters" id="sc-filters"></div>
+      <div class="sc-results" id="sc-results"></div>
+      <details class="sc-kb"><summary>Atalhos de teclado ao vivo</summary>
+        <div class="shortcut-grid">
+          <span><kbd>Espaço</kbd>/<kbd>Enter</kbd> corte seco (mesa)</span><span><kbd>T</kbd> transição AUTO</span>
+          <span><kbd>Shift</kbd>+<kbd>1</kbd>–<kbd>9</kbd> corte direto</span><span><kbd>F</kbd> tela cheia do programa</span>
+          <span><kbd>Shift</kbd>+<kbd>F</kbd> tela cheia da mesa</span><span><kbd>Shift</kbd>+<kbd>P</kbd> projetor</span>
+        </div>
+      </details>
+      <div class="sc-section sc-companion">
+        <div class="sc-section-head"><b>Bitfocus Companion / Stream Deck</b><span class="hint">HTTP API v1</span></div>
+        <p class="hint">Use o módulo <b>Generic HTTP</b>. Qualquer botão deste painel também pode ser chamado por <code>shortcut.run</code>.</p>
+        <div class="sc-copy"><code>${esc(apiBase)}/studios/${esc(studioId)}/action</code><button type="button" class="btn sm" data-copy="api">Copiar URL</button></div>
+        <div class="sc-row" style="margin-top:7px">
+          <button type="button" class="btn sm" data-copy="curl">Copiar exemplo cURL</button>
+          <button type="button" class="btn sm ghost" id="sc-actions-ref">Ver ações da API</button>
+        </div>
+        <p class="hint" style="margin:8px 0 0">Exemplo: <code>{"tipo":"shortcut.run","id":"layout.grid"}</code> ou <code>{"tipo":"shortcut.run","id":"source.pgm.auto:..."}</code>. De localhost não precisa de chave.</p>
+      </div>
+      <div class="modal-actions"><button class="btn primary" data-close>Fechar</button></div>
+    </div>`;
+    modal(html, {
+      onMount(m) {
+        m.parentElement?.classList.add('modal-no-blur');
+        const results = m.querySelector('#sc-results');
+        const search = m.querySelector('#sc-search');
+        const filters = m.querySelector('#sc-filters');
+        const count = m.querySelector('#sc-count');
+        let cat = 'all';
+        let q = '';
+        const normalize = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+        const renderFilters = () => {
+          const all = shortcutActions();
+          const counts = {};
+          for (const a of all) counts[a.cat] = (counts[a.cat] || 0) + 1;
+          const chips = [['all', 'Todos', all.length], ...ORDER.filter((c) => counts[c]).map((c) => [c, CAT[c] || c, counts[c]])];
+          filters.innerHTML = chips.map(([id, label, n]) => `<button type="button" class="sc-chip ${cat === id ? 'active' : ''}" data-sc-cat="${id}">${esc(label)} <b>${n}</b></button>`).join('');
+          filters.querySelectorAll('[data-sc-cat]').forEach((b) => (b.onclick = () => { cat = b.dataset.scCat; renderFilters(); render(); }));
+        };
+        const render = () => {
+          const all = shortcutActions();
+          const list = all.filter((a) => cat === 'all' || a.cat === cat);
+          results.dataset.total = String(all.length);
+          if (!list.length) {
+            results.innerHTML = '<div class="sc-empty">Nenhum atalho encontrado. Tente outro filtro.</div>';
+            count.textContent = '0 de ' + all.length + ' atalhos';
+            return;
+          }
+          const groups = ORDER.map((c) => [c, list.filter((a) => a.cat === c)]).filter(([, items]) => items.length);
+          results.innerHTML = groups.map(([c, items]) => `<div class="sc-section" data-sc-section><div class="sc-section-head"><b>${esc(CAT[c] || c)}</b><span class="hint">${items.length}</span></div>
+            <div class="sc-row">${items.map((a) => `<button type="button" class="sc-action ${a.active ? 'active' : ''}" data-sc-id="${esc(a.id)}" data-sc-hay="${encodeURIComponent(normalize([a.label, a.hint, a.key, a.aliases, a.id].join(' ')).trim())}" ${a.disabled ? 'disabled' : ''}>${a.key ? '<kbd>' + esc(a.key) + '</kbd>' : ''}<b>${esc(a.label)}</b><small>${esc(a.hint)}</small></button>`).join('')}</div></div>`).join('');
+          results.querySelectorAll('[data-sc-id]').forEach((b) => (b.onclick = () => { if (runShortcut(b.dataset.scId)) { renderFilters(); render(); } }));
+          applySearch();
+        };
+        function applySearch() {
+          const term = normalize(q).trim();
+          let visible = 0;
+          for (const card of results.querySelectorAll('[data-sc-id]')) {
+            let hay = '';
+            try { hay = decodeURIComponent(card.dataset.scHay || ''); } catch { hay = ''; }
+            const ok = !term || hay.includes(term);
+            card.hidden = !ok;
+            if (ok) visible++;
+          }
+          for (const sec of results.querySelectorAll('[data-sc-section]')) {
+            sec.hidden = !sec.querySelector('[data-sc-id]:not([hidden])');
+          }
+          count.textContent = visible + ' de ' + (results.dataset.total || '0') + ' atalhos';
+        }
+        let searchTimer = 0;
+        search.oninput = () => {
+          q = search.value;
+          clearTimeout(searchTimer);
+          searchTimer = setTimeout(applySearch, 50);
+        };
+        m.querySelector('#sc-copy-list').onclick = async () => {
+          const list = shortcutList().map((a) => ({ id: a.id, categoria: a.cat, nome: a.label, dica: a.hint, tecla: a.key || undefined, ativo: a.active || undefined })).filter((a) => !a.disabled);
+          const txt = JSON.stringify({ castdeck: apiBase + '/studios/' + studioId + '/action', acao: { tipo: 'shortcut.run', id: 'COLE_O_ID_AQUI' }, atalhos: list }, null, 2);
+          try { await navigator.clipboard.writeText(txt); toast('Lista de atalhos copiada para o Companion.', 'ok'); } catch { window.prompt('Lista de atalhos:', txt); }
+        };
+        m.querySelector('#sc-hotkeys')?.addEventListener('click', openHotkeyEditor);
+        m.querySelector('#sc-companion-page')?.addEventListener('click', () => window.open('/companion?studio=' + encodeURIComponent(studioId), '_blank', 'noopener'));
+        const copy = async (txt) => { try { await navigator.clipboard.writeText(txt); toast('Copiado.', 'ok'); } catch { window.prompt('Copie:', txt); } };
+        m.querySelector('[data-copy="api"]').onclick = () => copy(`${apiBase}/studios/${studioId}/action`);
+        m.querySelector('[data-copy="curl"]').onclick = () => copy(`curl -X POST "${apiBase}/studios/${studioId}/action" -H "Content-Type: application/json" -d '{"tipo":"shortcut.run","id":"layout.grid"}'`);
+        m.querySelector('#sc-actions-ref').onclick = () => modal(`<h3>Ações da API para Companion</h3>
+          <p class="hint">O jeito mais simples é chamar qualquer atalho do painel por ID:</p>
+          <div class="shortcut-grid"><span><code>shortcut.run</code> + <code>id</code> — qualquer botão deste painel</span><span><code>cut</code> + <code>fonte</code></span><span><code>scene.apply</code> + <code>index</code></span><span><code>layout.set</code> + <code>layout</code></span><span><code>mic.toggle</code></span><span><code>record.toggle</code></span><span><code>live.toggle</code></span><span><code>ftb.toggle</code></span></div>
+          <p class="hint">Use “Lista Companion” para copiar todos os IDs. A URL está no painel. De outro PC use <code>Authorization: Bearer &lt;chave&gt;</code>.</p>
+          <div class="modal-actions"><button class="btn primary" data-close>Fechar</button></div>`);
+        renderFilters(); render();
+      },
+    });
   }
 
     const CMD_TAB_KEYWORDS = {
@@ -1812,6 +2253,7 @@ async function buildStudio() {
   social.boot();
   applyBannerRotation();
   bindUI();
+  initHotkeys();
   bindProgramDrag();
   renderStagebar();
   renderControls();
@@ -1837,6 +2279,14 @@ async function buildStudio() {
     S, comp, api, mixer, addVideoSource, removeSource, modal, esc, studioId, toast, saveStudio,
   });
   window.__castdeck.browserSources = browserSources;
+  autoFrame = createAutoFrame({
+    S, comp, mixer, addVideoSource, setStage, saveStudio, renderTiles, modal, esc, toast, confirmDialog,
+    onShortcut: (id) => cutAutoSource(id),
+    onAutoCut: (id) => showAutoSource(id),
+    onOpenMultiviewer: () => setStageView('multi'),
+  });
+  $('#btn-switcher')?.addEventListener('click', () => setTimeout(() => { if (mvHandle) setStageView('multi'); }, 120));
+  window.__castdeck.autoFrame = autoFrame;
   connectSignaling();
   setInterval(uiTick, 100);
   extras.restore()
@@ -1850,6 +2300,7 @@ async function buildStudio() {
     });
   ingest.restore().catch(() => { });
   browserSources.restore().catch(() => { });
+  autoFrame.restore({ openMv: true });
   applyPip();
 
   window.addEventListener('beforeunload', (e) => {
@@ -1902,14 +2353,26 @@ function setSideMini(on, { save = true } = {}) {
   // o palco muda de largura: compositor/monitores recalculam
   window.dispatchEvent(new Event('resize'));
 }
+function setSideClosed(on, { save = false } = {}) {
+  const st = $('.studio');
+  if (!st) return;
+  st.classList.toggle('side-closed', !!on);
+  if (on) st.classList.remove('side-fly');
+  const b = $('#btn-side-mini');
+  if (b && on) b.setAttribute('aria-pressed', 'false');
+  syncPanelState();
+  window.dispatchEvent(new Event('resize'));
+}
+
 function syncPanelState() {
   const st = $('.studio');
   const open = st?.classList.contains('panel-open');
+  const closed = st?.classList.contains('side-closed');
   const side = $('#side');
   const b = $('#btn-panel');
   if (b) {
-    b.setAttribute('aria-expanded', String(!!open));
-    b.title = open ? 'Fechar o painel de controle' : 'Abrir painel de controle (mídia, banners, jornal...)';
+    b.setAttribute('aria-expanded', String(!closed));
+    b.title = closed ? 'Abrir painel de controle (mídia, banners, jornal...)' : 'Fechar o painel de controle';
   }
   // Semântica de diálogo + gestão de foco apenas na GAVETA (position:fixed), não no painel fixo do desktop.
   if (side) {
@@ -1936,6 +2399,16 @@ function syncPanelState() {
 function applySideForMode(sw) {
   const v = sidePrefs()[sw ? 'switcher' : 'studio'];
   setSideMini(v ?? !!sw, { save: false });
+  // O painel começa recolhido na trilha de ícones (como antes), mas nunca
+  // totalmente escondido: basta clicar para expandir e ver as abas.
+  if (!sideBootstrapped) {
+    setSideClosed(false, { save: false });
+    setSideMini(true, { save: true });
+    sideBootstrapped = true;
+  } else if (sw) {
+    setSideClosed(false, { save: false });
+  }
+  syncPanelState();
 }
 function updateModeHint(on) {
   const hint = $('#mode-hint');
@@ -1974,6 +2447,10 @@ function openSideTab(tab) {
   } catch {}
   const st = $('.studio');
   const side = $('#side');
+  if (side && getComputedStyle(side).position !== 'fixed' && st?.classList.contains('side-closed')) {
+    setSideMini(false, { save: false });
+    setSideClosed(false, { save: false });
+  }
   const isDrawer = !!(side && getComputedStyle(side).position === 'fixed');
   const alreadyAudio = isDrawer && st?.classList.contains('panel-open') && $(`#side .tab.active[data-tab="${tab}"]`);
   if (alreadyAudio) {
@@ -2024,7 +2501,9 @@ function applyPreset() {
       const target = guestReturnTarget(g.quality?.quality ?? 3);
       if (target !== g.returnBps) {
         g.returnBps = target;
-        g.peer.setMaxBitrate(g.videoSender, target);
+        const profile = hostReturnProfile(callQualityId());
+        if (profile) g.peer.setMaxBitrate(g.videoSender, target, { degradationPreference: profile.degradation, maxFramerate: guestReturnFps() }).catch(() => { });
+        else g.peer.setMaxBitrate(g.videoSender, target).catch(() => { });
       }
     }
   }
@@ -2478,6 +2957,11 @@ async function setCameraAudioInterface(id, deviceId) {
 }
 
 function removeSource(id) {
+  {
+    const _s = S.sources.get(id);
+    if (_s && !_s.autoFrame) autoFrame?.removeGroupsFor(id);
+  }
+
   const s = S.sources.get(id);
   if (!s) return;
   if (s.derivedFrom) {
@@ -3112,10 +3596,95 @@ function ensureBsGroup(box, key) {
   return sec;
 }
 
+function cutAutoSource(id) {
+  const s = S.sources.get(id);
+  if (!s) return;
+  autoFrame?.noteManual(id); // operador mandou: segura o diretor automático por alguns segundos
+  if (S.switcher) {
+    switcher?.cutTo(id);
+    return;
+  }
+  if (!S.stage.includes(id)) setStage([...S.stage, id]);
+  if (S.solo === id) setSolo(null);
+  else setSolo(id);
+}
+
+// Corte do diretor automático (sempre entra, sem alternar)
+function clearStageMultiview() {
+  try { mvHandle?.stop(); } catch {}
+  mvHandle = null;
+  mvHost?.remove?.();
+  mvHost = null;
+  $('#sw-pvw-box')?.classList.remove('mv-on');
+  const stage = $('#mv-stage');
+  if (stage) {
+    stage.hidden = true;
+    stage.innerHTML = '';
+  }
+  $('#program')?.classList.remove('mv-on');
+  mvWhere = '';
+}
+
+function setStageView(view) {
+  const multi = view === 'multi';
+  if (!multi) {
+    clearStageMultiview();
+    return;
+  }
+  // na Mesa de corte o multiviewer vai para a PRÉVIA; no estúdio (sem preview) para a área do programa
+  const box = $('#sw-pvw-box');
+  const usePvw = !!(S.switcher && box && !box.hidden);
+  const where = usePvw ? 'pvw' : 'pgm';
+  if (mvHandle && mvWhere !== where) clearStageMultiview();
+  if (usePvw) {
+    box.classList.add('mv-on');
+    if (!mvHost || !mvHost.isConnected) {
+      mvHost = document.createElement('div');
+      mvHost.className = 'mv-preview-host';
+      box.append(mvHost);
+    }
+    if (!mvHandle) {
+      mvHandle = autoFrame?.mountMultiviewer(mvHost, {
+        onClose: () => setStageView('pgm'),
+        onCut: (id) => showAutoSource(id),
+        onPreview: (id) => switcher?.setPreview(id),
+      });
+    }
+    mvWhere = 'pvw';
+    $('#mv-stage').hidden = true;
+    $('#program')?.classList.remove('mv-on');
+  } else {
+    const stage = $('#mv-stage');
+    if (!stage) return;
+    if (!mvHandle) {
+      mvHandle = autoFrame?.mountMultiviewer(stage, {
+        onClose: () => setStageView('pgm'),
+        onCut: (id) => showAutoSource(id),
+        onPreview: (id) => { if (S.switcher) switcher?.setPreview(id); },
+      });
+    }
+    mvWhere = 'pgm';
+    stage.hidden = false;
+    $('#program')?.classList.add('mv-on');
+  }
+}
+
+function showAutoSource(id) {
+  const s = S.sources.get(id);
+  if (!s) return;
+  if (S.switcher) {
+    switcher?.cutTo(id);
+    return;
+  }
+  if (!S.stage.includes(id)) setStage([...S.stage, id]);
+  if (S.solo !== id) setSolo(id);
+}
+
 function renderTiles() {
   const box = $('#backstage');
   if (!box) return;
   restoreDerivedSources();
+  autoFrame?.restore();
   for (const [id, el] of tileEls) {
     if (!S.sources.has(id)) {
       el.remove();
@@ -3224,8 +3793,11 @@ function renderTiles() {
     const nmEl = el.querySelector('.nm');
     nmEl.textContent = s.label || '';
     nmEl.title = s.kind === 'browser' ? (s.label || '') : `${s.label || ''} (duplo clique para renomear)`;
-    el.title = s.label || '';
-    const badge = { camera: s.ingest ? (s.ingestLive ? 'Drone/RTMP' : 'Sem sinal') : s.extraCam ? 'Câmera' : s.remoteCam ? 'Câmera remota' : s.ownerId === 'host' ? 'Você' : S.guests.get(s.ownerId)?.cohost ? 'Co-host' : 'Convidado', screen: 'Tela', media: 'Mídia', image: 'Imagem', uvc: 'USB', browser: 'Web' }[s.kind];
+    if (s.autoFrame && s.autoKey) {
+      nmEl.innerHTML = `${esc(s.label || '')} <kbd class="src-key" title="Atalho da câmera automática">${esc(s.autoKey)}</kbd>`;
+    }
+    el.title = s.autoFrame ? `${s.label || ''}${s.autoKey ? ' · atalho ' + s.autoKey : ''}` : (s.label || '');
+    const badge = { camera: s.ingest ? (s.ingestNdi ? 'NDI' : (s.ingestLive ? 'Drone/RTMP' : 'Sem sinal')) : s.autoFrame ? 'AUTO' + (s.autoKey ? ' ' + s.autoKey : '') : s.extraCam ? 'Câmera' : s.remoteCam ? 'Câmera remota' : s.ownerId === 'host' ? 'Você' : S.guests.get(s.ownerId)?.cohost ? 'Co-host' : 'Convidado', screen: 'Tela', media: 'Mídia', image: 'Imagem', uvc: 'USB', browser: 'Web' }[s.kind];
     const b = el.querySelector('.badge');
     b.textContent = air ? 'NO AR' : pvw ? 'PRÉVIA' : on ? 'NO PALCO' : badge;
     b.className = 'pill badge' + (air ? ' live' : pvw ? ' pvw' : on ? ' live' : '');
@@ -3245,7 +3817,11 @@ function renderTiles() {
       if (/\bdanger\b/.test(cls)) dangerActions.push({ icon, title, fn, cls });
       else primaryActions.push({ icon, title, fn, cls });
     };
-    if (canDuplicateSource(s)) add(icons.copy, 'Duplicar fonte (cópia inteira ou recorte — ex.: 4 quadrantes)', () => openDuplicateSource(s));
+    if (canDuplicateSource(s) && !s.autoFrame) add(icons.copy, 'Duplicar fonte (cópia inteira ou recorte — ex.: 4 quadrantes)', () => openDuplicateSource(s));
+    if (s.autoFrame) {
+      add('▦', 'Ver todas as câmeras (multiviewer)', () => autoFrame?.openMultiviewer());
+      add('⚙', 'Configurar câmeras automáticas', () => autoFrame?.openFor(s.id));
+    }
     if (s.kind === 'media') {
       add(s.el.paused ? icons.play : icons.pause, s.el.paused ? 'Reproduzir' : 'Pausar', () => {
         if (s.el.paused) {
@@ -3280,30 +3856,41 @@ function renderTiles() {
       add(icons.trash, 'Excluir Browser', () => removeSource(s.id), 'danger');
     }
     if (s.ingest) {
-      add('⚙', 'Endereços e status das entradas RTMP/SRT', () => ingest.openPanel());
-      add(icons.trash, 'Tirar dos bastidores (a entrada continua cadastrada)', () => removeSource(s.id), 'danger');
+      if (s.ingestNdi) {
+        add(icons.trash, 'Tirar dos bastidores (a fonte NDI continua no ar)', () => removeSource(s.id), 'danger');
+        add(icons.trash, 'Excluir fonte NDI (para a entrada e limpa o MediaMTX)', async () => {
+          try {
+            await api('/ndi/sources/' + encodeURIComponent(s.ingestKey), { method: 'DELETE' });
+            removeSource(s.id);
+            toast('Fonte NDI removida.', 'ok');
+          } catch (e) { toast('NDI: ' + e.message, 'err'); }
+        }, 'danger');
+      } else {
+        add('⚙', 'Endereços e status das entradas RTMP/SRT', () => ingest.openPanel());
+        add(icons.trash, 'Tirar dos bastidores (a entrada continua cadastrada)', () => removeSource(s.id), 'danger');
+      }
     }
-    if (s.kind === 'camera' && !s.ingest) {
+    if (s.kind === 'camera' && !s.ingest && !s.autoFrame) {
       const fxOn = !!(vfx?.active(s.id) || lp?.active(s.id));
       add('✦', fxOn ? 'Efeitos de vídeo (ligados)' : 'Efeitos de vídeo: fundo virtual, beleza e enquadramento automático', () => openFx(s.id), fxOn ? 'primary' : '');
     }
-    add(icons.crop, 'Ajustar posição, zoom e corte desta fonte', () => openSourceAdjust(s.id), s.adjust ? 'primary' : '');
+    if (!s.autoFrame) add(icons.crop, 'Ajustar posição, zoom e corte desta fonte', () => openSourceAdjust(s.id), s.adjust ? 'primary' : '');
     // PIP (Libras): usa esta fonte num canto da tela, mesmo que ela não esteja no palco
     const pipavel = s.el && (s.el instanceof HTMLVideoElement || s.el instanceof HTMLImageElement);
-    if (pipavel) {
+    if (pipavel && !s.autoFrame) {
       add('🖼️', pipAtivo(s.id) ? 'Tirar do PIP (Libras)' : 'Usar como PIP (Libras) — canto da tela', () => usarComoPip(s.id), pipAtivo(s.id) ? 'primary' : '');
     }
-    add('⛶', solo ? 'Sair do modo solo' : 'Colocar em tela cheia (Solo)', () => {
+    if (!s.autoFrame) add('⛶', solo ? 'Sair do modo solo' : 'Colocar em tela cheia (Solo)', () => {
       if (!S.stage.includes(s.id)) toggleStage(s.id);
       setSolo(s.id);
     }, solo ? 'primary' : '');
-    if (!isBrowser) add('✎', 'Renomear', () => renameSource(s.id));
-    if (CAN_SHARE_SCREEN && projectors) add(icons.display, 'Projetar esta fonte em outra tela / janela (como no PGM)', () => projectors.openDialog('src:' + s.id), projectors.active('src:' + s.id) ? 'primary' : '');
+    if (!isBrowser && !s.autoFrame) add('✎', 'Renomear', () => renameSource(s.id));
+    if (CAN_SHARE_SCREEN && projectors && !s.autoFrame) add(icons.display, 'Projetar esta fonte em outra tela / janela (como no PGM)', () => projectors.openDialog('src:' + s.id), projectors.active('src:' + s.id) ? 'primary' : '');
     if (s.kind === 'camera' && s.ownerId !== 'host' && !s.ingest && !s.remoteCam) {
       add(icons.kick, 'Remover do estúdio', () => kickGuest(s.ownerId), 'danger');
     }
     if (s.id === 'host:screen') add(icons.stop, 'Parar compartilhamento', stopScreen, 'danger');
-    if (s.kind === 'media' || s.kind === 'image') add(icons.trash, s.recordingName ? 'Apagar do palco e o arquivo das Gravações' : 'Remover do palco e apagar o arquivo', () => deleteMediaFile(s), 'danger');
+    if (s.kind === 'media' || s.kind === 'image') add(icons.trash, 'Remover fonte (pergunta se apaga o arquivo)', () => removeSourceWithFileChoice(s.id), 'danger');
 
     const actions = [...primaryActions, ...dangerActions];
     // Exibe no máximo 2 ações rápidas fixas + botão "⋯" para evitar poluição visual e pulos no hover.
@@ -3448,7 +4035,7 @@ function renderTiles() {
   // "＋ Câmera" sempre no fim dos bastidores
   let addTile = $('#add-cam-tile');
   if (!addTile) {
-    addTile = h(`<button class="add-tile" id="add-cam-tile" title="Fontes: câmera USB, celular, drone, browser, NDI ou mídia local"><span class="add-ico">＋</span><span>Fontes</span></button>`);
+    addTile = h(`<button class="add-tile" id="add-cam-tile" title="Fontes: câmera USB, celular, drone, browser, NDI, mídia local e Câmeras Automáticas"><span class="add-ico">＋</span><span>Fontes</span></button>`);
     addTile.onclick = () => openAddCamera();
   }
   box.append(addTile);
@@ -3462,8 +4049,22 @@ function renderTiles() {
 
 // Atualizações frequentes: miniaturas, indicador de fala, medidores
 let lastBsThumbT = 0;
+let dtvIndicatorOn = false;
+function refreshDtvIndicator() {
+  const on = !!autoFrame?.hasActiveDirector?.();
+  if (on === dtvIndicatorOn) return;
+  dtvIndicatorOn = on;
+  const btn = $('#sw-dtv');
+  if (btn) {
+    btn.hidden = !on;
+    btn.classList.toggle('on', on);
+    btn.title = on ? 'Diretor automático ativo — clique para desligar' : '';
+  }
+}
+
 function uiTick() {
   if (document.hidden) return;
+  try { refreshDtvIndicator(); } catch {}
   const inSwitcher = !!S.switcher;
   const backstageEl = document.getElementById('backstage');
   const showBackstage = !!backstageEl && backstageEl.getClientRects().length > 0 && getComputedStyle(backstageEl).display !== 'none';
@@ -3580,6 +4181,16 @@ async function openFx(id) {
        <div class="fx-opt" data-for="image"><div class="fx-gal" id="fx-gal"></div></div>
        <div class="fx-opt" data-for="color"><label class="fx-range"><span>Cor do fundo</span><input type="color" id="fx-color"></label></div>
      </div>
+     <div class="fx-sec" id="fx-global-sec">
+       <label class="check" style="justify-content:space-between"><span>🎯 Seguir rosto em todas as câmeras <small class="hint">(global)</small></span><span class="switch"><input type="checkbox" id="fx-global-track"><span></span></span></label>
+       <div class="seg" id="fx-global-fr" style="margin-top:8px">${fr.map(([k, l]) => `<button type="button" data-k="${k}">${l}</button>`).join('')}</div>
+       <p class="fx-hint">Reenquadra pelo rosto em qualquer motor, inclusive no vertical 9:16. Usa o rastreador rápido (MediaPipe), não o reframe interno do Longpipe.</p>
+     </div>
+     <div class="fx-sec" id="fx-enhance-sec">
+       <label class="check" style="justify-content:space-between"><span>Melhorar imagem <small class="hint">(luz, cor e nitidez)</small></span><span class="switch"><input type="checkbox" id="fx-enhance"><span></span></span></label>
+       <label class="fx-range" id="fx-enhance-row"><span>Intensidade da melhoria</span><input type="range" id="fx-enhance-str" min="0" max="100"><b id="fx-enhance-v"></b></label>
+       <p class="fx-hint">Realce suave de contraste/cor, redução de ruído e nitidez. Indicado para câmeras com imagem “lavada” ou com pouca luz.</p>
+     </div>
      <div class="fx-sec" id="fx-touch-sec" hidden>
        <label class="check" style="justify-content:space-between"><span>Suavizar pele (beleza)</span><span class="switch"><input type="checkbox" id="fx-touch"><span></span></span></label>
        <label class="fx-range" id="fx-touch-row"><span>Intensidade da suavização</span><input type="range" id="fx-touch-str" min="0" max="100"><b id="fx-touch-v"></b></label>
@@ -3601,6 +4212,9 @@ async function openFx(id) {
         const cx = cv.getContext('2d');
         const st = $('#fx-st', m);
         const apply = async (patch) => {
+          // O reenquadramento por fonte foi substituído pelo global (compositor):
+          // o motor não deve aplicar um segundo crop, que é o que quebrava o vertical.
+          patch = { ...patch, ...(engine === 'longpipe' ? { reframe: false } : { track: false }) };
           if (engine === 'longpipe') {
             if (!lp.active(id)) {
               try {
@@ -3638,9 +4252,21 @@ async function openFx(id) {
           });
           $$('#fx-gal .fx-img', m).forEach((t) => t.classList.toggle('active', t.dataset.url === c.image));
           $$('#fx-engine button', m).forEach((b) => b.classList.toggle('active', b.dataset.k === engine));
+          const gOn = !!S.brand.fxFollow;
+          $('#fx-global-track', m).checked = gOn;
+          $$('#fx-global-fr button', m).forEach((b) => {
+            b.classList.toggle('active', b.dataset.k === (S.brand.fxFraming || 'medium'));
+            b.disabled = !gOn;
+          });
+          $('#fx-enhance-sec', m).hidden = engine === 'longpipe';
+          $('#fx-enhance', m).checked = !!c.enhance;
+          $('#fx-enhance-str', m).value = c.enhanceStrength ?? 35;
+          $('#fx-enhance-v', m).textContent = (c.enhanceStrength ?? 35) + '%';
+          $('#fx-enhance-row', m).style.opacity = c.enhance ? '1' : '.5';
           $('#fx-touch-sec', m).hidden = engine !== 'longpipe';
-          $('#fx-lp-frame-sec', m).hidden = engine !== 'longpipe';
-          $('#fx-fr-sec', m).hidden = engine === 'longpipe';
+          // O antigo reframe por motor fica oculto: o controle único é o global.
+          $('#fx-lp-frame-sec', m).hidden = true;
+          $('#fx-fr-sec', m).hidden = true;
           $('#fx-touch', m).checked = !!c.touchup;
           $('#fx-touch-str', m).value = c.touchupStrength ?? 60;
           $('#fx-touch-v', m).textContent = (c.touchupStrength ?? 60) + '%';
@@ -3650,6 +4276,25 @@ async function openFx(id) {
             b.classList.toggle('active', b.dataset.k === (c.framing || 'medium'));
             b.disabled = !c.reframe;
           });
+        };
+        const applyGlobalReframe = async (on, framing = S.brand.fxFraming || 'medium') => {
+          S.brand.fxFollow = !!on;
+          S.brand.fxFraming = framing;
+          saveStudio();
+          await vfx.setGlobalReframe(!!on, framing).catch(() => { });
+          if (on) {
+            // O rastreio do motor (rápido ou Longpipe) sai de cena: o global aplica
+            // um único crop no compositor, inclusive no vertical.
+            for (const src of S.sources.values()) {
+              if (src.kind !== 'camera') continue;
+              try { await vfx.set(src.id, { track: false }); } catch { }
+              if (lp.active(src.id)) {
+                try { await lp.update(src.id, { reframe: false }); } catch { }
+              }
+            }
+          }
+          sync();
+          renderTiles();
         };
         const setEngine = async (next) => {
           if (!isCam || next === engine) return;
@@ -3668,7 +4313,7 @@ async function openFx(id) {
             const c = lp.get(id) || bg;
             lp.disable(id);
             engine = 'mediapipe';
-            await vfx.set(id, { bg: c.bg, blur: c.blur, image: c.image, color: c.color, track: !!c.reframe }).catch(() => { });
+            await vfx.set(id, { bg: c.bg, blur: c.blur, image: c.image, color: c.color, track: false }).catch(() => { });
           }
           persist();
           sync();
@@ -3702,12 +4347,20 @@ async function openFx(id) {
         $('#fx-blur', m).oninput = (e) => apply({ blur: +e.target.value });
         $('#fx-color', m).oninput = (e) => apply({ color: e.target.value });
         $('#fx-track', m).onchange = (e) => apply({ track: e.target.checked });
+        $('#fx-enhance', m).onchange = (e) => apply({ enhance: e.target.checked });
+        $('#fx-enhance-str', m).oninput = (e) => apply({ enhanceStrength: +e.target.value });
         $('#fx-touch', m).onchange = (e) => apply({ touchup: e.target.checked });
         $('#fx-touch-str', m).oninput = (e) => apply({ touchupStrength: +e.target.value });
         $('#fx-lp-reframe', m).onchange = (e) => apply({ reframe: e.target.checked });
         $$('#fx-lp-fr button', m).forEach((b) => (b.onclick = () => apply({ framing: b.dataset.k })));
-        $('#fx-reset', m).onclick = () => apply(engine === 'longpipe' ? { bg: 'off', touchup: false } : { bg: 'off', track: false });
+        $('#fx-global-track', m).onchange = (e) => applyGlobalReframe(e.target.checked);
+        $$('#fx-global-fr button', m).forEach((b) => (b.onclick = () => applyGlobalReframe(!!S.brand.fxFollow, b.dataset.k)));
+        $('#fx-reset', m).onclick = () => apply(engine === 'longpipe' ? { bg: 'off', touchup: false } : { bg: 'off', track: false, enhance: false });
         sync();
+        // Migração transparente: quem já usava "seguir rosto" por fonte passa a
+        // usar o rastreio global (o mesmo do modo rápido, correto no vertical).
+        const legacyFollow = engine === 'longpipe' ? !!cur().reframe : !!cur().track;
+        if (!S.brand.fxFollow && legacyFollow) applyGlobalReframe(true, cur().framing || 'medium').catch(() => { });
         // prévia ao vivo (para sozinha quando o modal fecha)
         const loop = () => {
           if (!cv.isConnected) return;
@@ -3717,7 +4370,10 @@ async function openFx(id) {
           cx.fillRect(0, 0, 480, 270);
           if (!src?.camOff && v && v.videoWidth && v.readyState >= 2) {
             const fx = engine === 'longpipe' ? null : vfx.frame(id, v);
-            drawFxThumb(cx, fx || { img: v, w: v.videoWidth, h: v.videoHeight, focus: null }, 480, 270);
+            const thumb = fx || { img: v, w: v.videoWidth, h: v.videoHeight, focus: null };
+            const gf = vfx.globalFocus?.(id, v) || null;
+            if (gf) thumb.focus = gf;
+            drawFxThumb(cx, thumb, 480, 270);
           } else {
             cx.fillStyle = '#8a8aa0';
             cx.font = '600 15px Inter, sans-serif';
@@ -4066,6 +4722,7 @@ function bindUI() {
     addMediaEntries(files);
   };
   $('#c-invite').onclick = showInvite;
+$('#c-intercom').onclick = () => toggleIntercomMini();
   $('#c-settings').onclick = showSettings;
   $('#c-leave').onclick = async () => {
     // `S.live` também fica true quando só está gravando (compat); a mensagem precisa ser honesta.
@@ -4080,7 +4737,14 @@ function bindUI() {
     sig?.close();
     setTimeout(() => (location.href = '/'), S.live || S.vlive ? 1500 : 0);
   };
-  $('#btn-panel').onclick = () => { $('.studio').classList.toggle('panel-open'); syncPanelState(); };
+  $('#btn-panel').onclick = () => {
+    const st = $('.studio');
+    const side = $('#side');
+    if (side && getComputedStyle(side).position === 'fixed') st.classList.toggle('panel-open');
+    else if (st.classList.contains('side-closed')) { setSideMini(false, { save: false }); setSideClosed(false); }
+    else setSideClosed(true);
+    syncPanelState();
+  };
   const btnModeStudio = $('#btn-mode-studio');
   if (btnModeStudio) btnModeStudio.onclick = () => { if (S.switcher) switcher.toggle(); };
   $('#btn-switcher').onclick = () => switcher.toggle();
@@ -4373,6 +5037,11 @@ async function startScreen(mode = 'screen') {
       const aTracks = stream.getAudioTracks();
       if (aTracks.length) {
         mixer.addStream('host:screen:audio', stream, { ownerId: 'host', stageKey: 'host:screen', monitor: false });
+        const sa = mixer.sources.get('host:screen:audio');
+        if (sa) {
+          sa.ccRoute = true;
+          mixer.setRoute('host:screen:audio', { program: true, monitor: false });
+        }
         aTracks[0].onended = () => {
           if (!S.local.screenAudioAux) mixer.remove('host:screen:audio');
           renderAudioPanel();
@@ -4399,6 +5068,89 @@ async function startScreen(mode = 'screen') {
     if (e.name !== 'NotAllowedError') toast('Falha ao compartilhar tela: ' + e.message, 'err');
   }
   renderControls();
+}
+
+// Entradas de áudio avulsas (placa/mesa/cabo virtual) e áudio de saída do PC.
+// Ficam em canais próprios do mixer, independentes de câmera/tela.
+let auxAudioSeq = 0;
+function setAuxAudioSources(list) {
+  S.local.audioSources = list;
+}
+function registerAuxAudioSource(id, name, tag, stream) {
+  const list = (S.local.audioSources || []).filter((a) => a.id !== id);
+  const item = { id, name, tag, stream };
+  setAuxAudioSources([...list, item]);
+  const src = mixer.addStream(id, stream, { ownerId: 'host', stageKey: id, monitor: false });
+  if (src) {
+    src.ccRoute = true;
+    src.auxTag = tag;
+    mixer.setCc(id, tag === 'ENTRADA', { save: false });
+  }
+  mixer.setRoute(id, { program: true, monitor: false });
+  for (const t of stream.getAudioTracks()) t.onended = () => removeAudioSource(id);
+  renderAudioPanel();
+  return item;
+}
+
+async function addAudioInput(deviceId = '') {
+  try {
+    const audio = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+    if (deviceId) audio.deviceId = { exact: deviceId };
+    const stream = await navigator.mediaDevices.getUserMedia({ audio });
+    const track = stream.getAudioTracks()[0];
+    if (!track) {
+      stream.getTracks().forEach((t) => t.stop());
+      toast('Nenhuma entrada de áudio encontrada.', 'warn');
+      return;
+    }
+    const id = `host:aux:${++auxAudioSeq}`;
+    const name = String(track.label || 'Entrada de áudio').replace(/^(default|padrão|communications|comunicações)\s*[-–—]\s*/i, '').trim();
+    registerAuxAudioSource(id, name || 'Entrada de áudio', 'ENTRADA', stream);
+    toast(`Entrada “${name || 'Áudio'}” adicionada ao mixer.`, 'ok');
+  } catch (e) {
+    if (e.name !== 'NotAllowedError') toast('Não foi possível abrir a entrada de áudio: ' + e.message, 'err');
+  }
+}
+
+async function capturePcAudio() {
+  if (S.local.pcAudio) {
+    removeAudioSource('host:pc:audio');
+    return;
+  }
+  try {
+    toast('Selecione "Tela inteira" e marque "Compartilhar áudio do sistema" para capturar a saída do PC.', 'info', 7000);
+    const stream = await navigator.mediaDevices.getDisplayMedia({
+      video: { width: 320, height: 180, frameRate: 5 },
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, systemAudio: 'include' },
+      systemAudio: 'include',
+    });
+    const tracks = stream.getAudioTracks();
+    if (!tracks.length) {
+      stream.getTracks().forEach((t) => t.stop());
+      toast('Nenhum áudio detectado. Marque “Compartilhar áudio do sistema”.', 'warn', 5000);
+      return;
+    }
+    // Mantém a trilha de vídeo viva (o Chromium pode encerrar o loopback se ela for parada),
+    // mas desativada: nenhum vídeo entra no programa.
+    stream.getVideoTracks().forEach((t) => (t.enabled = false));
+    S.local.pcAudio = stream;
+    registerAuxAudioSource('host:pc:audio', 'Áudio do PC', 'PC', stream);
+    tracks[0].onended = () => {
+      if (S.local.pcAudio === stream) removeAudioSource('host:pc:audio');
+    };
+    toast('Áudio de saída do PC adicionado ao mixer.', 'ok');
+  } catch (e) {
+    if (e.name !== 'NotAllowedError') toast('Não foi possível capturar o áudio do PC: ' + e.message, 'err');
+  }
+}
+
+function removeAudioSource(id) {
+  const item = (S.local.audioSources || []).find((a) => a.id === id);
+  setAuxAudioSources((S.local.audioSources || []).filter((a) => a.id !== id));
+  if (item?.stream) item.stream.getTracks().forEach((t) => t.stop());
+  if (id === 'host:pc:audio') S.local.pcAudio = null;
+  mixer.remove(id);
+  renderAudioPanel();
 }
 
 async function captureScreenAudioLoopback() {
@@ -4432,6 +5184,10 @@ async function captureScreenAudioLoopback() {
     await mixer.resume();
     // o mixer recebe um stream só com o áudio (evita o elemento de mídia segurar a trilha de vídeo)
     mixer.addStream('host:screen:audio', new MediaStream([aTracks[0]]), { ownerId: 'host', stageKey: 'host:screen', monitor: false });
+    const screenAudioSrc = mixer.sources.get('host:screen:audio');
+    if (screenAudioSrc) screenAudioSrc.ccRoute = true;
+    // Captura só do áudio do PC não tem vídeo no palco: fica fixa no PGM para não depender de host:screen.
+    mixer.setRoute('host:screen:audio', { program: true, monitor: false });
     aTracks[0].onended = () => {
       detachScreenAudio();
     };
@@ -4463,6 +5219,11 @@ async function attachDeviceAudioToScreen(deviceId) {
     }
     S.local.screenAudioAux = audioStream;
     mixer.addStream('host:screen:audio', audioStream, { ownerId: 'host', stageKey: 'host:screen', monitor: false });
+    const sa = mixer.sources.get('host:screen:audio');
+    if (sa) {
+      sa.ccRoute = true;
+      mixer.setRoute('host:screen:audio', { program: true, monitor: false });
+    }
     audioStream.getAudioTracks()[0].onended = () => {
       detachScreenAudio();
     };
@@ -4481,6 +5242,11 @@ function detachScreenAudio() {
   const s = S.local.screen;
   if (s && s.getAudioTracks().length) {
     mixer.addStream('host:screen:audio', s, { ownerId: 'host', stageKey: 'host:screen', monitor: false });
+    const sa = mixer.sources.get('host:screen:audio');
+    if (sa) {
+      sa.ccRoute = true;
+      mixer.setRoute('host:screen:audio', { program: true, monitor: false });
+    }
   } else {
     mixer.remove('host:screen:audio');
   }
@@ -4595,7 +5361,8 @@ function addMediaFile(file, opts = {}) {
   normalizeQueue();
   comp.upsertSource(id, { kind: 'media', label: s.label, el, url, camOff: isAudio, adjust: s.adjust || null });
   mixer.addElement(id, el, { ownerId: 'host', stageKey: id, monitor: true });
-  el.preload = 'auto';
+  // Não pré-carrega a biblioteca inteira: só metadados até o operador dar play.
+  el.preload = 'metadata';
   // arquivo que o navegador não decodifica: avisa em vez de ficar preto/sem som sem explicação
   el.onerror = () => {
     if (!S.sources.has(id)) return;
@@ -4609,6 +5376,14 @@ function addMediaFile(file, opts = {}) {
     renderTiles();
     if (tabOpen('media')) updateMediaRows();
     if (breaks?.onMediaEnded(id)) return;
+    const markedLoops = Array.isArray(S.playlist.itemLoops) ? S.playlist.itemLoops : [];
+    if (markedLoops.includes(id)) {
+      try { el.currentTime = 0; } catch {}
+      playMedia(id);
+      renderTiles();
+      if (tabOpen('playout')) renderPlayoutPanel();
+      return;
+    }
     if (S.playlist.on && !el.loop) playlistStep(id, 1, { auto: true });
   };
   renderTiles();
@@ -4626,20 +5401,61 @@ function addMediaFile(file, opts = {}) {
 }
 
 // Remove da playlist e apaga o arquivo permanente (IndexedDB ou Gravações, no caso de vídeos do YouTube).
-async function deleteMediaFile(s) {
+async function deleteMediaFile(s, { skipConfirm = false } = {}) {
   if (!s) return;
   const label = s.recordingName || s.label || 'este arquivo';
-  if (!(await confirmDialog(`Apagar o arquivo “${label}” do disco?\n\nEle sai da playlist e não poderá ser restaurado.`, { ok: 'Apagar arquivo', danger: true }))) return;
+  // Outra fonte (duplicata recortada, mesma mídia reutilizada) ainda usa este arquivo?
+  const sameFile = [...S.sources.values()].filter(
+    (x) => x !== s && (
+      (s.recordingName && x.recordingName === s.recordingName) ||
+      (s.file && x.file && x.file === s.file) ||
+      x.derivedFrom === s.id ||
+      s.derivedFrom === x.id
+    ),
+  );
+  // Duplicatas da própria fonte somem junto (removeSource em cascata); outras referências mantêm o arquivo.
+  const independent = sameFile.filter((x) => x.derivedFrom !== s.id);
+  if (independent.length) {
+    removeSource(s.id);
+    toast(`Fonte removida. O arquivo “${label}” foi mantido porque ainda é usado por outra fonte.`, 'warn');
+    return;
+  }
+  if (!skipConfirm && !(await confirmDialog(`Apagar o arquivo “${label}” do disco?\n\nEle sai da playlist e não poderá ser restaurado.`, { ok: 'Apagar arquivo', danger: true }))) return;
   if (s.recordingName) {
     try {
       await api('/recordings/' + encodeURIComponent(s.recordingName), { method: 'DELETE' });
     } catch (e) {
-      toast('Não foi possível apagar das Gravações: ' + e.message, 'err');
+      // Arquivo já não existe (ex.: apagado por fora) ou está em uso: remove a fonte mesmo assim.
+      const msg = String(e?.message || e);
+      const missing = /ENOENT|not\s+found|não\s+existe|404/i.test(msg);
+      removeSource(s.id);
+      toast(missing ? 'O arquivo já não existia; a fonte foi removida.' : 'Não foi possível apagar o arquivo, mas a fonte foi removida: ' + msg, 'warn');
       return;
     }
   }
   removeSource(s.id);
   toast(`Arquivo “${label}” apagado`, 'ok');
+}
+
+// Remoção de mídia pela lixeira: pergunta se o arquivo do disco também deve ser apagado.
+async function removeSourceWithFileChoice(id) {
+  const s = S.sources.get(id);
+  if (!s) return;
+  const deletable = !!(s.recordingName && (s.kind === 'media' || s.kind === 'image'));
+  const label = s.recordingName || s.label || 'este arquivo';
+  const choice = await modal(`<h3>Retirar mídia</h3>
+    <p class="sub">“${esc(s.label || label)}” sai dos bastidores.</p>
+    <p class="hint">${deletable ? 'O arquivo também pode ser apagado do disco. Se outra fonte ainda usar o mesmo arquivo, ele será mantido.' : 'Este arquivo veio do computador. O navegador não pode apagá-lo; se quiser, apague o original pelo Explorer depois.'}</p>
+    <div class="modal-actions"><button class="btn" data-close>Cancelar</button><button class="btn ghost" id="rs-keep">Só retirar</button>${deletable ? '<button class="btn danger" id="rs-delete">Retirar e apagar arquivo</button>' : ''}</div>`, {
+    onMount(m, close) {
+      m.querySelector('#rs-keep').onclick = () => close('keep');
+      m.querySelector('#rs-delete')?.addEventListener('click', () => close('delete'));
+    },
+  });
+  if (!choice) return;
+  if (choice === 'delete') await deleteMediaFile(s, { skipConfirm: true });
+  else removeSource(id);
+  if (tabOpen('media')) renderMediaPanel();
 }
 
 // ---- Playlist: toca os vídeos em sequência (ordem da lista), com repetição opcional da lista ----
@@ -4825,7 +5641,10 @@ function playMedia(id, { followOnPlay = true } = {}) {
     } else if (!S.stage.includes(id)) setStage([id, ...S.stage]);
   }
   if (s.el.ended) s.el.currentTime = 0;
+  if (s.el.preload !== 'auto') s.el.preload = 'auto';
   s.el.play().catch(() => { });
+  // mídia só-áudio não tem vídeo para entrar no palco: garante o áudio no PGM
+  if (s.kind === 'media' && s.camOff) { try { mixer.setRoute(id, { program: true, monitor: true }); } catch {} }
   if (prev) followMedia(prev, id);
   armMediaAir(id);
 }
@@ -5329,7 +6148,7 @@ function renderMediaPanel() {
     <p class="hint" style="margin:8px 0 0">A biblioteca acima é a fila. Para operar, abra o Playout.</p>`;
   // vídeos primeiro: é a seção que o operador mais usa ao vivo
   moveMediaSectionFirst(p);
-  $('#m-add', p).onclick = () => openFilePicker($('#media-file'));
+  $('#m-add', p).onclick = () => openMediaAdd();
   $('#yt-toggle', p)?.addEventListener('click', ytToggle);
   $('#yt-go', p)?.addEventListener('click', () => ytStart());
   $('#yt-url', p)?.addEventListener('keydown', (e) => {
@@ -5364,7 +6183,7 @@ function renderMediaPanel() {
     row.ondragstart = (e) => startDragSrc(e, s.id);
     row.ondragend = () => (dragSrc = null);
     $('.i-ren', row).onclick = () => renameSource(s.id);
-    $('.i-del', row).onclick = () => (removeSource(s.id), renderMediaPanel());
+    $('.i-del', row).onclick = () => removeSourceWithFileChoice(s.id);
   });
   // arrastar e soltar arquivos sobre o painel
   p.ondragover = (e) => e.preventDefault();
@@ -5520,6 +6339,17 @@ function paintPlayoutThumb(cv, s) {
   ctx.fillText('♪', W / 2, H / 2 + 2);
 }
 
+function replayPlayoutItem(id) {
+  const s = S.sources.get(id);
+  if (!s) return;
+  const loops = Array.isArray(S.playlist.itemLoops) ? S.playlist.itemLoops : [];
+  const on = loops.includes(id);
+  S.playlist.itemLoops = on ? loops.filter((x) => x !== id) : [...loops, id];
+  saveStudio?.();
+  renderPlayoutPanel();
+  toast?.(on ? 'Loop desmarcado: ' + (s.label || 'item') : 'Loop marcado: ' + (s.label || 'item') + ' repete ao terminar', 'ok');
+}
+
 function playoutAdvance(dir = 1) {
   const list = mediaList();
   if (!list.length) return;
@@ -5548,8 +6378,13 @@ function renderPlayoutPanel() {
 
   if (!list.length && playoutSubTab === 'queue') {
     playoutSig = '';
-    p.innerHTML = `<div class="pl-empty"><b>Nenhum vídeo ou áudio na fila</b><span>Adicione arquivos na aba Mídia para começar.</span><button class="btn primary" id="pl-open-media">Abrir Mídia</button></div>`;
+    p.innerHTML = `<div class="pl-empty"><b>Nenhum vídeo ou áudio na fila</b><span>Adicione arquivos na aba Mídia para começar.</span><div class="pl-empty-acts"><button class="btn primary" id="pl-open-media">Abrir Mídia</button><button class="btn sm ghost" id="pl-detach" title="Abrir o Playout em uma janela separada">⧉ Janela</button><button class="btn sm ghost" id="pl-qr" title="Abrir o Playout no celular (QR)">📱 QR</button></div></div>`;
     $('#pl-open-media', p).onclick = () => openSideTab('media');
+  $('#pl-detach', p)?.addEventListener('click', () => {
+    if (floatWins?.has?.('playout')) floatWins.close('playout');
+    else detachCurrent('playout');
+  });
+  $('#pl-qr', p)?.addEventListener('click', () => remote?.openModal?.('playout'));
     return;
   }
   const curId = playoutCurrent();
@@ -5564,7 +6399,11 @@ function renderPlayoutPanel() {
   p.innerHTML = `
     <div class="pl-title-row">
       <div><h3>${icons.play} Playout</h3><p class="hint">Controle de exibição e Breaks Comerciais.</p></div>
-      <button class="btn sm" id="pl-open-media">＋ Mídia</button>
+      <div class="pl-title-acts">
+        ${!p.closest('.fw') ? `<button class="btn sm ghost" id="pl-detach" title="Abrir o Playout em uma janela separada">⧉ Janela</button>` : ''}
+        ${remote ? `<button class="btn sm ghost" id="pl-qr" title="Abrir o Playout no celular (QR)">📱 QR</button>` : ''}
+        <button class="btn sm" id="pl-open-media">＋ Mídia</button>
+      </div>
     </div>
     <div class="pl-subtabs" role="tablist" aria-label="Visões do Playout">
       <button type="button" class="pl-subtab ${playoutSubTab === 'queue' ? 'active' : ''}" data-pl-sub="queue">▶ Fila / Ao Vivo</button>
@@ -5600,6 +6439,10 @@ function renderPlayoutPanel() {
             <button class="btn sm icon" id="pl-next" title="Próximo na fila">⏭</button>
             <input type="range" class="pl-vol" id="pl-vol" min="0" max="1" step="0.01" title="Volume" aria-label="Volume">
           </div>
+          <div class="pl-loop-row">
+            <span class="pl-loop-lbl">Repetição</span>
+            <button class="btn sm ${S.playlist.loop ? 'onair' : 'ghost'} pl-loop-btn" id="pl-loop-quick" title="${S.playlist.loop ? 'A lista repete ao chegar no fim. Clique para tocar uma vez.' : 'Toca uma vez e para no fim. Clique para repetir a lista.'}">${S.playlist.loop ? '🔁 Lista em loop' : '1× Tocar uma vez'}</button>
+          </div>
           <div class="pl-now-air-row">
             <button class="btn ${curOnAir ? 'danger' : 'primary'} grow pl-air-btn" id="pl-air">${S.switcher ? (curOnAir ? '✕ Tirar do PGM' : '▶ Entrar no PGM') : (curOnAir ? '✕ Tirar do solo' : '▶ Solo')}</button>
             <button class="btn sm ghost" id="pl-stage" title="Apenas colocar/tirar do palco sem dar play">Palco</button>
@@ -5613,10 +6456,13 @@ function renderPlayoutPanel() {
     const onAir = S.take === s.id || S.solo === s.id;
     const onStage = S.stage.includes(s.id);
     const playing = !s.el.paused && !s.el.ended;
-    return `<div class="pl-item ${s.id === curId ? 'current' : ''} ${onAir ? 'on-air' : onStage ? 'on-stage' : ''} ${playing ? 'playing' : ''}" data-plid="${esc(s.id)}" draggable="true">
+    const loops = Array.isArray(S.playlist.itemLoops) ? S.playlist.itemLoops : [];
+    const itemLoop = loops.includes(s.id);
+    return `<div class="pl-item ${s.id === curId ? 'current' : ''} ${onAir ? 'on-air' : onStage ? 'on-stage' : ''} ${playing ? 'playing' : ''} ${itemLoop ? 'item-loop' : ''}" data-plid="${esc(s.id)}" draggable="true">
           <span class="pl-idx">${i + 1}</span>
           <canvas class="pl-item-thumb" width="128" height="72" data-plthumb></canvas>
-          <div class="pl-item-info"><b>${esc(String(s.label).replace(/^[^\p{L}\p{N}]+/u, ''))}</b><small>${onAir ? '● No ar' : onStage ? 'No palco' : playing ? 'Tocando' : fmtClock(s.el.duration)}</small></div>
+          <div class="pl-item-info"><b>${esc(String(s.label).replace(/^[^\p{L}\p{N}]+/u, ''))}</b><small>${onAir ? '● No ar' : onStage ? 'No palco' : playing ? 'Tocando' : fmtClock(s.el.duration)}${itemLoop ? ' · LOOP' : ''}</small></div>
+          <button class="btn sm icon pl-replay ${itemLoop ? 'on' : ''}" data-plreplay aria-pressed="${itemLoop}" title="${itemLoop ? 'Parar loop deste item' : 'Deixar este item em loop até desligar'}" aria-label="${itemLoop ? 'Parar loop' : 'Ativar loop'} de ${esc(String(s.label).replace(/^[^\p{L}\p{N}]+/u, ''))}">${itemLoop ? '🔁' : '↻'}</button>
           <button class="btn sm icon" data-plgo title="Entrar no ar agora">▶</button>
           <button class="btn sm icon" data-plmore title="Mais ações">⋯</button>
         </div>`;
@@ -5633,6 +6479,11 @@ function renderPlayoutPanel() {
       </details>
     `}`;
   $('#pl-open-media', p).onclick = () => openSideTab('media');
+  $('#pl-detach', p)?.addEventListener('click', () => {
+    if (floatWins?.has?.('playout')) floatWins.close('playout');
+    else detachCurrent('playout');
+  });
+  $('#pl-qr', p)?.addEventListener('click', () => remote?.openModal?.('playout'));
   $$('[data-pl-sub]', p).forEach((b) => {
     b.onclick = () => {
       playoutSubTab = b.dataset.plSub;
@@ -5681,6 +6532,13 @@ function renderPlayoutPanel() {
     }
     renderPlayoutPanel();
   };
+  $('#pl-loop-quick', p).onclick = () => {
+    S.playlist.loop = !S.playlist.loop;
+    saveStudio?.();
+    tickDeck?.();
+    toast?.(S.playlist.loop ? 'Lista em loop: repete ao chegar no fim' : 'Tocar uma vez: para no fim da lista', 'ok');
+    renderPlayoutPanel();
+  };
   $('#pl-prev', p).onclick = () => playoutAdvance(-1);
   $('#pl-next', p).onclick = () => playoutAdvance(1);
   $('#pl-stage', p).onclick = () => {
@@ -5714,10 +6572,14 @@ function renderPlayoutPanel() {
     if (!s) return;
     row.querySelector('canvas[data-plthumb]') && paintPlayoutThumb(row.querySelector('canvas[data-plthumb]'), s);
     row.onclick = (e) => {
-      if (e.target.closest('button[data-plmore], button[data-plgo]')) return;
+      if (e.target.closest('button[data-plmore], button[data-plgo], button[data-plreplay]')) return;
       deckSel = s.id;
       tickDeck();
       renderPlayoutPanel();
+    };
+    $('[data-plreplay]', row).onclick = (e) => {
+      e.stopPropagation();
+      replayPlayoutItem(s.id);
     };
     $('[data-plgo]', row).onclick = (e) => {
       e.stopPropagation();
@@ -5988,7 +6850,11 @@ function updateMediaRows() {
       bEl.dataset.b = badges;
       bEl.innerHTML = badges;
     }
-    if (draw && !card.hidden) paintMediaThumb(card, s);
+    if (draw && !card.hidden) {
+      // Miniaturas de vídeo fora da área visível não precisam ser decodificadas.
+      const r = card.getBoundingClientRect();
+      if (r.bottom > 0 && r.top < (window.innerHeight || document.documentElement.clientHeight)) paintMediaThumb(card, s);
+    }
   }
   const c = $('#m-stage-count');
   if (c) c.textContent = String(staged);
@@ -6047,6 +6913,30 @@ function connectSignaling() {
             try { el.pause(); } catch {}
           }
           break;
+        case 'cut':
+          if (a.fonte) cutAutoSource(String(a.fonte));
+          break;
+        case 'scene.apply':
+          if (Number.isInteger(Number(a.index))) scenes?.apply(Number(a.index));
+          break;
+        case 'layout.set':
+          if (a.layout) setLayout(String(a.layout));
+          break;
+        case 'mic.toggle':
+          $('#c-mic')?.click();
+          break;
+        case 'record.toggle':
+          if (S.recording) stopRecord(); else openRecordModal();
+          break;
+        case 'live.toggle':
+          if (S.streaming) stopLive(); else openGoLive();
+          break;
+        case 'ftb.toggle':
+          if (switcher) switcher.setBlack(!S.ftb);
+          break;
+        case 'shortcut.run':
+          if (a.id) window.__castdeck?.runShortcut?.(String(a.id));
+          break;
         default:
           console.warn('[api] ação não suportada:', a.tipo);
       }
@@ -6101,20 +6991,76 @@ function connectSignaling() {
     toast(m.message, 'err');
     if (m.code === 'replaced') setTimeout(() => (location.href = '/'), 2500);
   });
-  sig.connect({ type: 'join', room: studioId, role: 'host', name: S.local.name });
+  sig.connect({ type: 'join', room: studioId, role: 'host', name: S.local.name, state: { callQuality: callQualityId() } });
 }
 
 // Retorno: acompanha o fps da mesa (mínimo 30), em 540p e com bitrate moderado.
 // O fps nunca cai para 15; se a rede piorar, o bitrate cede antes da fluidez.
+function callQualityId() {
+  return normalizeCallQuality(S.brand.callQuality);
+}
+
+function sendGuestCallQuality(g) {
+  if (!g || !sig) return;
+  const id = callQualityId();
+  // Em "auto" não envia nada para quem nunca recebeu perfil: preserva a chamada
+  // exatamente como era antes desta camada existir.
+  if (id === 'auto' && !g._hadQualityProfile) return;
+  if (id !== 'auto') g._hadQualityProfile = true;
+  const send = () => {
+    try { sig.send({ type: 'control', to: g.id, action: 'call-quality', data: { profile: id } }); } catch { }
+  };
+  if (g.peer?.pc?.connectionState === 'connected') send();
+  else g.peer?.addEventListener('state', (e) => { if (e.detail === 'connected') send(); }, { once: true });
+}
+
+function applyGuestCallQuality(g) {
+  if (!g) return;
+  const profile = callQualityId();
+  const settings = callQualitySettings(profile);
+  if (g.videoSender) {
+    if (settings) preferCodec(g.videoSender.transceiver, profile);
+    const target = guestReturnTarget(g.quality?.quality ?? 3);
+    if (target !== g.returnBps || settings) {
+      g.returnBps = target;
+      if (settings) {
+        g.peer.setMaxBitrate(g.videoSender, target, {
+          degradationPreference: hostReturnProfile(profile)?.degradation,
+          maxFramerate: guestReturnFps(),
+        }).catch(() => { });
+      } else {
+        g.peer.setMaxBitrate(g.videoSender, target).catch(() => { });
+      }
+    }
+  }
+  sendGuestCallQuality(g);
+}
+
+function setCallQuality(profile) {
+  const id = normalizeCallQuality(profile);
+  S.brand.callQuality = id;
+  saveStudio();
+  try { sig?.send({ type: 'state', state: { callQuality: id } }); } catch { }
+  for (const g of S.guests.values()) applyGuestCallQuality(g);
+  toast(`Perfil da chamada: ${callQualityLabel(id)}. O PGM local não é recodificado.`, 'ok');
+}
+
 function guestReturnFps() {
   return Math.max(30, Number(S.system?.presets?.[S.preset]?.fps) || 30);
 }
 function guestReturnBase() {
+  const profile = hostReturnProfile(S.brand.callQuality);
+  if (profile) return profile.base;
   return guestReturnFps() >= 50 ? 3_200_000 : 2_200_000;
 }
 function guestReturnTarget(quality = 3) {
   const n = Number(quality);
   const q = Number.isFinite(n) ? Math.max(0, Math.min(3, n)) : 3;
+  const profile = hostReturnProfile(S.brand.callQuality);
+  if (profile) {
+    const factor = [0.74, 0.84, 0.94, 1][q];
+    return Math.max(profile.min, Math.round((profile.base * factor) / 50_000) * 50_000);
+  }
   const factor = [0.55, 0.68, 0.82, 1][q]; // ruim → bom
   return Math.round((guestReturnBase() * factor) / 50_000) * 50_000;
 }
@@ -6144,14 +7090,22 @@ function addGuest(info) {
     g.returnBps = guestReturnBase();
     const vt = g.view.track;
     const mm = mixer.addGuestOutput(g.id);
+    // Convidados comuns também entram no intercom: o PTT do diretor é somado ao
+    // áudio de retorno que eles já recebem (sem criar outra trilha/negociação).
+    if (mixer.addIntercomOutput(g.id)) {
+      mixer.setIntercomProgram(g.id, false, 0);
+      mixer.attachIntercomToGuest(g.id);
+    }
     const out = new MediaStream([vt, mm]);
     g.videoSender = g.peer.pc.addTrack(vt, out);
     g.audioSender = g.peer.pc.addTrack(mm, out);
+    applyGuestCallQuality(g);
   }
   g.peer.addEventListener('track', (e) => {
-    const { track, streams } = e.detail;
+    const { track, streams, transceiver } = e.detail;
     const stream = streams[0] || new MediaStream([track]);
     g.streams.set(stream.id, stream);
+    if (transceiver && callQualitySettings(callQualityId())) preferCodec(transceiver, callQualityId());
     stream.onremovetrack = () => resolveGuest(g);
     stream.onaddtrack = () => resolveGuest(g);
     track.onunmute = () => resolveGuest(g);
@@ -6161,9 +7115,9 @@ function addGuest(info) {
   g.peer.addEventListener('state', (e) => {
     if (e.detail === 'connected') {
       S.stuckTries = 0;
+      sendGuestCallQuality(g);
       if (!g.videoSender) return; // câmera remota: o host não envia nada para ela
-      g.returnBps = guestReturnBase();
-      g.peer.setMaxBitrate(g.videoSender, g.returnBps);
+      applyGuestCallQuality(g);
       g.peer.setMaxBitrate(g.audioSender, 128_000);
       try {
         const p = g.videoSender.getParameters();
@@ -6190,16 +7144,20 @@ function addGuest(info) {
     g.quality = q;
     const el = document.querySelector(`[data-qdot="${g.id}"]`);
     if (el) {
+      const codec = codecLabel(q.codecIn || q.codecOut);
+      const res = q.widthIn && q.heightIn ? ` · ${q.widthIn}x${q.heightIn}` : '';
       el.className = `qdot q${q.quality}`;
-      el.title = `${Math.round(q.rtt ?? 0)} ms · perda ${q.lossPct.toFixed(1)}% · ↑${Math.round(q.sendKbps)} ↓${Math.round(q.recvKbps)} kbps`;
+      el.title = `${Math.round(q.rtt ?? 0)} ms · perda ${q.lossPct.toFixed(1)}% · ↑${Math.round(q.sendKbps)} ↓${Math.round(q.recvKbps)} kbps · ${codec}${res} · ${callQualityLabel(callQualityId())}`;
     }
     // A rede define o bitrate, não o fps: o retorno continua fluido no preset da mesa.
-    // A escada é proporcional ao preset (2,2/3,2 Mbps no topo) e nunca cai para 350 kbps.
+    // Em perfis de qualidade, o sinal do convidado/PGM tem prioridade; o retorno cede primeiro.
     if (g.videoSender) {
       const target = guestReturnTarget(q.quality);
       if (Math.abs(target - (g.returnBps || 0)) >= 50_000) {
         g.returnBps = target;
-        g.peer.setMaxBitrate(g.videoSender, target);
+        const profile = hostReturnProfile(callQualityId());
+        if (profile) g.peer.setMaxBitrate(g.videoSender, target, { degradationPreference: profile.degradation, maxFramerate: guestReturnFps() }).catch(() => { });
+        else g.peer.setMaxBitrate(g.videoSender, target).catch(() => { });
       }
     }
   });
@@ -6352,7 +7310,7 @@ function tabOpen(t) {
   return S.tab === t || !!floatWins?.has(t);
 }
 function renderTabContent(tab) {
-  ({ replay: renderReplayPanel, journal: () => journal.render(), sports: () => sports.render(), widgets: () => widgets.render(), raffle: () => raffle.render($('#panel-raffle')), messages: () => messages.render(), whatsapp: () => whatsapp?.renderPanel(), brand: renderBrandPanel, pip: renderPipPanel, banners: renderBannersPanel, chat: renderChatPanel, social: () => social.render($('#panel-social')), media: renderMediaPanel, playout: renderPlayoutPanel, audio: renderAudioPanel, music: renderMusicPanel, captions: () => captions?.render(), director: () => (autoVoice?.mountPanel(), autoVoice?.paint(), remote?.mountPanel()), output: renderOutputPanel, display: renderDisplayPanel, devices: renderDevicesPanel, plugins: () => plugins?.render(), outputs: () => outputs.open(), ndi: renderNdiPanel, multirec: () => multiRec?.render?.(), intercom: renderIntercomPanel })[tab]?.();
+  ({ replay: renderReplayPanel, journal: () => journal.render(), sports: () => sports.render(), widgets: () => widgets.render(), raffle: () => raffle.render($('#panel-raffle')), messages: () => messages.render(), whatsapp: () => whatsapp?.renderPanel(), brand: renderBrandPanel, pip: renderPipPanel, banners: renderBannersPanel, chat: renderChatPanel, social: () => social.render($('#panel-social')), media: renderMediaPanel, playout: renderPlayoutPanel, audio: renderAudioPanel, music: renderMusicPanel, captions: () => captions?.render(), models: () => captions?.renderModels($('#panel-models')), director: () => (autoVoice?.mountPanel(), autoVoice?.paint(), remote?.mountPanel()), output: renderOutputPanel, display: renderDisplayPanel, devices: renderDevicesPanel, plugins: () => plugins?.render(), outputs: () => outputs.open(), ndi: renderNdiPanel, multirec: () => multiRec?.render?.(), intercom: renderIntercomPanel })[tab]?.();
 }
 
 // marca nas abas da lateral quais estão destacadas e cuida do botão ⧉
@@ -6542,7 +7500,7 @@ function detachCurrent(tab = S.tab) {
 // Uma gravação por vez (nunca chegam fora de ordem), nova tentativa automática se falhar, detecção de
 // outra janela salvando o mesmo estúdio (revisão/409) e gravação imediata ao esconder/fechar a página.
 const saver = { timer: 0, running: null, dirty: false, rev: null, fails: 0, conflict: false, state: 'saved' };
-const studioBody = () => ({ brand: { ...S.brand, layout: S.layout, preset: S.preset, encoder: S.encoder, bitrate: S.bitrate }, banners: S.banners, gcTemplates: S.gcTemplates || [] });
+const studioBody = () => ({ brand: { ...S.brand, layout: S.layout, preset: S.preset, encoder: S.encoder, bitrate: S.bitrate }, banners: S.banners, gcTemplates: S.gcTemplates || [], gcPacks: S.gcPacks || [] });
 function setSaveState(state, msg = '') {
   saver.state = state;
   const el = $('#save-state');
@@ -6689,7 +7647,7 @@ function renderAutoPlayBtn() {
   if (state) state.textContent = on ? 'ON' : 'OFF';
 }
 
-function readImage(file, maxSide, type = 'image/png') {
+function readImage(file, maxSide, type = 'image/png', quality = 0.88) {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file);
     const img = new Image();
@@ -6697,7 +7655,13 @@ function readImage(file, maxSide, type = 'image/png') {
       // SVG sem width/height retorna 0: usa um tamanho base
       const iw = img.naturalWidth || img.width || 512;
       const ih = img.naturalHeight || img.height || 512;
-      const sc = Math.min(1, maxSide / Math.max(iw, ih));
+      if (!iw || !ih) {
+        URL.revokeObjectURL(url);
+        reject(new Error('imagem sem dimensões válidas'));
+        return;
+      }
+      const limit = Number(maxSide) > 0 ? Number(maxSide) : 1920;
+      const sc = Math.min(1, limit / Math.max(iw, ih));
       const c = document.createElement('canvas');
       c.width = Math.max(1, Math.round(iw * sc));
       c.height = Math.max(1, Math.round(ih * sc));
@@ -6708,7 +7672,16 @@ function readImage(file, maxSide, type = 'image/png') {
       }
       x.drawImage(img, 0, 0, c.width, c.height);
       URL.revokeObjectURL(url);
-      resolve(c.toDataURL(type, 0.88));
+      let out = '';
+      try { out = c.toDataURL(type, quality); } catch (e) {
+        reject(e);
+        return;
+      }
+      if (!out || out === 'data:,') {
+        reject(new Error('não foi possível converter a imagem'));
+        return;
+      }
+      resolve(out);
     };
     img.onerror = () => {
       URL.revokeObjectURL(url);
@@ -6720,9 +7693,17 @@ function readImage(file, maxSide, type = 'image/png') {
 
 // Fundo: GIF animado precisa manter os quadros. Ele vira asset no servidor (não cabe no JSON do estúdio);
 // imagens estáticas continuam sendo reduzidas/comprimidas como antes.
-async function readBackground(file, maxSide) {
+async function readBackground(file, maxSide = 1920) {
   const gif = file.type === 'image/gif' || /\.gif$/i.test(file.name);
-  if (!gif) return readImage(file, maxSide, 'image/jpeg');
+  if (!gif) {
+    // Fundo não precisa dos 4K originais: 1600 px já cobre 1080p com folga.
+    // Se a foto for muito detalhada, reduz mais para caber no JSON do estúdio.
+    const limit = Math.min(Number(maxSide) || 1920, 1600);
+    let data = await readImage(file, limit, 'image/jpeg', 0.84);
+    if (data.length > 900_000) data = await readImage(file, 1280, 'image/jpeg', 0.78);
+    if (data.length > 1_200_000) data = await readImage(file, 1024, 'image/jpeg', 0.72);
+    return data;
+  }
   if (file.size > 25 * 1024 * 1024) throw new Error('GIF maior que 25 MB');
   const r = await fetch(`/api/dsk/assets?name=${encodeURIComponent(file.name)}`, {
     method: 'POST',
@@ -6785,7 +7766,7 @@ async function uploadImage(file, spec, apply) {
   if (file.size > 40 * 1024 * 1024) return toast(`${label}: arquivo muito grande (máx. 40 MB)`, 'err');
   toast(`Enviando ${label.toLowerCase()}…`);
   try {
-    const data = spec.read ? await spec.read(file) : await readImage(file, spec.maxSide, spec.type);
+    const data = spec.read ? await spec.read(file, spec.maxSide) : await readImage(file, spec.maxSide, spec.type);
     spec.apply(data);
     toast(`${label} atualizado`, 'ok');
   } catch (e) {
@@ -6903,7 +7884,22 @@ function renderBrandPanel() {
     renderBrandPanel();
   });
   const UP = {
-    bg: { maxSide: 1920, type: 'image/jpeg', label: 'Fundo', read: readBackground, apply: (d) => setBrand({ customBackgrounds: [...(S.brand.customBackgrounds || []), d].slice(-6), background: { type: 'image', value: d } }) },
+    bg: {
+      maxSide: 1920,
+      type: 'image/jpeg',
+      label: 'Fundo',
+      read: readBackground,
+      apply: (d) => {
+        if (!d || d === 'data:,') return toast('Fundo: não foi possível converter a imagem.', 'err');
+        let list = [...(S.brand.customBackgrounds || []), d].slice(-6);
+        // O estúdio inteiro cabe em 2 MB no servidor; mantém os fundos recentes
+        // dentro de um orçamento seguro em vez de falhar o salvamento inteiro.
+        const budget = 1_250_000;
+        let total = list.reduce((n, x) => n + String(x).length, 0);
+        while (list.length > 1 && total > budget) total -= String(list.shift()).length;
+        setBrand({ customBackgrounds: list, background: { type: 'image', value: d } });
+      },
+    },
     logo: { maxSide: 600, type: 'image/png', label: 'Logo', apply: (d) => setBrand({ logo: d }) },
     overlay: {
       maxSide: 1600,
@@ -7045,21 +8041,39 @@ function pipAudioChannels() {
   return out;
 }
 
+let pipAudioRouted = new Set();
+// browser e mídia só-áudio têm PGM por padrão, independentemente do palco
+function defaultProgramRoute(id) {
+  const ch = mixer?.sources?.get?.(id);
+  const src = ch && S.sources.get(ch.stageKey);
+  return !!src && (src.kind === 'browser' || (src.kind === 'media' && src.camOff));
+}
 function applyPipAudio() {
   const p = S.brand.pip || {};
-  if (!p.enabled) return; // desligado: não mexe no mixer
-  const vol = Math.max(0, Math.min(1, Number(p.volume) / 100));
-  for (const ch of pipAudioChannels()) {
-    try {
-      mixer.setVolume(ch.id, vol);
-      mixer.setMuted(ch.id, !!p.muted);
-    } catch {}
+  const channels = p.enabled ? pipAudioChannels() : [];
+  const want = new Set(channels.map((ch) => ch.id));
+  for (const id of pipAudioRouted) if (!want.has(id)) {
+    try { mixer.setRoute(id, { program: defaultProgramRoute(id) ? true : null }); } catch {}
   }
+  if (p.enabled) {
+    const vol = Math.max(0, Math.min(1, Number(p.volume) / 100));
+    for (const ch of channels) {
+      try {
+        mixer.setVolume(ch.id, vol);
+        mixer.setMuted(ch.id, !!p.muted);
+        mixer.setRoute(ch.id, { program: true }); // PIP visível no PGM = áudio no PGM
+      } catch {}
+    }
+  }
+  pipAudioRouted = want;
 }
 
 function applyPip() {
   const p = S.brand.pip || {};
   const on = !!p.enabled && !!p.id && S.sources.has(p.id);
+  // PIP de mídia/vídeo fora do palco pode estar pausado; toca para o quadro aparecer.
+  const src = on ? S.sources.get(p.id) : null;
+  if (src?.el?.play && src.el.paused) src.el.play().catch(() => {});
   comp.setPip(on ? { id: p.id, pos: p.pos, size: p.size, aspect: p.aspect, border: p.border } : null);
   applyPipAudio();
   const btn = $('#btn-pip');
@@ -7170,7 +8184,7 @@ function readBannerFields(root) {
 }
 
 // ---------- Menus em acordeão: cada seção (h4) do painel vira um <details> que lembra se estava aberto ----------
-const ACC_KEY = 'castdeck.acc';
+const ACC_KEY = 'castdeck.acc.v2';
 const ACC_CLOSED = new Set(['Novo banner', 'Letreiro (ticker)', 'Exibição no ar', 'Playlist', 'Relógio e regras']);
 function accordionize(panel) {
   if (!panel.querySelector(':scope > h4')) return;
@@ -7180,13 +8194,16 @@ function accordionize(panel) {
   } catch { }
   const frag = document.createDocumentFragment();
   let body = null;
+  let first = true;
   for (const node of [...panel.childNodes]) {
     if (node.nodeType === 1 && node.tagName === 'H4') {
       const title = (node.childNodes[0]?.textContent || node.textContent).trim();
       const key = `${panel.id}|${title}`;
       const d = document.createElement('details');
       d.className = 'acc';
-      d.open = state[key] ?? !ACC_CLOSED.has(title);
+      // Padrão: só o primeiro acordeão do painel nasce aberto.
+      d.open = key in state ? !!state[key] : first;
+      first = false;
       d.ontoggle = () => {
         let s = {};
         try {
@@ -7204,6 +8221,15 @@ function accordionize(panel) {
     } else (body || frag).append(node);
   }
   panel.replaceChildren(frag);
+  const dets = [...panel.querySelectorAll(':scope > details.acc')];
+  if (dets.length > 1) {
+    const bar = document.createElement('div');
+    bar.className = 'acc-tools';
+    bar.innerHTML = '<button type="button" class="btn ghost sm" data-acc-all="open">Expandir tudo</button><button type="button" class="btn ghost sm" data-acc-all="close">Recolher tudo</button>';
+    bar.querySelector('[data-acc-all="open"]').onclick = () => dets.forEach((d) => { d.open = true; });
+    bar.querySelector('[data-acc-all="close"]').onclick = () => dets.forEach((d) => { d.open = false; });
+    panel.prepend(bar);
+  }
 }
 function initAccordions() {
   for (const p of $$('.side .panel')) {
@@ -7239,98 +8265,97 @@ function renderGcAirList() {
     : '<div class="gf-air-empty">Nada no ar agora. Clique num GC para exibir.</div>';
 }
 
-function renderBannersPanel() {
+﻿function renderBannersPanel() {
   const p = $('#panel-banners');
   const rot = S.brand.bannerRotate || { on: false, secs: 10 };
-  let accState = {};
-  try {
-    accState = JSON.parse(localStorage.getItem(ACC_KEY) || '{}') || {};
-  } catch { }
-  const accOpen = (key, def) => (key in accState ? !!accState[key] : def);
   const layers = S.brand.overlayLayers || { aboveDsk: false };
   const android = S.system?.platform === 'android';
+  const views = ['titles', 'bar', 'packs', 'ticker'];
+  const view = views.includes(S.brand.gcPanelView) ? S.brand.gcPanelView : 'titles';
+  const gtCount = (S.gcTemplates || []).filter((t) => t.kind === 'gt').length;
+  const packCount = (S.gcPacks || []).length;
 
   p.innerHTML = `
     <div class="gf-hub">
       <div class="gf-air-box">
-        <div class="gf-pane-head"><b>No ar agora</b><button type="button" class="btn ghost sm" id="gf-air-clear">Limpar tudo</button></div>
+        <div class="gf-pane-head"><b>No ar agora</b><div class="row" style="gap:4px"><button type="button" class="btn ghost sm" id="gf-import-gt" title="Importar um título .gtzip do vMix">＋ Título GT</button><button type="button" class="btn ghost sm" id="gf-air-clear">Limpar tudo</button></div></div>
         <div id="gf-air-list"></div>
       </div>
 
-      <details class="gf-acc acc" id="gf-acc-banners" data-acc-key="panel-banners|Meus GCs" ${accOpen('panel-banners|Meus GCs', true) ? 'open' : ''}>
-        <summary>Meus GCs na barra (${S.banners.length})</summary>
-        <div class="gf-acc-body">
-          <p class="hint" style="margin:0 0 8px">Apenas os GCs abaixo aparecem na fita fina de 1 clique abaixo do vídeo.</p>
-          <div id="bn-list">${S.banners.length
-      ? S.banners
-        .map(
-          (bn, i) => `<div class="banner-item ${S.activeBanner === bn.id ? 'showing' : ''}" data-id="${bn.id}">
-                      <div class="row" style="gap:6px"><strong class="grow">${esc(bn.title)}</strong>${S.activeBanner === bn.id ? '<span class="pill live">NO AR</span>' : ''}</div>
-                      ${bn.subtitle ? `<span>${esc(bn.subtitle)}</span>` : ''}
-                      <div class="bn-meta"><i style="background:${bn.color || S.brand.color || '#7c5cff'}"></i>${esc(bn.tplName ? 'Template · ' + bn.tplName : bnLabel(BN_STYLES, bn.style || 'bar'))} · ${bnLabel(BN_POS, bn.pos || 'bl')} · ${bn.dur ? bn.dur + ' s' : 'manual'}</div>
-                      <div class="bn-acts">
-                        <button class="btn ghost sm icon" data-up="${bn.id}" title="Subir" ${i ? '' : 'disabled'}>▲</button>
-                        <button class="btn ghost sm icon" data-down="${bn.id}" title="Descer" ${i < S.banners.length - 1 ? '' : 'disabled'}>▼</button>
-                        <button class="btn ghost sm icon" data-edit="${bn.id}" title="Editar">✎</button>
-                        <button class="btn ghost sm icon" data-dup="${bn.id}" title="Duplicar">⧉</button>
-                        <button class="btn ghost sm icon" data-del="${bn.id}" title="Excluir">${icons.trash}</button>
-                      </div></div>`,
-        )
-        .join('')
-      : '<div class="empty">Nenhum GC cadastrado ainda. Crie um abaixo ou use um template pronto.</div>'
-    }</div>
+      <nav class="gf-nav" aria-label="Seções do Grafismo">
+        <button type="button" data-gf-view="titles" class="${view === 'titles' ? 'on' : ''}">Títulos</button>
+        <button type="button" data-gf-view="bar" class="${view === 'bar' ? 'on' : ''}">Fita (${S.banners.length})</button>
+        <button type="button" data-gf-view="packs" class="${view === 'packs' ? 'on' : ''}">Pacotes${packCount ? ` (${packCount})` : ''}</button>
+        <button type="button" data-gf-view="ticker" class="${view === 'ticker' ? 'on' : ''}">Letreiro</button>
+      </nav>
 
-          <details class="acc bn-new-acc" data-acc-key="panel-banners|Novo banner" ${accOpen('panel-banners|Novo banner', S.banners.length === 0) ? 'open' : ''} style="margin-top:8px">
-            <summary>＋ Cadastrar GC rápido</summary>
-            <div class="acc-body">
-              <div id="bn-new">${bannerFields({ style: 'bar', pos: 'bl' })}</div>
-              <button class="btn primary" id="bn-add" style="width:100%">${icons.plus} Adicionar à barra de GCs</button>
-            </div>
-          </details>
+      <section class="gf-view" id="gf-view-titles" data-gf-view="titles" ${view === 'titles' ? '' : 'hidden'}>
+        ${gcDesigner ? gcDesigner.operatorHtml() : '<div class="hint">Template Studio indisponível.</div>'}
+        ${gtCount ? '<p class="hint" style="margin:6px 0 0">Dica: títulos GT aparecem na mesma biblioteca, com badge GT A/B/C. Para trocar a estrutura de um GT, edite no GT Designer do vMix e importe de novo.</p>' : ''}
+      </section>
 
-          <label class="check" style="justify-content:space-between;margin-top:10px"><span>Alternar GCs automaticamente</span><span class="switch"><input type="checkbox" id="bn-rot" ${rot.on ? 'checked' : ''}><span></span></span></label>
-          <label class="mixer-row"><span class="nm">A cada</span><input type="range" id="bn-rot-s" min="5" max="60" step="5" value="${rot.secs}"><span class="hint" id="bn-rot-v">${rot.secs}s</span></label>
+      <section class="gf-view" id="gf-view-bar" data-gf-view="bar" ${view === 'bar' ? '' : 'hidden'}>
+        <div class="gf-section-head"><div><b>Fita de GC</b><span class="hint"> ${S.banners.length} atalho(s) de 1 clique</span></div></div>
+        <div id="bn-list">${S.banners.length
+          ? S.banners.map((bn, i) => `<div class="banner-item ${S.activeBanner === bn.id ? 'showing' : ''}" data-id="${bn.id}">
+              <div class="row" style="gap:6px"><strong class="grow">${esc(bn.title)}</strong>${S.activeBanner === bn.id ? '<span class="pill live">NO AR</span>' : ''}</div>
+              ${bn.subtitle ? `<span>${esc(bn.subtitle)}</span>` : ''}
+              <div class="bn-meta"><i style="background:${bn.color || S.brand.color || '#7c5cff'}"></i>${esc(bn.tplName ? 'Título · ' + bn.tplName : bnLabel(BN_STYLES, bn.style || 'bar'))} · ${bnLabel(BN_POS, bn.pos || 'bl')} · ${bn.dur ? bn.dur + ' s' : 'manual'}</div>
+              <div class="bn-acts">
+                <button class="btn ghost sm icon" data-up="${bn.id}" title="Subir" ${i ? '' : 'disabled'}>▲</button>
+                <button class="btn ghost sm icon" data-down="${bn.id}" title="Descer" ${i < S.banners.length - 1 ? '' : 'disabled'}>▼</button>
+                <button class="btn ghost sm icon" data-edit="${bn.id}" title="Editar">✎</button>
+                <button class="btn ghost sm icon" data-dup="${bn.id}" title="Duplicar">⧉</button>
+                <button class="btn ghost sm icon" data-del="${bn.id}" title="Excluir">${icons.trash}</button>
+              </div></div>`).join('')
+          : '<div class="empty">Nenhum atalho na fita. Cadastre um GC simples abaixo ou envie um título da biblioteca para a fita.</div>'}
         </div>
-      </details>
-
-      <details class="gf-acc acc" id="gf-acc-live" data-acc-key="panel-banners|Templates" ${accOpen('panel-banners|Templates', S.banners.length > 0) ? 'open' : ''}>
-        <summary>Templates &amp; Designer de GC</summary>
-        <div class="gf-acc-body">${gcDesigner ? gcDesigner.operatorHtml() : '<div class="hint">Template Studio indisponível.</div>'}</div>
-      </details>
-
-      <details class="gf-acc acc" id="gf-acc-letreiro" data-acc-key="panel-banners|Letreiro" ${accOpen('panel-banners|Letreiro', false) ? 'open' : ''}>
-        <summary>Letreiro (Ticker), RSS &amp; Camadas</summary>
-        <div class="gf-acc-body">
-          <div class="gc-layerbar ${android ? 'is-disabled' : ''}" title="Comentários, enquetes e banners: atrás ou acima do DSK 1/2" style="margin-bottom:10px">
-            <div class="gc-layerbar-t">
-              <strong>Overlays sobre o DSK</strong>
-              <small>${android ? 'Indisponível no Android — o DSK não é renderizado aqui.' : 'Comentários, enquetes e GCs: atrás (padrão) ou acima do DSK.'}</small>
-            </div>
-            <label class="switch" aria-label="Colocar comentários, enquetes e banners acima do DSK">
-              <input type="checkbox" id="gcl-front" ${layers.aboveDsk ? 'checked' : ''} ${android ? 'disabled' : ''}>
-              <span></span>
-            </label>
+        <details class="acc bn-new-acc" style="margin-top:8px" ${S.banners.length === 0 ? 'open' : ''}>
+          <summary>＋ Cadastrar GC simples na fita</summary>
+          <div class="acc-body">
+            <p class="hint" style="margin:0 0 6px">Para títulos com campos e animações, use <b>Títulos → Cadastrar na barra de GC</b>.</p>
+            <div id="bn-new">${bannerFields({ style: 'bar', pos: 'bl' })}</div>
+            <button class="btn primary" id="bn-add" style="width:100%">${icons.plus} Adicionar à fita</button>
           </div>
-          <label class="field"><span>Texto do letreiro</span><textarea class="input" id="tk-text" placeholder="Texto que rola na parte inferior da tela" maxlength="400">${esc(S.brand.tickerText || '')}</textarea></label>
-          <label class="check" style="justify-content:space-between;margin-top:6px"><span>Mostrar letreiro</span><span class="switch"><input type="checkbox" id="tk-on" ${S.brand.tickerOn ? 'checked' : ''}><span></span></span></label>
-          ${news ? news.html() : ''}
+        </details>
+        <label class="check" style="justify-content:space-between;margin-top:10px"><span>Alternar GCs automaticamente</span><span class="switch"><input type="checkbox" id="bn-rot" ${rot.on ? 'checked' : ''}><span></span></span></label>
+        <label class="mixer-row"><span class="nm">A cada</span><input type="range" id="bn-rot-s" min="5" max="60" step="5" value="${rot.secs}"><span class="hint" id="bn-rot-v">${rot.secs}s</span></label>
+      </section>
+
+      <section class="gf-view" id="gf-view-packs" data-gf-view="packs" ${view === 'packs' ? '' : 'hidden'}>
+        ${gcDesigner?.packsHtml?.() || '<div class="hint">Pacotes indisponíveis.</div>'}
+      </section>
+
+      <section class="gf-view" id="gf-view-ticker" data-gf-view="ticker" ${view === 'ticker' ? '' : 'hidden'}>
+        <div class="gf-section-head"><div><b>Letreiro e camadas</b><span class="hint"> ticker, RSS e ordem dos overlays</span></div></div>
+        <div class="gc-layerbar ${android ? 'is-disabled' : ''}" title="Comentários, enquetes e banners: atrás ou acima do DSK 1/2" style="margin-bottom:10px">
+          <div class="gc-layerbar-t">
+            <strong>Overlays sobre o DSK</strong>
+            <small>${android ? 'Indisponível no Android — o DSK não é renderizado aqui.' : 'Comentários, enquetes e GCs: atrás (padrão) ou acima do DSK.'}</small>
+          </div>
+          <label class="switch" aria-label="Colocar comentários, enquetes e banners acima do DSK">
+            <input type="checkbox" id="gcl-front" ${layers.aboveDsk ? 'checked' : ''} ${android ? 'disabled' : ''}>
+            <span></span>
+          </label>
         </div>
-      </details>
+        <label class="field"><span>Texto do letreiro</span><textarea class="input" id="tk-text" placeholder="Texto que rola na parte inferior da tela" maxlength="400">${esc(S.brand.tickerText || '')}</textarea></label>
+        <label class="check" style="justify-content:space-between;margin-top:6px"><span>Mostrar letreiro</span><span class="switch"><input type="checkbox" id="tk-on" ${S.brand.tickerOn ? 'checked' : ''}><span></span></span></label>
+        ${news ? news.html() : ''}
+      </section>
     </div>
   `;
 
-  $$('details.acc[data-acc-key]', p).forEach((d) => {
-    d.addEventListener('toggle', () => {
-      let s = {};
-      try {
-        s = JSON.parse(localStorage.getItem(ACC_KEY) || '{}') || {};
-      } catch { }
-      s[d.dataset.accKey] = d.open;
-      try { localStorage.setItem(ACC_KEY, JSON.stringify(s)); } catch { }
-    });
-  });
+  const setView = (next, persist = true) => {
+    if (!views.includes(next)) next = 'titles';
+    if (persist) S.brand.gcPanelView = next;
+    for (const v of $$('.gf-view', p)) v.hidden = v.dataset.gfView !== next;
+    for (const b of $$('.gf-nav [data-gf-view]', p)) b.classList.toggle('on', b.dataset.gfView === next);
+    if (persist) saveStudio();
+  };
+  for (const b of $$('.gf-nav [data-gf-view]', p)) b.addEventListener('click', () => setView(b.dataset.gfView));
 
   renderGcAirList();
+  $('#gf-import-gt', p)?.addEventListener('click', () => gcDesigner?.importGt?.());
   $('#gf-air-list', p)?.addEventListener('click', (e) => {
     const b = e.target.closest('[data-air-off]');
     if (!b) return;
@@ -7364,18 +8389,16 @@ function renderBannersPanel() {
   const add = () => {
     const f = readBannerFields($('#bn-new', p));
     if (!f.title) {
-      const d = $('#bn-new', p).closest('details');
+      const d = $('#bn-new', p)?.closest('details');
       if (d) d.open = true;
-      return $('#bf-title', p).focus();
+      return $('#bf-title', p)?.focus();
     }
     S.banners.push({ id: Math.random().toString(36).slice(2, 9), ...f });
     saveStudio();
     renderBannersPanel();
   };
-  $('#bn-add', p).onclick = add;
-  $('#bf-sub', p).onkeydown = (e) => {
-    if (e.key === 'Enter') add();
-  };
+  if ($('#bn-add', p)) $('#bn-add', p).onclick = add;
+  if ($('#bf-sub', p)) $('#bf-sub', p).onkeydown = (e) => { if (e.key === 'Enter') add(); };
   const move = (id, d) => {
     const i = S.banners.findIndex((b) => b.id === id);
     const j = i + d;
@@ -7384,52 +8407,50 @@ function renderBannersPanel() {
     saveStudio();
     renderBannersPanel();
   };
-  $$('.banner-item', p).forEach(
-    (el) =>
-    (el.onclick = async (e) => {
-      const b = e.target.closest('button');
-      const id = el.dataset.id;
-      if (b?.dataset.up) return move(id, -1);
-      if (b?.dataset.down) return move(id, 1);
-      if (b?.dataset.dup) {
-        const src = S.banners.find((x) => x.id === id);
-        S.banners.splice(S.banners.indexOf(src) + 1, 0, { ...src, id: Math.random().toString(36).slice(2, 9), title: src.title + ' (cópia)' });
-        saveStudio();
-        return renderBannersPanel();
+  $$('.banner-item', p).forEach((el) => (el.onclick = async (e) => {
+    const b = e.target.closest('button');
+    const id = el.dataset.id;
+    if (b?.dataset.up) return move(id, -1);
+    if (b?.dataset.down) return move(id, 1);
+    if (b?.dataset.dup) {
+      const src = S.banners.find((x) => x.id === id);
+      S.banners.splice(S.banners.indexOf(src) + 1, 0, { ...src, id: Math.random().toString(36).slice(2, 9), title: src.title + ' (cópia)' });
+      saveStudio();
+      return renderBannersPanel();
+    }
+    if (b?.dataset.del) {
+      S.banners = S.banners.filter((x) => x.id !== id);
+      if (S.activeBanner === id) {
+        S.activeBanner = null;
+        clearTimeout(bannerTimer);
+        comp.hideBanner();
       }
-      if (b?.dataset.del) {
-        S.banners = S.banners.filter((x) => x.id !== id);
-        if (S.activeBanner === id) {
-          S.activeBanner = null;
-          clearTimeout(bannerTimer);
-          comp.hideBanner();
-        }
-        saveStudio();
-        return renderBannersPanel();
-      }
-      if (b?.dataset.edit) return editBanner(id);
-      toggleBanner(id);
-    }),
-  );
+      saveStudio();
+      return renderBannersPanel();
+    }
+    if (b?.dataset.edit) return editBanner(id);
+    toggleBanner(id);
+  }));
   const rotate = () => {
     S.brand.bannerRotate = { on: $('#bn-rot', p).checked, secs: +$('#bn-rot-s', p).value };
-    $('#bn-rot-v', p).textContent = S.brand.bannerRotate.secs + 's';
+    if ($('#bn-rot-v', p)) $('#bn-rot-v', p).textContent = S.brand.bannerRotate.secs + 's';
     applyBannerRotation();
     saveStudio();
   };
-  $('#bn-rot', p).onchange = rotate;
-  $('#bn-rot-s', p).oninput = rotate;
+  if ($('#bn-rot', p)) $('#bn-rot', p).onchange = rotate;
+  if ($('#bn-rot-s', p)) $('#bn-rot-s', p).oninput = rotate;
   const tk = () => {
     S.brand.tickerText = $('#tk-text', p).value.trim();
     S.brand.tickerOn = $('#tk-on', p).checked && !!S.brand.tickerText;
     news.apply();
     saveStudio();
   };
-  $('#tk-text', p).oninput = tk;
-  $('#tk-on', p).onchange = tk;
-  // RSS/notícias do letreiro agora vivem junto de GCs & Letreiro.
+  if ($('#tk-text', p)) $('#tk-text', p).oninput = tk;
+  if ($('#tk-on', p)) $('#tk-on', p).onchange = tk;
   news?.bind(p, renderBannersPanel);
   gcDesigner?.bind(p);
+  gcDesigner?.bindPacks?.(p);
+  setView(view, false);
 }
 
 async function editBanner(id) {
@@ -7479,7 +8500,9 @@ function toggleBanner(id, data) {
     const bn = data || S.banners.find((b) => b.id === id);
     if (!bn) return;
     // GC de jornal carrega logo e etiqueta; GCs salvos de Template carregam camadas/dados; demais carregam estilo simples
-    let payload = bn.style === 'news'
+    let payload = bn.style === 'gt' && bn.gt
+      ? { ...bn, style: 'gt' }
+      : bn.style === 'news'
       ? (data ? data : newsPayload(bn, S.brand.logo))
       : (bn.style === 'tpl' || Array.isArray(bn.layers))
         ? { ...bn, style: 'tpl', data: { ...(bn.data || {}), logo: S.brand.logo || null } }
@@ -7521,6 +8544,7 @@ function renderGcBar() {
       <div class="deck-sec deck-gc"><span class="deck-lbl">GC</span><div class="deck-gc-body"></div></div>
       <div class="deck-sec deck-media" id="deck-media"><span class="deck-lbl" role="button" tabindex="0" title="Abrir o painel Playout">Playout</span><div class="deck-media-body"></div></div>
       <div class="deck-sec deck-dsk" id="deck-dsk"></div>
+      <div class="deck-sec deck-wg" id="deck-wg"></div>
       <div class="deck-sec deck-dir" id="deck-dir"></div>
       <button class="btn sm deck-clear" id="deck-clear" title="Limpar tela: tira o GC/placar/widgets do ar e pausa todas as mídias">⏹<span class="deck-txt"> Limpar Tela</span></button>`;
     autoVoice?.mount(); // DIRETOR AUTO mora na barra (estúdio e mesa de corte)
@@ -7546,6 +8570,20 @@ function renderGcBar() {
       };
     }
   }
+  // Widgets de tela (relógio/clima/previsão) direto no deck: um clique põe/tira do PGM como overlay.
+  try {
+    const wgBox = $('#deck-wg', bar);
+  if (wgBox) {
+    const items = (widgets?.deckItems?.() || []).filter((x) => /^(clock|weather|forecast)$/.test(x.id));
+    wgBox.innerHTML = `<span class="deck-lbl">Tela</span><div class="deck-wg-body">${items.map((x) =>
+      `<button class="btn sm ${x.on ? 'primary' : ''}" data-wg-toggle="${esc(x.id)}" title="${x.on ? 'Tirar do PGM' : 'Pôr no PGM como overlay'}">${esc(x.label)}</button>`).join('')}
+      <button class="btn sm ghost" data-wg-open title="Abrir painel de widgets">⚙</button></div>`;
+    wgBox.querySelectorAll('[data-wg-toggle]').forEach((b) => {
+      b.onclick = () => { widgets.deckToggle(b.dataset.wgToggle); renderGcBar(); };
+    });
+    wgBox.querySelector('[data-wg-open]')?.addEventListener('click', () => openSideTab('widgets'));
+  }
+  } catch (e) { console.warn('[gcbar] falha ao montar widgets no deck:', e); }
   const all = S.banners;
   const pick = all;
   if (S.activeBanner && S.activeBanner !== gcLastOn && pick.some((b) => b.id === S.activeBanner)) gcSel = S.activeBanner; // segue o GC que entrou no ar
@@ -7642,7 +8680,7 @@ function tickDeck() {
          <button class="btn sm" id="dm-stage" title="Colocar/tirar do palco"></button>`
       : `<span class="hint deck-empty">Nenhum vídeo ou áudio</span><button class="btn sm" id="dm-add" title="Adicionar vídeos, áudios ou imagens">＋ Adicionar</button>`;
     if (!list.length) {
-      $('#dm-add', box).onclick = () => openFilePicker($('#media-file'));
+      $('#dm-add', box).onclick = () => openMediaAdd();
       return;
     }
     const cur = () => S.sources.get(deckSel);
@@ -7817,11 +8855,38 @@ function updateUnread() {
 }
 
 function intercomGuests() {
-  return [...S.guests.values()].filter((g) => g.cam && !g.removed);
+  return [...S.guests.values()].filter((g) => !g.removed && (g.cam || S.sources.has(`${g.id}:cam:audio`) || S.sources.has(`${g.id}:cam`)));
 }
 
+function intercomGroups() {
+  const io = S.intercom;
+  if (!Array.isArray(io.groups) || !io.groups.length) {
+    io.groups = [
+      { id: 'prod', name: 'Produção' },
+      { id: 'cam', name: 'Câmeras' },
+      { id: 'rep', name: 'Reportagem' },
+      { id: 'guest', name: 'Convidados' },
+    ];
+  }
+  if (!io.groups.some((g) => g.id === 'prod')) io.groups.unshift({ id: 'prod', name: 'Produção' });
+  if (!io.groups.some((g) => g.id === 'guest')) io.groups.push({ id: 'guest', name: 'Convidados' });
+  return io.groups;
+}
 function intercomGroupOf(g) {
+  const custom = S.intercom.groupOf?.[g.id];
+  const groups = intercomGroups();
+  if (custom && groups.some((x) => x.id === custom)) return custom;
+  const chosen = g.state?.intercomGroup;
+  if (chosen && groups.some((x) => x.id === chosen)) return chosen;
+  if (!g.cam) return 'guest';
   return g.state?.intercomRole === 'reporter' ? 'rep' : 'cam';
+}
+function intercomName(g) {
+  const custom = S.intercom.names?.[g.id];
+  return String(custom || g.name || 'Participante').trim().slice(0, 40) || 'Participante';
+}
+function intercomGroupName(id) {
+  return intercomGroups().find((g) => g.id === id)?.name || 'Grupo';
 }
 
 function intercomSourceId(g) {
@@ -7830,12 +8895,40 @@ function intercomSourceId(g) {
 
 function intercomTalkIds(key) {
   const all = intercomGuests();
+  if (S.intercom.solo) return all.filter((g) => g.id === S.intercom.solo).map((g) => g.id);
   if (key === 'all') return all.map((g) => g.id);
   return all.filter((g) => intercomGroupOf(g) === key).map((g) => g.id);
 }
 
+function intercomApplyListen() {
+  for (const g of intercomGuests()) {
+    mixer.setIntercomListen(intercomSourceId(g), S.intercom.listen[g.id] !== false);
+  }
+}
+function intercomToggleSolo(id) {
+  const io = S.intercom;
+  if (io.solo === id) {
+    io.solo = null;
+    if (io._soloListen && typeof io._soloListen === 'object') io.listen = { ...io._soloListen };
+    delete io._soloListen;
+    intercomApplyListen();
+    toast?.('Modo solo encerrado.', 'info');
+  } else {
+    intercomSetTalk(Object.keys(io.talk || {}), false);
+    io._soloListen = { ...(io.listen || {}) };
+    io.solo = id;
+    for (const g of intercomGuests()) io.listen[g.id] = g.id === id;
+    intercomApplyListen();
+    const who = intercomName(intercomGuests().find((g) => g.id === id) || {});
+    toast?.('Modo solo: ' + who + '. Só esta pessoa recebe e é ouvida.', 'ok');
+  }
+  renderIntercomPanel();
+  paintIntercomMini();
+}
+
 function intercomSetTalk(ids, on) {
   for (const id of ids) {
+    if (S.intercom.solo && id !== S.intercom.solo) continue;
     if (on) S.intercom.talk[id] = true;
     else delete S.intercom.talk[id];
     mixer.setIntercomTalk(id, on);
@@ -8022,6 +9115,7 @@ function toggleIntercomMini(force) {
   if (show) paintIntercomMini();
   const topBtn = $('#btn-intercom-mini');
   if (topBtn) topBtn.setAttribute('aria-pressed', String(show));
+  $('#c-intercom')?.classList.toggle('active', show);
 }
 
 setInterval(() => { if (intercomMiniEl && !intercomMiniEl.hidden) paintIntercomMini(); }, 700);
@@ -8031,22 +9125,34 @@ function renderIntercomPanel() {
   if (!p) return;
   const gs = intercomGuests();
   const active = Object.keys(S.intercom.talk || {}).length;
+  const groups = intercomGroups();
+  if (S.intercom.solo && !gs.some((g) => g.id === S.intercom.solo)) {
+    S.intercom.solo = null;
+    if (S.intercom._soloListen && typeof S.intercom._soloListen === 'object') S.intercom.listen = { ...S.intercom._soloListen };
+    delete S.intercom._soloListen;
+    intercomApplyListen();
+  }
   const rows = gs.length
     ? gs.map((g) => {
       const src = S.sources.get(`${g.id}:cam`);
       const onStage = !!(src && S.stage.includes(src.id));
       const onAir = !!(src && S.take === src.id);
       const listening = S.intercom.listen[g.id] !== false;
-      const role = intercomGroupOf(g) === 'rep' ? 'Reportagem' : 'Câmera';
-      return `<div class="ic-person ${onAir ? 'on-air' : onStage ? 'on-stage' : ''}" data-ic-person="${esc(g.id)}">
+      const grp = intercomGroupOf(g);
+      const solo = S.intercom.solo === g.id;
+      return `<div class="ic-person ${onAir ? 'on-air' : onStage ? 'on-stage' : ''} ${solo ? 'ic-solo-person' : ''}" data-ic-person="${esc(g.id)}">
         <span class="ic-dot ${S.intercom.talk[g.id] ? 'talk' : 'on'}"></span>
-        <div class="ic-who"><b>${esc(g.name || 'Participante')}</b><small>${role}${onAir ? ' · PGM' : onStage ? ' · palco' : ''}</small></div>
+        <div class="ic-who"><b class="ic-name" contenteditable="true" spellcheck="false" data-ic-name="${esc(g.id)}" title="Clique para editar o nome">${esc(intercomName(g))}</b><small>${esc(intercomGroupName(grp))}${onAir ? ' · PGM' : onStage ? ' · palco' : ''}</small>
+          <select class="input sm ic-group-mini" data-ic-group="${esc(g.id)}" title="Grupo deste participante">${groups.map((x) => `<option value="${esc(x.id)}" ${x.id === grp ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
+        </div>
+        <button type="button" class="btn sm ${solo ? 'danger' : 'ghost'} ic-solo" data-ic-solo="${esc(g.id)}" title="Modo solo: falar e ouvir somente esta pessoa">${solo ? 'SOLO' : 'Solo'}</button>
         <button type="button" class="btn sm ic-listen ${listening ? 'on' : ''}" data-ic-listen="${esc(g.id)}" aria-pressed="${listening}">${listening ? 'Ouvindo' : 'Ouvir'}</button>
-        <button type="button" class="btn sm ic-person-ptt" data-ic-ptt="${esc(g.id)}" title="Segure para falar com ${esc(g.name || 'participante')}">PTT</button>
+        <button type="button" class="btn sm ic-person-ptt" data-ic-ptt="${esc(g.id)}" title="Segure para falar com ${esc(intercomName(g))}">PTT</button>
       </div>`;
     }).join('')
-    : '<div class="ic-empty">Nenhum celular/câmera conectado. Use <b>Link/QR</b> para chamar a equipe.</div>';
+    : '<div class="ic-empty">Nenhum celular/câmera conectado. Use <b>Link/QR</b> para chamar a equipe.</div>'
   p.innerHTML = `<div class="ic-head"><div><b>Intercom</b><small>Diretor · câmeras · reportagem</small></div><span class="ic-count ${active ? 'on' : ''}">${gs.length} conectado${gs.length === 1 ? '' : 's'}${active ? ` · ${active} falando` : ''}</span><button type="button" class="btn sm" id="ic-mini-toggle" aria-pressed="${!!document.querySelector('#intercom-mini:not([hidden])')}">Mini</button><button type="button" class="btn sm" id="ic-link">Link/QR</button></div>
+    ${S.intercom.solo ? `<div class="ic-solo-bar">🎧 MODO SOLO: <b>${esc(intercomName(gs.find((g) => g.id === S.intercom.solo) || {}))}</b><button type="button" class="btn sm ghost" id="ic-solo-off">Sair do solo</button></div>` : ''}
     <div class="ic-director">
       <button type="button" class="ic-ptt" id="ic-ptt" aria-label="Segure para falar com todos">🎙<b>PTT GERAL</b><small>${S.intercom.latch ? 'clique para abrir/fechar' : 'segure para falar com todos'}</small></button>
       <div class="ic-mic"><span>MIC</span><div class="ic-meter"><i id="ic-mic-bar"></i></div><small>${S.intercom.latch ? 'PTT travado: clique para fechar' : 'Fale e solte para fechar'}</small><button type="button" class="btn sm ic-latch ${S.intercom.latch ? 'on' : ''}" id="ic-latch" aria-pressed="${S.intercom.latch}">${S.intercom.latch ? 'MIC TRAVADO' : 'Travar PTT'}</button></div>
@@ -8059,16 +9165,72 @@ function renderIntercomPanel() {
     </div>
     <div class="ic-keys">
       <button type="button" class="ic-key" data-ic-talk="all"><b>TODOS</b><small>${gs.length} pessoas</small><span class="ic-key-line"></span></button>
-      <button type="button" class="ic-key" data-ic-talk="cam"><b>CÂMERAS</b><small>${intercomTalkIds('cam').length} conectada${intercomTalkIds('cam').length === 1 ? '' : 's'}</small><span class="ic-key-line"></span></button>
-      <button type="button" class="ic-key" data-ic-talk="rep"><b>REPORTAGEM</b><small>${intercomTalkIds('rep').length} conectado${intercomTalkIds('rep').length === 1 ? '' : 's'}</small><span class="ic-key-line"></span></button>
+      ${groups.map((grp) => {
+        const n = intercomTalkIds(grp.id).length;
+        return `<button type="button" class="ic-key ic-key-group" data-ic-talk="${esc(grp.id)}" data-ic-group-name="${esc(grp.id)}" title="Segure para falar com ${esc(grp.name)} · duplo clique renomeia"><b>${esc(grp.name)}</b><small>${n} con.${n === 1 ? '' : 's'}</small><span class="ic-key-line"></span></button>`;
+      }).join('')}
       <button type="button" class="ic-key ic-key-pgm" id="ic-pgm"><b>PGM</b><small>só escuta</small><span class="ic-key-line"></span></button>
     </div>
+    <div class="ic-group-tools"><button type="button" class="btn sm ghost" id="ic-group-new">+ Grupo</button><span class="hint">Cada pessoa pode ir para um grupo; duplo clique no grupo renomeia.</span></div>
     <div class="ic-people">${rows}</div>
     <div class="ic-ifb"><label class="check"><input type="checkbox" id="ic-ifb" ${S.intercom.ifb !== false ? 'checked' : ''}> <span>Enviar programa no IFB</span></label>
       <input type="range" id="ic-ifb-level" min="0" max="1" step="0.01" value="${S.intercom.ifbLevel ?? 0.18}" aria-label="Volume do programa no IFB">
       <small>Nível do programa separado do PTT.</small></div>
     <div class="ic-admin"><button type="button" class="btn sm" id="ic-unlatch">Mic Unlatch</button><button type="button" class="btn sm danger" id="ic-mute-all">Silenciar todos</button><button type="button" class="btn sm" id="ic-mic-test">Testar fone</button></div>`;
 
+  p.querySelectorAll('[data-ic-name]').forEach((el) => {
+    el.onblur = () => {
+      const id = el.dataset.icName;
+      const g = intercomGuests().find((x) => x.id === id);
+      const name = String(el.textContent || '').trim().slice(0, 40);
+      if (!g) return;
+      if (name) {
+        S.intercom.names = S.intercom.names || {};
+        S.intercom.names[id] = name;
+      } else {
+        delete S.intercom.names?.[id];
+      }
+      el.textContent = intercomName(g);
+      saveStudio?.();
+      paintIntercomMini();
+    };
+    el.onkeydown = (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); el.blur(); }
+      if (e.key === 'Escape') { e.preventDefault(); el.textContent = intercomName(intercomGuests().find((x) => x.id === el.dataset.icName) || {}); el.blur(); }
+    };
+  });
+  p.querySelectorAll('[data-ic-group]').forEach((sel) => {
+    sel.onchange = () => {
+      S.intercom.groupOf = S.intercom.groupOf || {};
+      S.intercom.groupOf[sel.dataset.icGroup] = sel.value;
+      saveStudio?.();
+      renderIntercomPanel();
+    };
+  });
+  p.querySelectorAll('[data-ic-solo]').forEach((b) => {
+    b.onclick = () => intercomToggleSolo(b.dataset.icSolo);
+  });
+  $('#ic-solo-off', p)?.addEventListener('click', () => intercomToggleSolo(S.intercom.solo));
+  $('#ic-group-new', p)?.addEventListener('click', () => {
+    const name = window.prompt('Nome do novo grupo do intercom:', 'Equipe');
+    if (!name || !name.trim()) return;
+    intercomGroups().push({ id: 'g' + Date.now().toString(36), name: name.trim().slice(0, 30) });
+    saveStudio?.();
+    renderIntercomPanel();
+  });
+  p.querySelectorAll('[data-ic-group-name]').forEach((b) => {
+    b.addEventListener('dblclick', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const grp = intercomGroups().find((x) => x.id === b.dataset.icGroupName);
+      if (!grp) return;
+      const name = window.prompt('Nome do grupo:', grp.name);
+      if (!name || !name.trim()) return;
+      grp.name = name.trim().slice(0, 30);
+      saveStudio?.();
+      renderIntercomPanel();
+    });
+  });
   const idsFor = (key) => intercomTalkIds(key);
   const hold = (btn, ids) => {
     let pointer = null;
@@ -8117,6 +9279,7 @@ function renderIntercomPanel() {
   p.querySelectorAll('[data-ic-listen]').forEach((b) => {
     b.onclick = () => {
       const id = b.dataset.icListen;
+      if (S.intercom.solo && id !== S.intercom.solo) return toast?.('Saia do modo solo para ouvir outra pessoa.', 'info');
       const on = S.intercom.listen[id] === false;
       S.intercom.listen[id] = on;
       mixer.setIntercomListen(intercomSourceId({ id }), on);
@@ -8128,7 +9291,10 @@ function renderIntercomPanel() {
   const applyIfb = () => {
     S.intercom.ifb = !!$('#ic-ifb', p)?.checked;
     S.intercom.ifbLevel = Number($('#ic-ifb-level', p)?.value) || 0.18;
-    for (const g of intercomGuests()) mixer.setIntercomProgram(g.id, S.intercom.ifb, S.intercom.ifbLevel);
+    for (const g of intercomGuests()) {
+      if (g.cam) mixer.setIntercomProgram(g.id, S.intercom.ifb, S.intercom.ifbLevel);
+      else mixer.setIntercomProgram(g.id, false, 0);
+    }
   };
   $('#ic-ifb', p).onchange = applyIfb;
   $('#ic-ifb-level', p).oninput = applyIfb;
@@ -8269,6 +9435,7 @@ async function renderNdiPanel() {
   }
   const running = !!ndiOut?.running;
   const name = localStorage.getItem('ndi.outputName') || 'CastDeck Local';
+  const inputProfile = localStorage.getItem('ndi.inputProfile') || 'balanced';
   const fps = S.system?.presets?.[S.preset]?.fps || 30;
   const w = comp?.canvas?.width || 1280;
   const h = comp?.canvas?.height || 720;
@@ -8293,7 +9460,22 @@ async function renderNdiPanel() {
     <p class="hint">Publica o programa horizontal como fonte NDI. É independente de transmissão e gravação. Saída ${w}×${h} @ ${fps} fps.</p>
 
     <div class="dm-head"><h4>Fontes NDI</h4><button class="btn sm ghost icon" id="ndi-refresh" title="Atualizar">${icons.refresh}</button></div>
-    <div id="ndi-source-list" class="dest-status"><p class="hint ndi-loading"><span class="spinner"></span> Buscando fontes NDI…</p></div>`;
+    <label class="field"><span>Qualidade da entrada NDI (novas fontes)</span>
+      <select class="input" id="ndi-profile">
+        <option value="performance" ${inputProfile === 'performance' ? 'selected' : ''}>Performance — 720p30, menos CPU</option>
+        <option value="balanced" ${inputProfile === 'balanced' ? 'selected' : ''}>Equilibrado — 1080p30</option>
+        <option value="quality" ${inputProfile === 'quality' ? 'selected' : ''}>Qualidade — 1080p60</option>
+      </select>
+    </label>
+    <div id="ndi-source-list" class="dest-status"><p class="hint ndi-loading"><span class="spinner"></span> Buscando fontes NDI…</p></div>
+
+    <div class="dm-head"><h4>Teste de entrada NDI</h4><span class="hint" id="ndi-test-state">desligado</span></div>
+    <p class="hint">Gera uma fonte NDI de teste com vídeo animado e áudio (tom 440 Hz). Serve para validar descoberta, entrada, vídeo e áudio sem depender de outro PC ou do NDI Tools.</p>
+    <div class="row" style="gap:6px;flex-wrap:wrap">
+      <button type="button" class="btn sm" id="ndi-test-start">▶ Gerar fonte de teste</button>
+      <button type="button" class="btn sm primary" id="ndi-test-auto">Testar entrada agora</button>
+      <button type="button" class="btn sm ghost" id="ndi-test-stop">Parar teste</button>
+    </div>`;
 
   $('#ndi-start')?.addEventListener('click', async (ev) => {
     const btn = ev.currentTarget;
@@ -8317,10 +9499,61 @@ async function renderNdiPanel() {
     renderNdiPanel();
   });
   $('#ndi-refresh')?.addEventListener('click', () => loadNdiSources());
+  $('#ndi-profile')?.addEventListener('change', (e) => {
+    try { localStorage.setItem('ndi.inputProfile', e.target.value); } catch {}
+  });
+  const syncNdiTestState = async () => {
+    try {
+      const st = await api('/ndi/test-source');
+      const label = st?.running ? `no ar · ${st.name}` : 'desligado';
+      const el = $('#ndi-test-state'); if (el) el.textContent = label;
+      const stopBtn = $('#ndi-test-stop'); if (stopBtn) stopBtn.disabled = !st?.running;
+    } catch {}
+  };
+  $('#ndi-test-start')?.addEventListener('click', async () => {
+    try {
+      await api('/ndi/test-source', { method: 'POST', body: { name: 'CastDeck Teste NDI', seconds: 180 } });
+      toast('Fonte NDI de teste gerada. Ela aparece na lista de fontes.', 'ok');
+      await new Promise((r) => setTimeout(r, 1200));
+      loadNdiSources();
+      syncNdiTestState();
+    } catch (e) { toast('Teste NDI: ' + e.message, 'err'); }
+  });
+  $('#ndi-test-auto')?.addEventListener('click', async (ev) => {
+    const btn = ev.currentTarget;
+    if (btn) { btn.disabled = true; btn.textContent = 'Testando…'; }
+    try {
+      await api('/ndi/test-source', { method: 'POST', body: { name: 'CastDeck Teste NDI', seconds: 180 } });
+      let hit = null;
+      for (let i = 0; i < 15 && !hit; i++) {
+        await new Promise((r) => setTimeout(r, 1000));
+        const data = await api('/ndi/sources').catch(() => null);
+        hit = (data?.sources || []).find((s) => String(s.name || '').includes('CastDeck Teste NDI')) || null;
+        if (!hit) loadNdiSources();
+      }
+      if (!hit) throw new Error('A fonte de teste não apareceu na descoberta NDI.');
+      const src = await api('/ndi/sources', { method: 'POST', body: { name: hit.name, url: hit.url || '', profile: $('#ndi-profile')?.value || localStorage.getItem('ndi.inputProfile') || 'balanced' } });
+      const added = await ingest?.addToStudio?.(src.key);
+      if (!added) throw new Error('Fonte criada, mas não entrou no estúdio.');
+      toast('Teste NDI no ar: confira vídeo e áudio nos bastidores e no mixer.', 'ok');
+      loadNdiSources();
+    } catch (e) {
+      toast('Teste NDI: ' + e.message, 'err');
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = 'Testar entrada agora'; }
+      syncNdiTestState();
+    }
+  });
+  $('#ndi-test-stop')?.addEventListener('click', async () => {
+    try { await api('/ndi/test-source', { method: 'DELETE' }); } catch {}
+    loadNdiSources();
+    syncNdiTestState();
+  });
+  syncNdiTestState();
   loadNdiSources();
 }
 
-async function loadNdiSources() {
+async function loadNdiSources(attempt = 0) {
   const box = $('#ndi-source-list');
   if (!box) return;
   box.innerHTML = '<p class="hint ndi-loading"><span class="spinner"></span> Buscando fontes NDI…</p>';
@@ -8331,12 +9564,13 @@ async function loadNdiSources() {
     box.innerHTML = `<p class="hint err">Falha ao buscar NDI: ${esc(e.message)}</p>`;
     return;
   }
-  const active = new Map((data.active || []).map((a) => [a.ndiName, a.key]));
+  const active = new Map((data.active || []).map((a) => [a.ndiName, a]));
   const rows = (data.sources || []).map((s) => {
-    const key = active.get(s.name);
+    const a = active.get(s.name);
+    const key = a?.key;
     return `<div class="dest-row ndi-source-row" data-name="${esc(s.name)}">
-      <div class="meta"><strong>${esc(s.name)}</strong><span>${esc(s.url || '—')}</span></div>
-      ${key ? '<span class="pill ok">Ativo</span>' : ''}
+      <div class="meta"><strong>${esc(s.name)}</strong><span>${esc(s.url || '—')}${a?.profileLabel ? ' · ' + esc(a.profileLabel) + (a.fps ? ' · ' + a.fps + ' fps' : '') : ''}</span></div>
+      ${key ? `<span class="pill ${a.live ? 'ok' : 'warn'}">${a.live ? 'Ao vivo' : a.receiving ? 'Recebendo NDI…' : 'Sem sinal'}</span>` : ''}
       <div class="row ndi-source-actions">
         ${key
         ? `<button class="btn ghost sm icon" data-remove="${esc(key)}" title="Remover">${icons.trash}</button>`
@@ -8344,7 +9578,12 @@ async function loadNdiSources() {
       </div>
     </div>`;
   }).join('');
-  box.innerHTML = rows || '<div class="empty">Nenhuma fonte NDI encontrada. Abra o NDI Tools/Test Patterns ou outra fonte na rede.</div>';
+  box.innerHTML = rows || `<div class="empty">Nenhuma fonte NDI encontrada. Abra o NDI Tools/Test Patterns ou outra fonte na rede.${data.error ? `<br><span class="hint err">${esc(data.error)}</span>` : ''}</div>`;
+  // A descoberta NDI pode demorar alguns segundos na primeira vez; tenta mais uma vez
+  // em vez de deixar o operador com a lista vazia até clicar em atualizar.
+  if (!rows.length && !data.error && attempt < 2) {
+    setTimeout(() => { if (box.isConnected && box.querySelector('.empty')) loadNdiSources(attempt + 1); }, 1600);
+  }
   box.querySelectorAll('[data-add]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const name = btn.dataset.add;
@@ -8352,7 +9591,7 @@ async function loadNdiSources() {
       btn.disabled = true;
       btn.textContent = 'Adicionando…';
       try {
-        const src = await api('/ndi/sources', { method: 'POST', body: { name, url } });
+        const src = await api('/ndi/sources', { method: 'POST', body: { name, url, profile: $('#ndi-profile')?.value || localStorage.getItem('ndi.inputProfile') || 'balanced' } });
         const added = await ingest?.addToStudio?.(src.key);
         if (!added) toast('Fonte criada, mas não entrou no estúdio. Abra Sinais → Entradas e adicione.', 'err');
         else toast('Fonte NDI adicionada ao estúdio.');
@@ -9024,7 +10263,7 @@ async function openGoLive() {
       .join('')}</select></label>
     </div>
     <div class="gl-check" id="gl-check"></div>
-    <label class="check gl-count-row"><input type="checkbox" id="gl-count" ${S.brand.liveCountdown ? 'checked' : ''}> <span>Contagem 3‑2‑1 antes de entrar <span class="hint">(só aparece aqui no estúdio)</span></span></label>
+    <label class="check gl-count-row"><input type="checkbox" id="gl-count" ${S.brand.liveCountdown !== false ? 'checked' : ''}> <span>Contagem 3‑2‑1 antes de entrar <span class="hint">(só aparece aqui no estúdio)</span></span></label>
     ${S.system.ffmpeg.available ? '' : `<p class="hint" style="color:hsl(354 90% 72%)">${esc(S.system.ffmpeg.error)}</p>`}
     <div class="modal-actions"><button class="btn" data-close>Cancelar</button><button class="btn live" id="gl-go">${icons.broadcast} Entrar ao vivo</button></div>`,
     {
@@ -9113,6 +10352,11 @@ async function openGoLive() {
           }),
         );
         $$('[data-gl-help]', m).forEach((b) => (b.onclick = () => showKeyHelp(b.dataset.glHelp === 'v' ? 'instagram' : 'youtube')));
+        const countBox = $('#gl-count', m);
+        if (countBox) countBox.onchange = () => {
+          S.brand.liveCountdown = countBox.checked;
+          saveStudio();
+        };
         $('#gl-dir', m).onclick = async () => {
           const dir = await chooseRecordingsDir(S.system.recordingsDir);
           if (!dir) return;
@@ -9661,14 +10905,172 @@ async function openUvcAudioDialog(s) {
   }
 }
 
+// Adicionar mídia: do computador ou da biblioteca (separando baixados de gravações).
+async function openMediaAdd() {
+  const res = await modal(
+    `<div class="media-add">
+      <h3>Adicionar mídia</h3>
+      <p class="sub">Escolha de onde vem o vídeo, áudio ou imagem.</p>
+      <div class="media-add-opts">
+        <button type="button" class="media-add-opt" data-media-src="file">
+          <span class="media-add-ico">${icons.film}</span>
+          <span><b>Do computador</b><small>Escolher arquivos locais</small></span>
+          <span class="media-add-go">→</span>
+        </button>
+        <button type="button" class="media-add-opt" data-media-src="library">
+          <span class="media-add-ico lib">${icons.folder}</span>
+          <span><b>Da biblioteca</b><small>Baixados e gravações já salvos no CastDeck</small></span>
+          <span class="media-add-go">→</span>
+        </button>
+      </div>
+      <div class="modal-actions"><button class="btn" data-close>Cancelar</button></div>
+    </div>`,
+    {
+      onMount(m, close) {
+        m.querySelector('[data-media-src="file"]').onclick = () => { close('file'); $('#media-file')?.click(); };
+        m.querySelector('[data-media-src="library"]').onclick = () => close('library');
+        m.querySelector('[data-media-src="file"]')?.focus({ preventScroll: true });
+      },
+    },
+  );
+  if (res === 'library') openMediaLibrary();
+}
+
+const LIB_MEDIA_RE = /\.(mp4|m4v|mov|mkv|webm|avi|mp3|wav|m4a|aac|ogg|flac|opus|png|jpe?g|webp|gif)$/i;
+async function importRecordingFromLibrary(name) {
+  const already = [...S.sources.values()].find((s) => s.recordingName === name);
+  if (already) return already;
+  const r = await fetch('/recordings/' + encodeURIComponent(name));
+  if (!r.ok) throw new Error('não foi possível ler ' + name);
+  const blob = await r.blob();
+  const audio = /\.(mp3|wav|m4a|aac|ogg|flac|opus)$/i.test(name);
+  const type = blob.type || (audio ? 'audio/mpeg' : 'video/mp4');
+  const file = new File([blob], name, { type });
+  return addMediaFile(file, { recordingName: name, silent: true });
+}
+
+async function openMediaLibrary() {
+  let all = [];
+  try {
+    all = await api('/recordings');
+  } catch (e) {
+    toast('Não foi possível ler a biblioteca: ' + e.message, 'err');
+    return;
+  }
+  const items = (all || [])
+    .filter((r) => r && r.name && LIB_MEDIA_RE.test(r.name) && !r.live && !r.processing)
+    .map((r) => ({ ...r, downloaded: /\[YouTube\]/i.test(r.name) }))
+    .sort((a, b) => (b.mtime || 0) - (a.mtime || 0));
+  const groups = { down: items.filter((x) => x.downloaded), rec: items.filter((x) => !x.downloaded) };
+  const already = new Set([...S.sources.values()].map((s) => s.recordingName).filter(Boolean));
+  const fmtDate = (ms) => { try { return new Date(ms).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }); } catch { return ''; } };
+  const cleanName = (n) => String(n || '').replace(/\s*\[YouTube\]/i, '');
+  let tab = groups.down.length ? 'down' : 'rec';
+
+  await modal(
+    `<div class="library-picker">
+      <h3>Da biblioteca</h3>
+      <p class="sub">Escolha um arquivo já salvo. Nada é copiado nem apagado do disco.</p>
+      <input class="input lib-search" id="lib-search" type="search" placeholder="Buscar na biblioteca…" autocomplete="off">
+      <div class="lib-tabs" id="lib-tabs" role="tablist">
+        <button type="button" class="lib-tab" data-lib-tab="down">Baixados <b id="lib-n-down">${groups.down.length}</b></button>
+        <button type="button" class="lib-tab" data-lib-tab="rec">Gravações <b id="lib-n-rec">${groups.rec.length}</b></button>
+      </div>
+      <div class="lib-list" id="lib-list"></div>
+      <div class="modal-actions"><button class="btn" data-close>Cancelar</button></div>
+    </div>`,
+    {
+      onMount(m, close) {
+        const listEl = $('#lib-list', m);
+        const search = $('#lib-search', m);
+        const paint = () => {
+          $$('#lib-tabs .lib-tab', m).forEach((b) => b.classList.toggle('active', b.dataset.libTab === tab));
+          const q = String(search?.value || '').toLowerCase().trim();
+          const list = groups[tab].filter((x) => !q || cleanName(x.name).toLowerCase().includes(q));
+          if (!list.length) {
+            listEl.innerHTML = `<div class="lib-empty">${tab === 'down' ? 'Nenhum vídeo baixado do YouTube ainda.' : 'Nenhuma gravação encontrada.'}</div>`;
+            return;
+          }
+          listEl.innerHTML = list
+            .map((r) => {
+              const has = already.has(r.name);
+              const audio = /\.(mp3|wav|m4a|aac|ogg|flac|opus)$/i.test(r.name);
+              const size = r.size ? fmtBytes(r.size) : '';
+              const date = r.mtime ? fmtDate(r.mtime) : '';
+              return `<button type="button" class="lib-row" data-lib-name="${esc(r.name)}" ${has ? 'disabled' : ''}>
+                <span class="lib-ico">${audio ? '♪' : '▶'}</span>
+                <span class="lib-info"><b>${esc(cleanName(r.name))}</b><small>${[size, date].filter(Boolean).join(' · ')}</small></span>
+                <span class="lib-add">${has ? 'Já adicionado' : 'Adicionar'}</span>
+              </button>`;
+            })
+            .join('');
+          $$('[data-lib-name]', listEl).forEach((btn) => {
+            btn.onclick = async () => {
+              const name = btn.dataset.libName;
+              btn.disabled = true;
+              btn.querySelector('.lib-add').textContent = 'Importando…';
+              try {
+                const src = await importRecordingFromLibrary(name);
+                already.add(name);
+                if (src) toast(`“${cleanName(name)}” adicionado à biblioteca do estúdio.`, 'ok');
+                else toast('Este arquivo já está na biblioteca do estúdio.', 'info');
+                close(true);
+                if (tabOpen('media')) renderMediaPanel();
+              } catch (e) {
+                btn.disabled = false;
+                btn.querySelector('.lib-add').textContent = 'Adicionar';
+                toast('Falha ao importar da biblioteca: ' + e.message, 'err');
+              }
+            };
+          });
+        };
+        search.oninput = paint;
+        $$('#lib-tabs .lib-tab', m).forEach((b) => (b.onclick = () => { tab = b.dataset.libTab; paint(); }));
+        paint();
+      },
+    },
+  );
+}
+
+// "＋ Fontes → Áudio": escolhe a entrada física antes de criar o canal.
+async function openAudioInputDialog() {
+  let mics = [];
+  try {
+    ({ mics } = await listDevices());
+  } catch {}
+  const opts = '<option value="__default__">Entrada padrão do sistema</option>' +
+    (mics || []).map((d) => `<option value="${esc(d.deviceId)}">${esc(d.label || 'Entrada de áudio')}</option>`).join('');
+  const choice = await modal(
+    `<h3>Entrada de áudio</h3>
+     <p class="sub">Escolha a placa, mesa, microfone ou cabo virtual que entra no mixer.</p>
+     <label class="field"><span>Entrada</span><select class="input" id="ai-dev">${opts}</select></label>
+     <p class="hint">Depois ela aparece como um canal próprio no Mixer, com fader, mute, solo e PGM.</p>
+     <div class="modal-actions"><button class="btn" data-close>Cancelar</button><button class="btn primary" id="ai-add">Adicionar entrada</button></div>`,
+    {
+      onMount(m, close) {
+        m.querySelector('#ai-add').onclick = () => close(m.querySelector('#ai-dev').value || '__default__');
+      },
+    }
+  );
+  if (!choice) return;
+  await addAudioInput(choice === '__default__' ? '' : choice);
+}
+
 // "＋ Câmera": câmera ligada neste computador (USB/captura) ou um celular/aparelho pela rede (QR Code)
 async function openAddCamera() {
   const pick = await modal(
-    `<div class="addcam-head"><div><h3>Fontes</h3><p class="sub">Adicione o que entra no estúdio. Você pode combinar câmeras, telas e mídia.</p></div></div>
+    `<div class="addcam-head"><div><h3>Fontes</h3><p class="sub">Adicione o que entra no estúdio. Você pode combinar câmeras, telas, áudio e mídia.</p></div></div>
     <div class="addcam-groups">
       <section class="addcam-group">
         <div class="addcam-group-hd"><b>Arquivos</b><span>Mídia local</span></div>
-        <button class="addcam-opt addcam-media" data-pick="media"><span class="addcam-ico">${icons.film}</span><span class="addcam-info"><strong>Adicionar mídia</strong><small>Vídeos, áudios e imagens deste computador.</small></span><span class="addcam-arrow">${icons.arrowRight}</span></button>
+        <button class="addcam-opt addcam-media" data-pick="media"><span class="addcam-ico">${icons.film}</span><span class="addcam-info"><strong>Adicionar mídia</strong><small>Do computador ou da biblioteca (baixados e gravações).</small></span><span class="addcam-arrow">${icons.arrowRight}</span></button>
+      </section>
+      <section class="addcam-group">
+        <div class="addcam-group-hd"><b>Áudio</b><span>Entradas e áudio do PC</span></div>
+        <div class="addcam-grid">
+          <button class="addcam-opt" data-pick="audio-in"><span class="addcam-ico">${icons.mic}</span><span class="addcam-info"><strong>Entrada de áudio</strong><small>Microfone, placa de som, mesa externa ou cabo virtual.</small></span><span class="addcam-arrow">${icons.arrowRight}</span></button>
+          ${S.system.platform === 'android' ? '' : `<button class="addcam-opt" data-pick="pc-audio"><span class="addcam-ico">${icons.volume}</span><span class="addcam-info"><strong>Áudio do PC</strong><small>Captura a saída do computador (loopback).</small></span><span class="addcam-arrow">${icons.arrowRight}</span></button>`}
+        </div>
       </section>
       <section class="addcam-group">
         <div class="addcam-group-hd"><b>Câmeras e pessoas</b><span>Imagem ao vivo</span></div>
@@ -9677,6 +11079,7 @@ async function openAddCamera() {
           ${S.system.platform === 'android' ? '' : `<button class="addcam-opt" data-pick="usb"><span class="addcam-ico">${icons.usbCam}</span><span class="addcam-info"><strong>Câmera deste PC</strong><small>Webcam, placa de captura ou câmera virtual.</small></span><span class="addcam-arrow">${icons.arrowRight}</span></button>`}
           ${S.system.platform === 'android' ? `<button class="addcam-opt addcam-wide" data-pick="uvc"><span class="addcam-ico">${icons.usbCam}</span><span class="addcam-info"><strong>Câmera USB</strong><small>Webcam ou placa UVC conectada por OTG.</small></span><span class="addcam-arrow">${icons.arrowRight}</span></button>` : ''}
           <button class="addcam-opt addcam-wide" data-pick="ingest"><span class="addcam-ico">${icons.drone}</span><span class="addcam-info"><strong>Entrada RTMP/SRT</strong><small>Recebe drone, câmera, encoder ou app na mesma rede.</small></span><span class="addcam-arrow">${icons.arrowRight}</span></button>
+          <button class="addcam-opt addcam-wide" data-pick="autoframe"><span class="addcam-ico">${icons.copy}</span><span class="addcam-info"><strong>Câmeras Automáticas</strong><small>Uma câmera vira várias e enquadra cada pessoa sozinha (estilo Mevo).</small></span><span class="addcam-arrow">${icons.arrowRight}</span></button>
         </div>
       </section>
       <section class="addcam-group">
@@ -9695,7 +11098,18 @@ async function openAddCamera() {
             // O seletor de arquivos precisa abrir no mesmo gesto do clique.
             if (b.dataset.pick === 'media') {
               close(null);
-              $('#media-file')?.click();
+              setTimeout(() => openMediaAdd(), 60);
+              return;
+            }
+            if (b.dataset.pick === 'audio-in') {
+              close(null);
+              setTimeout(() => openAudioInputDialog(), 60);
+              return;
+            }
+            if (b.dataset.pick === 'pc-audio') {
+              close(null);
+              // getDisplayMedia exige ativação do usuário: chama agora, ainda no clique.
+              capturePcAudio();
               return;
             }
             close(b.dataset.pick);
@@ -9711,6 +11125,7 @@ async function openAddCamera() {
   else if (pick === 'ingest') ingest?.openPanel();
   else if (pick === 'browser') browserSources?.openDialog();
   else if (pick === 'ndi') { openSideTab('ndi'); renderNdiPanel(); }
+  else if (pick === 'autoframe') autoFrame?.openDialog();
   else if (pick === 'manage') cameras?.open();
 }
 
@@ -9909,6 +11324,9 @@ async function renderDevicesPanel() {
     <label class="field"><span>Qualidade da câmera</span><select class="input" id="st-q">${[['720', 'HD 720p'], ['1080', 'Full HD 1080p'], ['480', 'SD 480p']].map(([v, l]) => `<option value="${v}" ${v === (prefs.quality || '720') ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
     <label class="field"><span>Microfone</span><select class="input" id="st-mic">${mics.map((d, i) => `<option value="${d.deviceId}" ${d.deviceId === curMicId ? 'selected' : ''}>${esc(d.label || 'Microfone ' + (i + 1))}</option>`).join('')}</select></label>
     <label class="check st-raw-row"><input type="checkbox" id="st-raw" ${prefs.rawMic ? 'checked' : ''}> <span>Áudio puro <span class="hint">(sem redução de ruído e sem cancelamento de eco)</span></span></label>
+    <h4>Qualidade da chamada</h4>
+    <label class="field"><span>Perfil para convidados / PGM</span><select class="input" id="st-call-quality">${CALL_QUALITY_PROFILES.map(([v, l]) => `<option value="${v}" ${v === callQualityId() ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+    <p class="hint">“Automático” mantém a negociação atual. “Qualidade máxima” preserva o sinal do convidado para o PGM e deixa o retorno ceder primeiro; nunca força queda de resolução.</p>
     <button class="btn primary st-apply" id="st-save" disabled>Aplicar</button>
     <h4>Câmeras extras e gravações</h4>
     <div class="st-more">
@@ -9953,6 +11371,7 @@ async function renderDevicesPanel() {
     }
   });
   $('#st-addcam', p).onclick = () => extras.camDialog();
+  $('#st-call-quality', p).onchange = (e) => setCallQuality(e.target.value);
   $('#st-clean', p).onclick = () => extras.openCleanup();
   $('#st-diag', p).onclick = async () => {
     try {

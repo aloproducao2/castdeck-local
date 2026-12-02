@@ -9,6 +9,8 @@ const studioId = decodeURIComponent(location.pathname.split('/').filter(Boolean)
 const params = new URLSearchParams(location.search);
 const key = params.get('k') || '';
 const role = params.get('role') === 'camera' ? 'camera' : 'reporter';
+const GROUP_OPTIONS = [['prod', 'Produção'], ['cam', 'Câmeras'], ['rep', 'Reportagem']];
+const savedGroup = localStorage.getItem('castdeck.intercom.group') || 'prod';
 const app = $('#app');
 const C = {
   studio: null,
@@ -20,6 +22,7 @@ const C = {
   muted: false,
   ptt: false,
   name: localStorage.getItem('castdeck.intercom.name') || (role === 'camera' ? 'Câmera' : 'Reportagem'),
+  group: GROUP_OPTIONS.some(([id]) => id === savedGroup) ? savedGroup : 'prod',
   log: [],
   latch: false,
   wake: null,
@@ -27,6 +30,8 @@ const C = {
 };
 window.__castdeckIntercom = C;
 let sig;
+
+const groupLabel = (id = C.group) => (GROUP_OPTIONS.find(([g]) => g === id)?.[1] || 'Produção');
 
 function status(text, kind = 'wait') {
   const el = $('#icp-status');
@@ -158,6 +163,7 @@ function stateMsg() {
     cam: true,
     intercom: true,
     intercomRole: role,
+    intercomGroup: C.group,
     micOn: C.micOn,
     camOn: false,
   };
@@ -350,6 +356,41 @@ function initAudioDevices() {
   });
 }
 
+function renderSetup() {
+  const safeName = localStorage.getItem('castdeck.intercom.name') || '';
+  const sel = C.group || 'prod';
+  app.innerHTML = `<div class="icp-wrap icp-setup-wrap">
+    <header class="icp-head"><div class="icp-brand"><span class="icp-dot"></span><b>INTERCOM</b><span>CastDeck</span></div><span class="icp-status wait">Entrar</span></header>
+    <section class="icp-main icp-setup">
+      <div class="icp-kicker">ANTES DE ENTRAR</div>
+      <h1>Como você quer aparecer?</h1>
+      <p class="icp-sub">Coloque seu nome e escolha o grupo. Por padrão você entra em <b>Produção</b>.</p>
+      <form id="icp-setup-form" class="icp-setup-form">
+        <label class="field"><span>Seu nome</span><input class="input" id="icp-setup-name" maxlength="40" placeholder="Ex.: Ana, Câmera 2, Repórter João" value="${esc(safeName)}" autocomplete="name" required></label>
+        <label class="field"><span>Grupo</span><select class="input" id="icp-setup-group">${GROUP_OPTIONS.map(([id, label]) => `<option value="${id}" ${id === sel ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
+        <button class="btn primary icp-enter" type="submit">Entrar no intercom</button>
+      </form>
+      <p class="icp-hint">Use fone. O microfone só abre quando você segurar o PTT ou travar o microfone.</p>
+    </section>
+    <footer class="icp-foot"><span>Áudio de produção · não vai ao programa</span><span>${esc(groupLabel(sel))}</span></footer>
+  </div>`;
+  const form = $('#icp-setup-form');
+  const nameInp = $('#icp-setup-name');
+  const grpSel = $('#icp-setup-group');
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const name = String(nameInp.value || '').trim().slice(0, 40);
+    if (!name) return toast('Digite seu nome para entrar.', 'err');
+    C.name = name;
+    C.group = GROUP_OPTIONS.some(([id]) => id === grpSel.value) ? grpSel.value : 'prod';
+    localStorage.setItem('castdeck.intercom.name', C.name);
+    localStorage.setItem('castdeck.intercom.group', C.group);
+    render();
+    connect();
+  };
+  setTimeout(() => nameInp.focus(), 120);
+}
+
 function render() {
   app.innerHTML = `<div class="icp-wrap">
     <header class="icp-head"><div class="icp-brand"><span class="icp-dot"></span><b>INTERCOM</b><span>CastDeck</span></div><span id="icp-status" class="icp-status wait">Conectando…</span></header>
@@ -368,7 +409,7 @@ function render() {
       <div class="icp-lock-row"><button id="icp-lock" type="button">Travar PTT</button><span id="icp-keep">Tela pode apagar</span></div>
       <p class="icp-hint">Segure para falar ou trave o PTT para manter o microfone aberto. Use fone. O Chrome pode mostrar o intercom na notificação de mídia; mantenha a aba ativa.</p>
     </section>
-    <footer class="icp-foot"><span>Áudio de produção · não vai ao programa</span><span>${role === 'camera' ? 'Câmera' : 'Reportagem'}</span></footer>
+    <footer class="icp-foot"><span>Áudio de produção · não vai ao programa</span><span>${esc(groupLabel())}</span></footer>
   </div>`;
   paint();
   setupMediaSession();
@@ -401,7 +442,7 @@ function render() {
 }
 
 async function boot() {
-  render();
+  renderSetup();
   if (!studioId) return fatal('Link inválido', 'O link não tem um estúdio.');
   if (!key) return fatal('Link incompleto', 'Abra pelo QR/link gerado no painel Intercom do estúdio.');
   if (!location.protocol.startsWith('https') && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {

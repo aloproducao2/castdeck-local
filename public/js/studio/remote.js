@@ -6,6 +6,7 @@ import { Peer } from '../rtc.js';
 export function createRemote({ S, comp, mixer, getSig, studioId, getSwitcher, getAuto, getReplay, getLayouts, getScenes, applyEdit, mediaApi, getChat, getMessages, getMusic, api, $, esc, toast, qrSvg, copyText, modal }) {
   const t = (s) => window.CDi18n?.t(s) ?? s;
   let key = '';
+  let linkTab = '';
   let remotes = 0;
   let viewers = 0;
   let net = '';
@@ -27,7 +28,10 @@ export function createRemote({ S, comp, mixer, getSig, studioId, getSwitcher, ge
   }
   function link() {
     const b = bases().find((x) => x.id === net) || bases()[0];
-    return `${b.url}/remote/${studioId}${key ? `?k=${key}` : ''}`;
+    const q = new URLSearchParams();
+    if (key) q.set('k', key);
+    if (linkTab) q.set('tab', linkTab);
+    return `${b.url}/remote/${studioId}${q.toString() ? '?' + q.toString() : ''}`;
   }
 
   let diag = '';
@@ -438,6 +442,10 @@ export function createRemote({ S, comp, mixer, getSig, studioId, getSwitcher, ge
       case 'music-vol':
         if (Number.isFinite(c.vol)) getMusic?.()?.setVolume?.(c.vol);
         return;
+      case 'music-seek':
+        if (Number.isFinite(c.value)) getMusic?.()?.seekTo?.(c.value);
+        setTimeout(sync, 40);
+        return;
       case 'music-mute':
         getMusic?.()?.setMuted?.(!!c.on);
         return;
@@ -573,7 +581,8 @@ export function createRemote({ S, comp, mixer, getSig, studioId, getSwitcher, ge
     paintInto(box);
   }
   // botão do header: abre o mesmo conteúdo num modal com o QR bem à vista
-  function openModal() {
+  function openModal(tab = '') {
+    linkTab = tab || '';
     modal('<div class="rc-modal rc-switcher-modal dp-remote" data-rc-switcher="1"></div>', { onMount: (card) => paintInto(card.querySelector('.rc-modal')) });
   }
 

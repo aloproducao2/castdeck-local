@@ -30,6 +30,9 @@ export function createWcPlayout({ lookahead = 0.7, keepPast = 0.5 } = {}) {
   let lastDrawn = null;
   let flushed = false;
   let loading = null;
+  let seekTimer = null;
+  let seekToken = 0;
+  let decoderId = 0;
   let onEndedCb = null;
   let onTimeCb = null;
   let onErrorCb = null;
@@ -99,9 +102,10 @@ export function createWcPlayout({ lookahead = 0.7, keepPast = 0.5 } = {}) {
   }
 
   function newDecoder() {
+    const id = ++decoderId;
     const dec = new VideoDecoder({
       output: (frame) => {
-        if (disposed) {
+        if (disposed || id !== decoderId) {
           try { frame.close(); } catch {}
           return;
         }
@@ -164,7 +168,8 @@ export function createWcPlayout({ lookahead = 0.7, keepPast = 0.5 } = {}) {
     }
     const entry = pickFrame(playhead);
     if (entry && entry !== lastDrawn) draw(entry);
-    raf = requestAnimationFrame(loop);
+    if (playing) raf = requestAnimationFrame(loop);
+    else raf = 0;
   }
 
   function startLoop() {
@@ -218,7 +223,8 @@ export function createWcPlayout({ lookahead = 0.7, keepPast = 0.5 } = {}) {
     pause() { playing = false; },
     setSpeed(s) {
       const v = Number(s) || 1;
-      speed = Math.abs(v) < 1 ? (v < 0 ? -0.98 : 0.98) : clamp(v, -2, 2);
+      const mag = Math.max(0.05, Math.min(2, Math.abs(v)));
+      speed = v < 0 ? -mag : mag;
     },
     seek(t) {
       const v = clamp(Number(t) || 0, 0, duration);
@@ -228,14 +234,18 @@ export function createWcPlayout({ lookahead = 0.7, keepPast = 0.5 } = {}) {
         return;
       }
       resetDecoder(v);
-      // desenha o quadro disponível mais próximo assim que o decoder entregar
+      // desenha o quadro disponível mais próximo assim que o decoder entregar;
+      // um seek novo cancela o timer antigo para não empilhar decoders na mão.
+      const token = ++seekToken;
+      if (seekTimer) { clearTimeout(seekTimer); seekTimer = null; }
       const tryDraw = () => {
-        if (disposed) return;
+        seekTimer = null;
+        if (disposed || token !== seekToken) return;
         const e = pickFrame(v);
         if (e) draw(e);
-        else setTimeout(tryDraw, 20);
+        else seekTimer = setTimeout(tryDraw, 20);
       };
-      setTimeout(tryDraw, 30);
+      seekTimer = setTimeout(tryDraw, 30);
     },
     step(n) {
       const dir = Math.abs(n || 1);
@@ -262,6 +272,8 @@ export function createWcPlayout({ lookahead = 0.7, keepPast = 0.5 } = {}) {
       playing = false;
       if (raf) cancelAnimationFrame(raf);
       raf = 0;
+      seekToken++;
+      if (seekTimer) { clearTimeout(seekTimer); seekTimer = null; }
       try { decoder?.close(); } catch {}
       decoder = null;
       for (const e of queue.splice(0)) closeFrame(e);

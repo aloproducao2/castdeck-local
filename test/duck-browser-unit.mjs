@@ -31,6 +31,12 @@ ok('mídia entra no ducking', isDuckChannel(S, { id: 'media:1:audio', stageKey: 
 ok('tela/aba entra no ducking', isDuckChannel(S, { id: 'guest:2:screen:audio', stageKey: 'guest:2:screen:audio' }) === true);
 ok('pessoa NÃO entra no ducking', isDuckChannel(S, { id: 'host:mic', stageKey: 'host:cam' }) === false);
 ok('fallback de browser sem fonte no mapa', isDuckChannel({ sources: new Map() }, { id: 'browser:xyz:audio' }) === true);
+ok('trilha sonora entra no ducking', isDuckChannel({ sources: new Map() }, { id: 'music:ambient', stageKey: 'music' }) === true);
+ok('trilha também pelo id do canal', isDuckChannel({ sources: new Map() }, { id: 'music:ambient' }) === true);
+ok('pad de efeitos NÃO entra no ducking', isDuckChannel({ sources: new Map() }, { id: 'pad:sfx', stageKey: 'pad' }) === false);
+ok('pad não entra nem só pelo id', isDuckChannel({ sources: new Map() }, { id: 'pad:sfx' }) === false);
+ok('nada com stageKey pad entra (mesmo se a fonte parecer mídia)', isDuckChannel({ sources: new Map([['pad', { id: 'pad', kind: 'media' }]]) }, { id: 'pad:sfx', stageKey: 'pad' }) === false);
+ok('trilha continua entrando mesmo com o pad protegido', isDuckChannel({ sources: new Map() }, { id: 'music:ambient', stageKey: 'music' }) === true);
 
 console.log(falhou ? '\nDUCK_BROWSER_FAIL' : '\nDUCK_BROWSER_OK');
 process.exit(falhou ? 1 : 0);

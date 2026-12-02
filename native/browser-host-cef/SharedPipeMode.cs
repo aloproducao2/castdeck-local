@@ -81,6 +81,7 @@ internal static class SharedPipeMode
             }
         });
 
+        var useAdblock = adblock && !IsYouTube(url);
         var browserSettings = new BrowserSettings { WindowlessFrameRate = 60 };
         var windowInfo = new WindowInfo();
         windowInfo.SetAsWindowless(IntPtr.Zero);
@@ -89,7 +90,7 @@ internal static class SharedPipeMode
         {
             Size = new System.Drawing.Size(width, height),
             AudioHandler = new CefAudio(stdout, outputLock),
-            RequestHandler = adblock ? new AdBlockRequestHandler() : null,
+            RequestHandler = useAdblock ? new AdBlockRequestHandler() : null,
         };
         var paints = 0;
         var handler = new SharedRenderHandler(browser, device, context, queue, () => Interlocked.Increment(ref paints));
@@ -104,6 +105,7 @@ internal static class SharedPipeMode
             if (!e.IsLoading)
             {
                 Console.Error.WriteLine($"LOADED {url}");
+                InstallFullscreenShim(browser);
                 try { browser.GetBrowserHost()?.SendFocusEvent(true); } catch { }
             }
         };
@@ -142,6 +144,71 @@ internal static class SharedPipeMode
         Cef.Shutdown();
         try { Directory.Delete(cache, true); } catch { }
         return 0;
+    }
+
+    // Fullscreen HTML5 no CEF OSR: o pedido do YouTube/vídeo usaria o tamanho físico da tela
+    // (maior que o viewport do Browser) e o quadro saía cortado. Este shim faz o fullscreen usar
+    // o próprio viewport do CEF (100vw x 100vh), sem trocar a janela nem sair do canvas.
+    private const string CastDeckFullscreenShim = """
+(() => {
+  if (window.__castdeckFullscreenShim) return;
+  window.__castdeckFullscreenShim = true;
+  const doc = document;
+  let fsEl = null;
+  const style = doc.createElement('style');
+  style.textContent = 'html.castdeck-fs, html.castdeck-fs body { overflow:hidden!important; width:100%!important; height:100%!important; }'
+    + '.castdeck-fs-element { position:fixed!important; inset:0!important; width:100vw!important; height:100vh!important;'
+    + ' max-width:none!important; max-height:none!important; margin:0!important; padding:0!important;'
+    + ' transform:none!important; z-index:2147483647!important; background:#000!important; }';
+  const ensureStyle = () => { if (!style.isConnected) (doc.head || doc.documentElement).appendChild(style); };
+  const fire = () => {
+    try { doc.dispatchEvent(new Event('fullscreenchange')); } catch {}
+    try { doc.dispatchEvent(new Event('webkitfullscreenchange')); } catch {}
+  };
+  const setDocGetter = (name, getter) => {
+    try { Object.defineProperty(doc, name, { configurable: true, get: getter }); } catch {}
+    try { Object.defineProperty(Document.prototype, name, { configurable: true, get: getter }); } catch {}
+  };
+  const exit = () => {
+    if (!fsEl) return Promise.resolve();
+    try { fsEl.classList.remove('castdeck-fs-element'); } catch {}
+    fsEl = null;
+    doc.documentElement.classList.remove('castdeck-fs');
+    setDocGetter('fullscreenElement', () => null);
+    setDocGetter('webkitFullscreenElement', () => null);
+    fire();
+    return Promise.resolve();
+  };
+  const enter = (el) => {
+    if (!el || el === fsEl) return Promise.resolve();
+    if (fsEl) exit();
+    fsEl = el;
+    ensureStyle();
+    try { el.classList.add('castdeck-fs-element'); } catch {}
+    doc.documentElement.classList.add('castdeck-fs');
+    setDocGetter('fullscreenElement', () => fsEl);
+    setDocGetter('webkitFullscreenElement', () => fsEl);
+    fire();
+    return Promise.resolve();
+  };
+  const proto = Element.prototype;
+  proto.requestFullscreen = function () { return enter(this); };
+  proto.webkitRequestFullscreen = function () { return enter(this); };
+  proto.webkitRequestFullScreen = function () { return enter(this); };
+  doc.exitFullscreen = exit;
+  doc.webkitExitFullscreen = exit;
+  doc.webkitCancelFullScreen = exit;
+  try { Object.defineProperty(Document.prototype, 'fullscreenEnabled', { configurable: true, get: () => true }); } catch {}
+  try { Object.defineProperty(Document.prototype, 'webkitFullscreenEnabled', { configurable: true, get: () => true }); } catch {}
+  doc.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && fsEl) { e.preventDefault(); e.stopPropagation(); exit(); }
+  }, true);
+})();
+""";
+
+    private static void InstallFullscreenShim(ChromiumWebBrowser browser)
+    {
+        try { browser.ExecuteScriptAsync(CastDeckFullscreenShim); } catch { }
     }
 
     private sealed class SharedRenderHandler : DefaultRenderHandler
@@ -274,6 +341,16 @@ internal static class SharedPipeMode
         }
     }
 
+    private static bool IsYouTube(string url)
+    {
+        try
+        {
+            var host = new Uri(url).Host.ToLowerInvariant();
+            return host == "youtube.com" || host.EndsWith(".youtube.com", StringComparison.Ordinal) || host == "youtu.be" || host.EndsWith(".youtu.be", StringComparison.Ordinal);
+        }
+        catch { return false; }
+    }
+
     private static void HandleInput(ChromiumWebBrowser browser, string line)
     {
         try
@@ -312,7 +389,9 @@ internal static class SharedPipeMode
                     var dy = (int)(e.TryGetProperty("deltaY", out var dyv) ? dyv.GetDouble() : 0);
                     try
                     {
-                        var js = "(()=>{const t=document.elementFromPoint(" + x + "," + y + ");let n=t;while(n&&n!==document.body&&n!==document.documentElement){if(n.scrollHeight>n.clientHeight+1||n.scrollWidth>n.clientWidth+1){n.scrollBy(" + dx + "," + dy + ");return true;}n=n.parentElement;}window.scrollBy(" + dx + "," + dy + ");return true})()";
+                        // 1) dispara um wheel sintético no ponto (apps como mapas/painéis respondem a eventos wheel)
+                        // 2) rola o ancestral rolável mais próximo ou o documento (páginas normais)
+                        var js = "(()=>{const X=" + x + ",Y=" + y + ",DX=" + dx + ",DY=" + dy + ";const t=document.elementFromPoint(X,Y)||document.body;try{const e=new WheelEvent('wheel',{deltaX:DX,deltaY:DY,deltaMode:0,clientX:X,clientY:Y,bubbles:true,cancelable:true,composed:true});t.dispatchEvent(e);}catch(_){ }let n=t;while(n&&n!==document.body&&n!==document.documentElement){if(n.scrollHeight>n.clientHeight+1||n.scrollWidth>n.clientWidth+1){n.scrollBy(DX,DY);return true;}n=n.parentElement;}(document.scrollingElement||document.documentElement).scrollBy(DX,DY);return true})()";
                         browser.ExecuteScriptAsync(js);
                     }
                     catch (Exception ex) { Console.Error.WriteLine("wheel js err: " + ex.Message); }

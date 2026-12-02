@@ -227,12 +227,15 @@ export function createOutputs({
 
   function streamHost() {
     if (net.startsWith('lan:')) return net.slice(4);
+    if (net === 'net') {
+      try { return new URL(S.system.tunnel?.url || '').host || 'localhost'; } catch { return 'localhost'; }
+    }
     return 'localhost';
   }
 
   function streamBase() {
     const b = bases().find((x) => x.id === net) || bases()[0];
-    if (b.id === 'net') return `http://${(S.system.lan?.[0]?.address) || 'localhost'}:${httpPort()}`;
+    if (b.id === 'net') return String(S.system.tunnel?.url || '').replace(/\/+$/, '');
     return b.url;
   }
 
@@ -277,7 +280,7 @@ export function createOutputs({
   };
 
   const accState = () => {
-    try { return JSON.parse(localStorage.getItem('castdeck.acc') || '{}'); } catch { return {}; }
+    try { return JSON.parse(localStorage.getItem('castdeck.acc.v2') || '{}'); } catch { return {}; }
   };
   const accOpen = (k, def) => {
     const s = accState();
@@ -287,7 +290,7 @@ export function createOutputs({
     try {
       const s = accState();
       s[k] = !!on;
-      localStorage.setItem('castdeck.acc', JSON.stringify(s));
+      localStorage.setItem('castdeck.acc.v2', JSON.stringify(s));
     } catch {}
   };
 
@@ -297,7 +300,7 @@ export function createOutputs({
     const list = signals();
     const localOn = !!isLocalOutputActive();
     const pgmLinks = streamLinks('out-pgm');
-    const liveInputs = (ingestInfo?.sources || []).filter((s) => s.live);
+    const liveInputs = (ingestInfo?.sources || []).filter((s) => s.live && s.kind !== 'ndi');
     lastSig = list.map((x) => x.src + x.label).join('|') + net + '|' + (localOn ? 1 : 0) + '|' + liveInputs.map((s) => s.key).join(',');
     const c = counts();
     const totalOutConns = [...c.values()].reduce((a, b) => a + b, 0);
@@ -339,7 +342,7 @@ export function createOutputs({
         </div>
       </details>
 
-      <details class="out-acc" data-acc="out-stream" ${accOpen('out-stream', localOn || liveInputs.length > 0) ? 'open' : ''}>
+      <details class="out-acc" data-acc="out-stream" ${accOpen('out-stream', false) ? 'open' : ''}>
         <summary>
           <span>Saída local (MediaMTX) — VLC/OBS/player na rede</span>
           <span class="out-acc-badge ${localOn ? 'on' : ''}">${localOn ? '● No ar' : 'Desligada'}</span>
@@ -450,7 +453,7 @@ export function createOutputs({
     const el = $('#panel-outputs');
     if (!el || !el.classList.contains('active')) return;
     const localOn = !!isLocalOutputActive();
-    const liveInputs = (ingestInfo?.sources || []).filter((s) => s.live);
+    const liveInputs = (ingestInfo?.sources || []).filter((s) => s.live && s.kind !== 'ndi');
     const sigNow = signals().map((x) => x.src + x.label).join('|') + net + '|' + (localOn ? 1 : 0) + '|' + liveInputs.map((s) => s.key).join(',');
     if (sigNow !== lastSig) return render();
     const c = counts();

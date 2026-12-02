@@ -57,6 +57,8 @@ try {
   ok('info com versão e endpoints', info.json?.api === 1 && Array.isArray(info.json?.endpoints) && info.json.endpoints.length >= 6, info.texto.slice(0, 200));
   ok('chave disponível para localhost', String(info.json?.chave || '').startsWith('cdk_'), String(info.json?.chave).slice(0, 10));
   const chave = info.json.chave;
+  const acts = await req('/actions');
+  ok('endpoint /actions lista atalhos e shortcut.run', (acts.json?.acoes || []).includes('shortcut.run') && acts.json?.comandoGenerico?.tipo === 'shortcut.run', acts.texto.slice(0, 200));
 
   // openapi
   const oa = await req('/openapi.json');

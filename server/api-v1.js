@@ -9,7 +9,7 @@
 import express from 'express';
 import crypto from 'node:crypto';
 
-const ACONTECIMENTOS = new Set(['overlay.show', 'overlay.hide', 'chat.send', 'scene.set', 'mixer.setVolume', 'mixer.mute', 'media.play', 'media.stop', 'stage.add', 'stage.remove']);
+const ACONTECIMENTOS = new Set(['overlay.show', 'overlay.hide', 'chat.send', 'scene.set', 'scene.apply', 'layout.set', 'cut', 'mic.toggle', 'record.toggle', 'live.toggle', 'ftb.toggle', 'shortcut.run', 'mixer.setVolume', 'mixer.mute', 'media.play', 'media.stop', 'stage.add', 'stage.remove']);
 
 export function criarApiV1({ store, hub, plugins, appVersion, dataDir, log = console.log }) {
   const r = express.Router();
@@ -79,6 +79,20 @@ export function criarApiV1({ store, hub, plugins, appVersion, dataDir, log = con
     return 1;
   };
 
+  // Lista de ações aceitas pela API (descoberta para Stream Deck/Companion/Home Assistant).
+  r.get('/actions', (req, res) => {
+    res.set('Cache-Control', 'no-store').json({
+      api: 1,
+      acoes: [...ACONTECIMENTOS],
+      comandoGenerico: {
+        tipo: 'shortcut.run',
+        descricao: 'Executa qualquer botão do Painel de Atalhos do estúdio pelo id.',
+        exemplos: ['layout.grid', 'scene.1', 'source.pgm.cam1', 'gc.meu-gc', 'playout.next', 'panel.media'],
+        lista: 'Abra o Painel de Atalhos no estúdio e use “Lista Companion”.',
+      },
+    });
+  });
+
   // ---------- info + descoberta ----------
   r.get('/', (req, res) => {
     res.set('Cache-Control', 'no-store').json({
@@ -94,6 +108,7 @@ export function criarApiV1({ store, hub, plugins, appVersion, dataDir, log = con
         'GET /api/v1/studios',
         'GET /api/v1/studios/:id',
         'POST /api/v1/studios/:id/action',
+        'GET /api/v1/studios/:id/actions',
         'GET /api/v1/events (SSE)',
         'GET /api/v1/openapi.json',
         'GET /api/plugins (plugins instalados)',
@@ -140,6 +155,22 @@ export function criarApiV1({ store, hub, plugins, appVersion, dataDir, log = con
       fontes: (s.brand?.sources || []).length,
       banners: (s.banners || []).length,
       layout: s.brand?.layout || null,
+    });
+  });
+
+  r.get('/studios/:id/actions', (req, res) => {
+    const id = studioOuErro(req, res);
+    if (!id) return;
+    const room = hub.rooms.get(id);
+    const snapshot = room?.apiActions;
+    res.set('Cache-Control', 'no-store').json({
+      api: 1,
+      estudio: id,
+      aberto: !!room?.host,
+      atualizadoEm: snapshot?.atualizadoEm || null,
+      acoes: snapshot?.itens || [],
+      comoExecutar: { tipo: 'shortcut.run', metodo: 'POST', endpoint: `/api/v1/studios/${id}/action` },
+      aviso: snapshot ? null : 'Abra o estúdio no CastDeck e aguarde alguns segundos para a lista de atalhos ser publicada.',
     });
   });
 
@@ -230,13 +261,14 @@ export function openapi(appVersion) {
           properties: {
             tipo: {
               type: 'string',
-              enum: ['overlay.show', 'overlay.hide', 'chat.send', 'scene.set', 'mixer.setVolume', 'mixer.mute', 'media.play', 'media.stop', 'stage.add', 'stage.remove'],
+              enum: ['overlay.show', 'overlay.hide', 'chat.send', 'scene.set', 'scene.apply', 'layout.set', 'cut', 'mic.toggle', 'record.toggle', 'live.toggle', 'ftb.toggle', 'shortcut.run', 'mixer.setVolume', 'mixer.mute', 'media.play', 'media.stop', 'stage.add', 'stage.remove'],
             },
             titulo: { type: 'string', description: 'overlay.show' },
             texto: { type: 'string', description: 'overlay.show / chat.send' },
             cor: { type: 'string', description: 'overlay.show (#hex)' },
             segundos: { type: 'number', description: 'overlay.show (1..60)' },
-            layout: { type: 'string', description: 'scene.set (grid, solo, leader, sidebar, pip, split)' },
+            layout: { type: 'string', description: 'scene.set/layout.set (grid, solo, leader, sidebar, pip, split ou layout personalizado c-...)' },
+            id: { type: 'string', description: 'shortcut.run — id do atalho (ex.: layout.grid, scene.1, source.pgm.cam1, gc.xxxx)' },
             fonte: { type: 'string', description: 'mixer.* / media.* / stage.* (id da fonte)' },
             volume: { type: 'number', description: 'mixer.setVolume (0..1)' },
             on: { type: 'boolean', description: 'mixer.mute / stage.add/remove' },
@@ -268,6 +300,13 @@ export function openapi(appVersion) {
           parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
           requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/Acao' } } } },
           responses: { 200: { description: 'Ação enviada' }, 400: { description: 'Ação inválida' }, 409: { description: 'Estúdio fechado' } },
+        },
+      },
+      '/studios/{id}/actions': {
+        get: {
+          summary: 'Lista viva de atalhos/ações publicada pelo estúdio aberto',
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+          responses: { 200: { description: 'Lista de ações (pode estar vazia até o estúdio publicar)' }, 404: { description: 'Não encontrado' } },
         },
       },
       '/events': { get: { summary: 'Fluxo de eventos (SSE)', security: [], responses: { 200: { description: 'text/event-stream' } } } },

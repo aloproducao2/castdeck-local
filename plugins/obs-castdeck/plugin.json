@@ -1,0 +1,10 @@
+{
+  "id": "castdeck-pgm-bridge",
+  "name": "CastDeck PGM Bridge",
+  "version": "1.0.0",
+  "type": "obs-lua-script",
+  "author": "CastDeck",
+  "license": "MIT",
+  "description": "Browser Source de alta qualidade com o PGM do CastDeck, áudio e 60 fps.",
+  "entry": "castdeck-obs.lua"
+}

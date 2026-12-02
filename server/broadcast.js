@@ -384,7 +384,12 @@ export class Broadcast extends EventEmitter {
       '-vf', vf,
       ...videoEncoderArgs(this.encoder, videoKbps, fps),
       '-c:a', 'aac', '-b:a', `${finalAudioKbps}k`, '-ar', '48000', '-ac', '2',
-      '-af', 'aresample=async=0',
+      // O WebM do MediaRecorder chega com timestamps de blocos e pode ter pequenas
+      // descontinuidades (backpressure/pausa do recorder). Sem async o resampler
+      // concatena os blocos e o AAC estala; async=1 preenche/corta amostras para
+      // manter o relógio. O alimiter segura picos antes do encoder AAC.
+      '-af', 'aresample=async=1:first_pts=0:min_hard_comp=0.100,alimiter=limit=0.95:level=false',
+      '-max_muxing_queue_size', '4096',
       '-muxdelay', '0', '-f', 'mpegts', 'pipe:1',
     ];
     console.log(`[broadcast] ${this.studio.name}: ${this.presetId} via ${this.encoder} -> ${this.outputs.map((o) => o.kind === 'record' ? 'gravação' : redact(o.url)).join(', ')}`);

@@ -61,6 +61,9 @@ function init() {
     attachDeviceAudioToScreen: (id) => studio.attachDeviceAudioToScreen?.(id),
     detachScreenAudio: () => studio.detachScreenAudio?.(),
     startScreen: (mode) => studio.startScreen?.(mode),
+    addAudioInput: (id) => studio.addAudioInput?.(id),
+    capturePcAudio: () => studio.capturePcAudio?.(),
+    removeAudioSource: (id) => studio.removeAudioSource?.(id),
     container: '#pop-audio',
     isPopout: true,
   });

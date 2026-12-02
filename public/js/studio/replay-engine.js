@@ -3,7 +3,7 @@
 // Motor de Replay sob demanda: Ring buffer circular em RAM, corte instantâneo e playout.
 // Não consome recursos se o console de Replay não estiver aberto.
 
-export function createReplayEngine({ S, comp, getProgramStream, toast, mixer = null, bitrate = 4000000 }) {
+export function createReplayEngine({ S, comp, getProgramStream, toast, mixer = null, bitrate = 2500000 }) {
   const consoles = new Set();
   let recorder = null;
   let ringBuffer = []; // [{ bytes, seq, time, duration, sourceId }]

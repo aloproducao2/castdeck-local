@@ -76,14 +76,25 @@ export function createNdiOutput({ onStatus } = {}) {
           if (settled) return;
           settled = true;
           try {
+            const fpsNum = Number(fps) || 30;
             recorder = new MediaRecorder(stream, {
               mimeType: mime,
-              videoBitsPerSecond: 20_000_000,
-              audioBitsPerSecond: 192_000,
+              // 720p60/1080p60 precisa de mais bitrate e chunks menores para o FFmpeg
+              // não segurar quadros no demuxer.
+              videoBitsPerSecond: fpsNum >= 50 ? 20_000_000 : 12_000_000,
+              audioBitsPerSecond: 160_000,
             });
             recorder.ondataavailable = (ev) => {
               if (!ev.data?.size || !ws || ws.readyState !== 1) return;
-              ws.send(ev.data);
+              // Não deixa o WebSocket acumular chunks: se o servidor/decoder atrasar,
+              // reinicia a sessão em vez de crescer memória e travar a saída.
+              if (ws.bufferedAmount > 2 * 1024 * 1024) {
+                status('reconnecting', 'NDI reconectando (buffer cheio)…');
+                cleanup();
+                if (wanted) scheduleRestart();
+                return;
+              }
+              try { ws.send(ev.data); } catch { }
             };
             recorder.onerror = (ev) => {
               status('error', 'MediaRecorder: ' + (ev.error?.message || 'erro'));

@@ -15,10 +15,10 @@ mod job;
 use std::io::{Read, Write};
 use std::net::{IpAddr, Ipv6Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
-use std::process::{Child, Command};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use muda::{Menu, MenuItem, MenuEvent};
 use tray_icon::{TrayIconBuilder, TrayIconEvent, Icon, MouseButton, MouseButtonState};
 
@@ -26,6 +26,7 @@ use tray_icon::{TrayIconBuilder, TrayIconEvent, Icon, MouseButton, MouseButtonSt
 // processos já dentro de outro Job, ex.: iniciado por terminal/IDE).
 static SERVER_PID: AtomicU32 = AtomicU32::new(0);
 static BROWSER_PID: AtomicU32 = AtomicU32::new(0);
+static WINDOW_WATCH_GEN: AtomicU32 = AtomicU32::new(0);
 
 const DEFAULT_PORT: u16 = 3000;
 static ACTIVE_PORT: AtomicU16 = AtomicU16::new(DEFAULT_PORT);
@@ -321,6 +322,92 @@ fn ensure_studio_window_visible() -> bool {
     found
 }
 
+#[cfg(windows)]
+fn is_studio_window_open() -> bool {
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetClassNameW, GetWindowTextW, IsWindowVisible,
+    };
+
+    unsafe extern "system" fn enum_cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        if IsWindowVisible(hwnd) == 0 {
+            return 1;
+        }
+        let mut cls_buf = [0u16; 128];
+        let cls_len = GetClassNameW(hwnd, cls_buf.as_mut_ptr(), cls_buf.len() as i32);
+        if cls_len <= 0 {
+            return 1;
+        }
+        let cls = std::ffi::OsString::from_wide(&cls_buf[..cls_len as usize])
+            .to_string_lossy()
+            .to_string();
+        if !cls.starts_with("Chrome_WidgetWin") {
+            return 1;
+        }
+        let mut buf = [0u16; 256];
+        let len = GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32);
+        if len > 0 {
+            let title = std::ffi::OsString::from_wide(&buf[..len as usize])
+                .to_string_lossy()
+                .to_string();
+            if title.contains("CastDeck") {
+                let found = &mut *(lparam as *mut bool);
+                *found = true;
+                return 0;
+            }
+        }
+        1
+    }
+
+    let mut found = false;
+    unsafe {
+        EnumWindows(Some(enum_cb), &mut found as *mut bool as LPARAM);
+    }
+    found
+}
+
+#[cfg(windows)]
+fn close_studio_windows() {
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetClassNameW, GetWindowTextW, IsWindowVisible, PostMessageW, WM_CLOSE,
+    };
+
+    unsafe extern "system" fn enum_cb(hwnd: HWND, _lparam: LPARAM) -> BOOL {
+        if IsWindowVisible(hwnd) == 0 {
+            return 1;
+        }
+        let mut cls_buf = [0u16; 128];
+        let cls_len = GetClassNameW(hwnd, cls_buf.as_mut_ptr(), cls_buf.len() as i32);
+        if cls_len <= 0 {
+            return 1;
+        }
+        let cls = std::ffi::OsString::from_wide(&cls_buf[..cls_len as usize])
+            .to_string_lossy()
+            .to_string();
+        if !cls.starts_with("Chrome_WidgetWin") {
+            return 1;
+        }
+        let mut buf = [0u16; 256];
+        let len = GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32);
+        if len > 0 {
+            let title = std::ffi::OsString::from_wide(&buf[..len as usize])
+                .to_string_lossy()
+                .to_string();
+            if title.contains("CastDeck") {
+                PostMessageW(hwnd, WM_CLOSE, 0, 0);
+            }
+        }
+        1
+    }
+
+    unsafe {
+        EnumWindows(Some(enum_cb), 0);
+    }
+}
+
 // Identidade desta build (versão + tamanho + hash dos bytes do servidor embutido).
 // Vai como CASTDECK_BUILD_ID para o servidor e aparece no /api/health: assim o app novo reconhece um
 // servidor órfão de OUTRA build mesmo quando a versão é a mesma (antes ele reaproveitava o antigo e a
@@ -461,7 +548,7 @@ fn spawn_server(job: &Option<job::ProcessJob>) -> Option<Child> {
 
     let current_exe = std::env::current_exe().unwrap_or_default();
     let base_dir = current_exe.parent().unwrap_or(std::path::Path::new("."));
-    
+
     let mut candidates = Vec::new();
     if let Some(embedded) = get_embedded_server_path() {
         candidates.push(embedded);
@@ -497,6 +584,16 @@ fn spawn_server(job: &Option<job::ProcessJob>) -> Option<Child> {
                 use std::os::windows::process::CommandExt;
                 const CREATE_NO_WINDOW: u32 = 0x08000000;
                 cmd.creation_flags(CREATE_NO_WINDOW);
+            }
+
+            // Diagnóstico essencial no instalador: o servidor roda sem console;
+            // sem gravar stdout/stderr, "travou na bandeja" não deixa rastro.
+            let log_path = get_logs_dir().join("server.log");
+            if let Ok(log) = std::fs::File::create(&log_path) {
+                if let Ok(err) = log.try_clone() {
+                    cmd.stdout(Stdio::from(log));
+                    cmd.stderr(Stdio::from(err));
+                }
             }
 
             if let Ok(child) = cmd.spawn() {
@@ -618,11 +715,18 @@ fn open_studio_window(job: &Option<job::ProcessJob>, quitting: Arc<AtomicBool>) 
         cmd.arg("--no-first-run");
         cmd.arg("--no-default-browser-check");
         cmd.arg("--disable-background-mode");
-        cmd.arg("--disable-features=Translate,msEdgeStartupBoost");
+        // Manter mídia/WebRTC vivos quando a janela está minimizada, coberta por
+        // outro app ou perde o foco. O ticker do compositor já roda em Worker;
+        // estas flags evitam o restante do navegador de estrangular a página.
+        cmd.arg("--disable-background-timer-throttling");
+        cmd.arg("--disable-renderer-backgrounding");
+        cmd.arg("--disable-backgrounding-occluded-windows");
+        cmd.arg("--disable-background-media-suspend");
+        cmd.arg("--disable-features=Translate,msEdgeStartupBoost,CalculateNativeWinOcclusion,IntensiveWakeUpThrottling");
         cmd.arg("--window-size=1440,900");
         cmd.arg("--window-position=60,40");
 
-        if let Ok(mut child) = cmd.spawn() {
+        if let Ok(child) = cmd.spawn() {
             let browser_pid = child.id();
             BROWSER_PID.store(browser_pid, Ordering::SeqCst);
             #[cfg(windows)]
@@ -633,9 +737,12 @@ fn open_studio_window(job: &Option<job::ProcessJob>, quitting: Arc<AtomicBool>) 
                 }
             }
 
-            // Monitora quando a janela for fechada para emitir aviso na bandeja e garante visibilidade inicial
+            // Garante visibilidade inicial e acompanha o ciclo real da janela.
+            // No Edge/Chrome com instância em segundo plano, `cmd.spawn()` pode devolver controle ao
+            // processo principal e encerrar `child` em ~200 ms com a janela recém-aberta na tela;
+            // por isso monitoramos a presença real da janela `CastDeck` em vez de só `child.wait()`.
             std::thread::spawn(move || {
-                for _ in 0..20 {
+                for _ in 0..25 {
                     std::thread::sleep(Duration::from_millis(200));
                     #[cfg(windows)]
                     if ensure_studio_window_visible() {
@@ -644,12 +751,75 @@ fn open_studio_window(job: &Option<job::ProcessJob>, quitting: Arc<AtomicBool>) 
                 }
             });
             let q = quitting.clone();
+            let watch_gen = WINDOW_WATCH_GEN.fetch_add(1, Ordering::SeqCst) + 1;
             std::thread::spawn(move || {
-                let _ = child.wait();
-                // Só limpa se ainda for este navegador (evita zerar o PID de uma janela nova)
-                let _ = BROWSER_PID.compare_exchange(browser_pid, 0, Ordering::SeqCst, Ordering::SeqCst);
-                if !q.load(Ordering::SeqCst) {
-                    notify_tray_running();
+                #[cfg(windows)]
+                {
+                    let mut child = child;
+                    let mut saw_window = false;
+                    for _ in 0..50 {
+                        if q.load(Ordering::SeqCst) || WINDOW_WATCH_GEN.load(Ordering::SeqCst) != watch_gen {
+                            let _ = child.wait();
+                            return;
+                        }
+                        if is_studio_window_open() {
+                            saw_window = true;
+                            break;
+                        }
+                        let _ = child.try_wait();
+                        std::thread::sleep(Duration::from_millis(200));
+                    }
+                    if !saw_window {
+                        let _ = child.wait();
+                        let _ = BROWSER_PID.compare_exchange(browser_pid, 0, Ordering::SeqCst, Ordering::SeqCst);
+                        return;
+                    }
+                    // A janela do Edge pode sumir por alguns instantes enquanto a página
+                    // inicial carrega/redireciona. Só começa a vigiar o fechamento depois
+                    // que ela ficou visível e estável por 2 s; qualquer ausência antes disso
+                    // é tratada como carregamento, não como fechamento pelo usuário.
+                    let mut stable = false;
+                    let mut open_since = Instant::now();
+                    let watch_started = Instant::now();
+                    loop {
+                        if q.load(Ordering::SeqCst) || WINDOW_WATCH_GEN.load(Ordering::SeqCst) != watch_gen {
+                            return;
+                        }
+                        if is_studio_window_open() {
+                            if !stable && open_since.elapsed() >= Duration::from_secs(2) {
+                                stable = true;
+                            }
+                        } else {
+                            if stable {
+                                // Fechamento de verdade: confirma duas vezes antes do modal.
+                                std::thread::sleep(Duration::from_millis(1200));
+                                if !is_studio_window_open() {
+                                    break;
+                                }
+                            }
+                            open_since = Instant::now();
+                        }
+                        if !stable && watch_started.elapsed() >= Duration::from_secs(12) {
+                            // Abriu e sumiu antes de estabilizar (ex.: navegador em IPC):
+                            // não é fechamento do usuário; não mostra o modal.
+                            return;
+                        }
+                        let _ = child.try_wait();
+                        std::thread::sleep(Duration::from_millis(300));
+                    }
+                    let _ = BROWSER_PID.compare_exchange(browser_pid, 0, Ordering::SeqCst, Ordering::SeqCst);
+                    if !q.load(Ordering::SeqCst) && WINDOW_WATCH_GEN.load(Ordering::SeqCst) == watch_gen {
+                        prompt_after_window_close(q);
+                    }
+                }
+                #[cfg(not(windows))]
+                {
+                    let _ = watch_gen;
+                    let _ = child.wait();
+                    let _ = BROWSER_PID.compare_exchange(browser_pid, 0, Ordering::SeqCst, Ordering::SeqCst);
+                    if !q.load(Ordering::SeqCst) {
+                        prompt_after_window_close(q);
+                    }
                 }
             });
 
@@ -679,6 +849,46 @@ fn kill_pid(pid: u32) {
     #[cfg(not(windows))]
     {
         let _ = Command::new("kill").args(["-9", &pid.to_string()]).status();
+    }
+}
+
+// Fechou a janela (X): pergunta explicitamente se quer encerrar ou continuar na bandeja.
+// Sim = encerra tudo; Não = mantém o servidor/tray e mostra o aviso. Evita que o cliente
+// ache que fechou e abra outro CastDeck sem perceber que o anterior segue rodando.
+fn prompt_after_window_close(quitting: Arc<AtomicBool>) {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            MessageBoxW, IDYES, MB_DEFBUTTON2, MB_ICONQUESTION, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO,
+        };
+        let texto: Vec<u16> = "A janela do CastDeck foi fechada.\n\nO CastDeck continua na bandeja do sistema para não derrubar a live.\n\nSim = encerrar o CastDeck agora\nNão = continuar na bandeja e abrir depois"
+            .encode_utf16()
+            .chain(Some(0))
+            .collect();
+        let titulo: Vec<u16> = "CastDeck Local".encode_utf16().chain(Some(0)).collect();
+        let r = unsafe {
+            MessageBoxW(
+                std::ptr::null_mut(),
+                texto.as_ptr(),
+                titulo.as_ptr(),
+                MB_YESNO | MB_ICONQUESTION | MB_TOPMOST | MB_SETFOREGROUND | MB_DEFBUTTON2,
+            )
+        };
+        if r == IDYES {
+            quitting.store(true, Ordering::SeqCst);
+            kill_pid(SERVER_PID.swap(0, Ordering::SeqCst));
+            clear_server_pid();
+            kill_orphan_servers();
+            clear_launcher_pid();
+            std::process::exit(0);
+        }
+        notify_tray_running();
+        return;
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = quitting;
+        notify_tray_running();
     }
 }
 
@@ -729,6 +939,10 @@ fn get_app_icon() -> Icon {
 
 // Instância única: se o usuário abrir o atalho de novo com o app já na bandeja, NÃO cria
 // um segundo lançador/ícone (o "Sair" de um deixava o outro vivo e a janela parecia reabrir).
+fn clear_launcher_pid() {
+    let _ = std::fs::remove_file(get_app_dir().join("launcher.pid"));
+}
+
 #[cfg(windows)]
 fn acquire_single_instance() -> Option<windows_sys::Win32::Foundation::HANDLE> {
     use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS};
@@ -743,6 +957,11 @@ fn acquire_single_instance() -> Option<windows_sys::Win32::Foundation::HANDLE> {
             CloseHandle(handle);
             return None;
         }
+        // Registra o PID do lançador (Windows não tinha esse arquivo; sem ele o fallback
+        // não conseguia encerrar a instância antiga e podia abrir dois servidores/bandejas).
+        let dir = get_app_dir();
+        let _ = std::fs::create_dir_all(&dir);
+        let _ = std::fs::write(dir.join("launcher.pid"), std::process::id().to_string());
         Some(handle)
     }
 }
@@ -782,6 +1001,9 @@ fn ensure_studio_window_visible() -> bool {
     false
 }
 
+#[cfg(not(windows))]
+fn close_studio_windows() {}
+
 fn handle_tray_events(
     menu_channel: &muda::MenuEventReceiver,
     tray_channel: &tray_icon::TrayIconEventReceiver,
@@ -805,10 +1027,12 @@ fn handle_tray_events(
                 quitting.store(true, Ordering::SeqCst);
                 // Encerra janela e servidor antes de sair: sem isto o navegador/servidor
                 // podiam sobreviver e a janela parecia "reabrir" ao clicar na bandeja.
+                close_studio_windows();
                 kill_pid(BROWSER_PID.swap(0, Ordering::SeqCst));
                 kill_pid(SERVER_PID.swap(0, Ordering::SeqCst));
-    clear_server_pid();
+                clear_server_pid();
                 kill_orphan_servers();
+                clear_launcher_pid();
                 return true;
             }
             _ => {}
@@ -839,16 +1063,30 @@ fn main() {
     let _single_instance = match acquire_single_instance() {
         Some(h) => Some(h),
         None => {
-            // Se o servidor está no ar e já existe janela visível do estúdio, apenas traz para frente.
+            // Já existe um CastDeck rodando (na bandeja). Primeiro tenta trazer a janela.
             let port = select_server_port();
-            if check_health_on(port) && ensure_studio_window_visible() {
+            if check_health_on(port) {
+                if ensure_studio_window_visible() {
+                    return;
+                }
+                // A janela foi fechada mas o servidor/live continuam vivos: abre só a janela
+                // apontando para o servidor existente. NUNCA mata/reinicia para não derrubar a live.
+                ACTIVE_PORT.store(port, Ordering::SeqCst);
+                open_studio_window(&None, Arc::new(AtomicBool::new(false)));
                 return;
             }
-            // Processo antigo ficou preso em segundo plano sem janela visível ou servidor caiu:
-            // limpa as instâncias travadas e inicia uma nova sessão completa (bandeja + servidor + janela).
+            // Não há servidor de pé: limpa a instância antiga (agora o launcher.pid também
+            // existe no Windows) e tenta assumir a trava. Se ainda não conseguir, NÃO abre
+            // outra bandeja/servidor.
             kill_other_castdeck_processes();
-            std::thread::sleep(Duration::from_millis(450));
-            acquire_single_instance()
+            std::thread::sleep(Duration::from_millis(650));
+            match acquire_single_instance() {
+                Some(h) => Some(h),
+                None => {
+                    notify_tray_running();
+                    return;
+                }
+            }
         }
     };
 
@@ -888,6 +1126,17 @@ fn main() {
         std::thread::spawn(move || {
             if wait_for_server(100) {
                 open_studio_window(&j, q);
+            } else {
+                let logs = get_logs_dir();
+                let _ = std::fs::write(
+                    logs.join("startup-error.txt"),
+                    format!(
+                        "CastDeck {}\nO servidor local não respondeu na porta {}.\nVeja server.log nesta pasta.\n",
+                        env!("CARGO_PKG_VERSION"),
+                        ACTIVE_PORT.load(Ordering::SeqCst)
+                    ),
+                );
+                notify_tray_running();
             }
         });
     }

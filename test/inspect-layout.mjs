@@ -54,10 +54,10 @@ const checkDomOverflow = async (label) => {
     const docH = document.documentElement.clientHeight;
     const scrollW = document.documentElement.scrollWidth;
     const scrollH = document.documentElement.scrollHeight;
-    
+
     // Vazamento horizontal
     const hasHScroll = scrollW > docW + 2;
-    
+
     // Elementos que ultrapassam a viewport
     const leaking = [];
     const all = document.querySelectorAll('body, header, main, nav, section, div, table, ul, footer, form, .stage-box, .sw-box, #panel, #gcbar');

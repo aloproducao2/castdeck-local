@@ -1267,5 +1267,3 @@ if (failed > 0) {
   console.log('Todos os testes do Replay passaram com sucesso!');
   process.exit(0);
 }
-
-

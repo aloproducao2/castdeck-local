@@ -21,6 +21,7 @@ export function createQuadIso({ getStudio, camSources, getSpeed, toast, onTime, 
   let rateNow = 1; // velocidade atual: o relógio mestre avança em segundos de MÍDIA (rate × tempo de parede)
   let monitorMuted = false; // o console começa mudo e libera pelo botão de monitoramento local
   let raf = null;
+  let lastTick = 0;
   let loadTimer = null;
   let retryTimer = null;
   let slotReloadTimer = null;
@@ -57,14 +58,14 @@ export function createQuadIso({ getStudio, camSources, getSpeed, toast, onTime, 
       getProgramStream: () => studio()?.programStream,
       toast: null,
       mixer: null,
-      bitrate: 1500000,
+      bitrate: 1200000,
     });
     // Áudio do ângulo: usa a trilha da PRÓPRIA fonte quando ela tem (câmera com microfone embutido),
     // sem cair no áudio do PGM — senão os 4 ISOs embutiriam o programa 4 vezes. Fonte 'pgm' fica muda.
     const src = sourceFor(slot);
     engine.setAudioSource(src === 'pgm' ? 'mute' : src, { fallbackToProgram: false });
     engine.setCaptureSource(src);
-    engine.setBufferDuration(30);
+    engine.setBufferDuration(20);
     engines.set(slot, engine);
     return engine;
   }
@@ -261,7 +262,8 @@ export function createQuadIso({ getStudio, camSources, getSpeed, toast, onTime, 
     time = Math.max(0, Math.min(duration, Number(t) || 0));
     // Rebasa o relógio mestre: sem isso, um scrub durante o play era desfeito no tick seguinte.
     if (playing) {
-      masterStart = performance.now() - (time / rateNow) * 1000;
+      lastTick = 0;
+    masterStart = performance.now() - (time / rateNow) * 1000;
       // Tocando: NÃO crava currentTime nos 4 vídeos (isso dava o salto). O tick converge pela
       // velocidade; saltos grandes (>0,6 s) continuam sendo seek real.
       onTime?.(time, duration);
@@ -317,7 +319,11 @@ export function createQuadIso({ getStudio, camSources, getSpeed, toast, onTime, 
 
   function tick() {
     if (!playing) return;
-    const t = ((performance.now() - masterStart) / 1000) * rateNow;
+    const now = performance.now();
+    // O quadrante mostra 4 vídeos de 30 fps: corrigir a deriva a 60 Hz só gastava CPU.
+    if (now - lastTick < 33) { raf = requestAnimationFrame(tick); return; }
+    lastTick = now;
+    const t = ((now - masterStart) / 1000) * rateNow;
     if (t >= duration) {
       time = duration;
       pause();
@@ -485,4 +491,3 @@ export function createQuadIso({ getStudio, camSources, getSpeed, toast, onTime, 
     destroy: disable,
   };
 }
-

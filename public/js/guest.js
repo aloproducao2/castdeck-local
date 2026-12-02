@@ -5,6 +5,7 @@ import { $, $$, h, esc, icons, toast, modal, initials } from './ui.js';
 import { Signaling, Peer, loadIce } from './rtc.js';
 import { lobby, getScreen, getTab, cursorOn, cursorSupported, setCursor, getCamera, getMic, listDevices, loadPrefs, savePrefs } from './media.js';
 import { toggleFull, isFull, onFullChange } from './fullscreen.js';
+import { normalizeCallQuality, callQualityLabel, codecLabel, guestSendProfile, preferCodec } from './studio/codec-policy.js';
 
 const studioId = decodeURIComponent(location.pathname.split('/').filter(Boolean).pop() || '');
 // Ao sair da chamada o convidado é levado ao site (o host não fica "preso" numa call morta).
@@ -30,6 +31,9 @@ const G = {
   ctl: {},
   chat: [],
   log: [], // diagnóstico: histórico de eventos da conexão
+  callQuality: 'auto',
+  sendFloor: 400_000,
+  sendMax: 2_500_000,
 };
 window.__guest = G;
 const REMOTE_CTL = [
@@ -756,6 +760,7 @@ function connect() {
     setCohost(!!m.cohost);
     G.myId = m.id;
     G.studioState.live = m.live;
+    if (m.callQuality) applyCallQuality(m.callQuality);
     if (m.hostId) ensurePeer(m.hostId);
     else showWaiting('Aguardando o host abrir o estúdio…');
     renderStatus();
@@ -807,6 +812,8 @@ function connect() {
       applyGuestCameraControl(m.data || {});
     } else if (m.action === 'camera-info') {
       listDevices().then((d) => { if (d) G.devices = d; pushState(); }).catch(() => pushState());
+    } else if (m.action === 'call-quality') {
+      applyCallQuality(m.data?.profile);
     }
   });
   sig.on('chat', addChat);
@@ -1138,6 +1145,7 @@ function createPeer(hostId) {
   }
   G.screenSenders = [];
   if (G.screen) for (const t of G.screen.getTracks()) G.screenSenders.push(peer.pc.addTrack(t, G.screen));
+  if (G.callQuality !== 'auto') applyCallQualityToPeer();
   peer.addEventListener('track', (e) => {
     const stream = e.detail.streams[0];
     const v = $('#g-program');
@@ -1170,8 +1178,12 @@ function createPeer(hostId) {
     const el = $('#g-quality');
     if (!el) return;
     const [cls, label] = [['err', 'Conexão ruim'], ['warn', 'Conexão fraca'], ['ok', 'Boa'], ['ok', 'Ótima']][q.quality];
-    el.innerHTML = `<span class="pill ${cls}" title="${Math.round(q.rtt ?? 0)} ms · perda ${q.lossPct.toFixed(1)}% · ↑${Math.round(q.sendKbps)} kbps ↓${Math.round(q.recvKbps)} kbps"><span class="dot"></span>${label}</span>`;
-    // rede ruim: reduz a qualidade da câmera enviada para manter o áudio fluido
+    const codec = codecLabel(q.codecOut);
+    const profile = callQualityLabel(G.callQuality);
+    const res = q.widthOut && q.heightOut ? ` · ${q.widthOut}x${q.heightOut}` : '';
+    el.innerHTML = `<span class="pill ${cls}" title="${Math.round(q.rtt ?? 0)} ms · perda ${q.lossPct.toFixed(1)}% · ↑${Math.round(q.sendKbps)} kbps ↓${Math.round(q.recvKbps)} kbps · ${codec}${res} · ${profile}"><span class="dot"></span>${label}</span>`;
+    // rede ruim: reduz a qualidade da câmera enviada para manter o áudio fluido,
+    // mas nunca abaixo do piso do perfil de chamada.
     adaptSendQuality(peer, q);
   });
   showWaiting('Conectando ao estúdio…');
@@ -1211,20 +1223,87 @@ function setCam(on) {
 }
 
 // Ajusta o bitrate da câmera conforme a rede (AIMD simples): cai rápido com perda, sobe devagar.
+// Perfis de qualidade mantêm um piso de chamada usável; "auto" preserva o comportamento antigo.
 let sendBps = 2_000_000;
+
+function applyCallQuality(profile) {
+  G.callQuality = normalizeCallQuality(profile);
+  const q = guestSendProfile(G.callQuality);
+  G.sendFloor = q.min;
+  G.sendMax = q.max;
+  if (G.callQuality === 'auto') {
+    sendBps = 2_000_000;
+  } else {
+    sendBps = Math.max(sendBps, q.start);
+  }
+  if (!G.peer) return;
+  const senders = G.peer.pc.getSenders().filter((s) => s.track?.kind === 'video');
+  for (const s of senders) {
+    if (G.callQuality !== 'auto') {
+      preferCodec(s.transceiver, G.callQuality);
+      G.peer.setMaxBitrate(s, sendBps, { degradationPreference: q.degradation }).catch(() => {});
+    } else {
+      G.peer.setMaxBitrate(s, sendBps).catch(() => {});
+    }
+  }
+}
+
+function applyCallQualityToPeer() {
+  if (!G.peer) return;
+  const q = guestSendProfile(G.callQuality);
+  const senders = G.peer.pc.getSenders().filter((s) => s.track?.kind === 'video');
+  for (const s of senders) {
+    if (G.callQuality !== 'auto') {
+      preferCodec(s.transceiver, G.callQuality);
+      G.peer.setMaxBitrate(s, Math.max(sendBps, q.start), { degradationPreference: q.degradation }).catch(() => {});
+    } else {
+      G.peer.setMaxBitrate(s, sendBps).catch(() => {});
+    }
+  }
+}
+
 function adaptSendQuality(peer, q) {
-  const target = q.quality <= 0 ? 400_000 : q.quality === 1 ? 900_000 : Math.min(2_500_000, sendBps * 1.15);
+  if (G.callQuality === 'auto') {
+    // Mesmo AIMD anterior: nenhum perfil, codec ou degradação forçados.
+    const target = q.quality <= 0 ? 400_000 : q.quality === 1 ? 900_000 : Math.min(2_500_000, sendBps * 1.15);
+    const next = q.quality <= 1 ? target : Math.max(sendBps, target);
+    if (Math.abs(next - sendBps) < 50_000) return;
+    sendBps = Math.round(next);
+    for (const s of peer.pc.getSenders()) {
+      if (s.track?.kind !== 'video' || G.screen?.getTracks().includes(s.track)) continue;
+      peer.setMaxBitrate(s, sendBps);
+    }
+    return;
+  }
+  const p = guestSendProfile(G.callQuality);
+  G.sendFloor = p.min;
+  const target = q.quality <= 0
+    ? p.min
+    : q.quality === 1
+      ? Math.max(p.min, Math.round(p.max * 0.62))
+      : Math.min(p.max, Math.round(sendBps * 1.15));
   const next = q.quality <= 1 ? target : Math.max(sendBps, target);
   if (Math.abs(next - sendBps) < 50_000) return;
   sendBps = Math.round(next);
   for (const s of peer.pc.getSenders()) {
     if (s.track?.kind !== 'video' || G.screen?.getTracks().includes(s.track)) continue;
-    peer.setMaxBitrate(s, sendBps);
+    peer.setMaxBitrate(s, sendBps, { degradationPreference: p.degradation });
   }
 }
 
 function pickScreenSenders(stream) {
-  return G.peer ? stream.getTracks().map((t) => G.peer.pc.addTrack(t, stream)) : [];
+  if (!G.peer) return [];
+  const senders = stream.getTracks().map((t) => G.peer.pc.addTrack(t, stream));
+  const q = guestSendProfile(G.callQuality);
+  for (const s of senders) {
+    if (G.callQuality !== 'auto') {
+      preferCodec(s.transceiver, G.callQuality);
+      if (s.track?.kind === 'video') G.peer.setMaxBitrate(s, Math.max(sendBps, q.start), { degradationPreference: q.degradation }).catch(() => {});
+    } else if (s.track?.kind === 'video') {
+      G.peer.setMaxBitrate(s, sendBps).catch(() => {});
+    }
+  }
+  return senders;
 }
 
 // mode: 'screen' (tela/janela), 'tab' (aba do navegador com áudio) ou 'file' (vídeo local)

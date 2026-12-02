@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, unlinkSync, w
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import WebSocket from 'ws';
+import { BROWSER_FULLSCREEN_SHIM } from './browser-fullscreen.js';
 
 const ADBLOCK_URLS = [
   '*://*.doubleclick.net/*',
@@ -695,6 +696,8 @@ export class DskHost {
       sid,
     );
     await this.send('Emulation.setDefaultBackgroundColorOverride', { color: { r: 0, g: 0, b: 0, a: 0 } }, sid);
+    // fullscreen de vídeo (YouTube etc.) dentro do viewport capturado, não no tamanho da tela física
+    await this.send('Page.addScriptToEvaluateOnNewDocument', { source: BROWSER_FULLSCREEN_SHIM }, sid).catch(() => {});
     const nav = await this.send('Page.navigate', { url }, sid);
     if (nav?.errorText) s.error = `Não abriu: ${nav.errorText}`;
     // o screencast liga no loadEventFired; isto cobre páginas que demoram a terminar de carregar

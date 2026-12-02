@@ -26,6 +26,27 @@
   box-shadow: 0 4px 20px -6px hsl(230 60% 2% / 0.65), inset 0 1px 0 hsl(0 0% 100% / 0.05);
 }
 
+/* Zonas da topbar: status/segurança, ferramentas e ações da live ficam
+   visualmente separadas para não competir com o botão principal. */
+.topbar > .safe-top-grp {
+  margin-left: 2px;
+  padding-left: 11px;
+  border-left: 1px solid var(--line);
+}
+.topbar > #btn-tools,
+.topbar > #btn-panel {
+  border-left: 1px solid var(--line);
+  padding-left: 12px;
+}
+.topbar > .oa-rec {
+  margin-left: 4px;
+  padding-left: 12px;
+  border-left: 1px solid var(--line-strong);
+}
+.topbar > .oa-live {
+  margin-left: 0;
+}
+
 .topbar .title {
   font-weight: 700;
   font-size: 15px;
@@ -5852,3 +5873,5 @@ button.plg-badge.upd:hover { background: hsl(45 95% 65% / .12); }
 .pip-pos { display: flex; gap: 6px; }
 .pip-pos .btn { flex: 1; font-size: 16px; line-height: 1; padding: 8px 0; }
 @media (max-width: 900px) { .pip-top { display: none; } }
+.acc-tools{display:flex;gap:6px;justify-content:flex-end;margin:0 0 8px}
+.acc-tools .btn{font-size:11px;height:26px;padding:0 8px}

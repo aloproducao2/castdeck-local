@@ -46,6 +46,10 @@ let selectedGroupColor = 'blue';
 let bulkFiles = [];
 let currentSnap = null;
 let lastGridKey = '';
+let lastCatsKey = '';
+let lastTracklistKey = '';
+const TRACKLIST_PREF = `castdeck.pad.tracklist.${studioId}`;
+let tracklistOpen = localStorage.getItem(TRACKLIST_PREF) === '1';
 
 function ensureBridgeController() {
   if (bridgeCtrl) return bridgeCtrl;
@@ -76,6 +80,10 @@ function ensureBridgeController() {
     setVolume: (v) => sendCmd('setVolume', v),
     setMuted: (on) => sendCmd('setMuted', on),
     setMode: (m) => sendCmd('setMode', m),
+    selectTrack: (id) => sendCmd('selectTrack', id),
+    playTrack: (id) => sendCmd('playTrack', id),
+    moveTrackBy: (id, delta) => sendCmd('moveTrackBy', id, delta),
+    seekTrack: (seconds) => sendCmd('seekTrack', seconds),
     addPadFiles: async (files, opts = {}) => {
       const list = [...(files || [])];
       if (!list.length) return 0;
@@ -165,6 +173,7 @@ if (bridgeBc) {
         nowPlaying: d.nowPlaying,
         activeSamples: d.activeSamples,
         playingCount: d.playingCount,
+        ambient: d.ambient || bridgeSnap.ambient,
       };
       if (ctrl === bridgeCtrl) {
         for (const fn of bridgeSubs) {
@@ -225,6 +234,7 @@ function startStandaloneSignaling(info) {
       case 'music-toggle': standaloneFallback.toggle(); break;
       case 'music-stop': standaloneFallback.stop(); break;
       case 'music-step': standaloneFallback.step(c.dir || 1); break;
+      case 'music-seek': standaloneFallback.seekTo?.(c.value); break;
       case 'music-vol': if (Number.isFinite(c.vol)) standaloneFallback.setVolume(c.vol); break;
       case 'music-mute': standaloneFallback.setMuted(!!c.on); break;
     }
@@ -288,17 +298,42 @@ function renderCategories(snap) {
   const box = q('#pad-win-cats');
   if (!box) return;
   const groups = groupsOf(snap);
-  const items = [
-    ['all', 'Todos', snap.samples.length],
-    ['fav', '★ Favoritos', snap.samples.filter((s) => s.fav).length],
-    ...groups.map((g) => [g.id, `${g.icon ? g.icon + ' ' : ''}${g.name}`, snap.samples.filter((s) => s.category === g.id).length]),
-  ];
-  box.innerHTML = items
-    .map(([id, label, count]) => `<button type="button" class="pad-cat ${snap.category === id ? 'on' : ''}" data-cat="${esc(id)}">${esc(label)} <small>${count}</small></button>`)
-    .join('');
+  const counts = new Map();
+  let favCount = 0;
+  for (const s of snap.samples || []) {
+    counts.set(s.category, (counts.get(s.category) || 0) + 1);
+    if (s.fav) favCount++;
+  }
+  const key = [
+    snap.category,
+    snap.samples.length,
+    favCount,
+    groups.map((g) => `${g.id}:${g.name}:${g.icon}:${counts.get(g.id) || 0}`).join('|'),
+  ].join('::');
+  const active = (id) => id === snap.category;
+  if (key === lastCatsKey) {
+    // O snapshot chega varias vezes por segundo; nao recria os botoes.
+    box.querySelectorAll('[data-cat]').forEach((b) => b.classList.toggle('on', active(b.dataset.cat)));
+    const sel = box.querySelector('#pad-win-cat-select');
+    if (sel) sel.value = snap.category === 'all' || snap.category === 'fav' ? '' : snap.category;
+    const sum = box.querySelector('.pad-cat-sum');
+    if (sum) sum.textContent = snap.category === 'all' ? 'Todos os grupos' : snap.category === 'fav' ? 'Favoritos' : (groups.find((g) => g.id === snap.category)?.name || '');
+    return;
+  }
+  lastCatsKey = key;
+  box.innerHTML = `
+    <button type="button" class="pad-cat ${active('all') ? 'on' : ''}" data-cat="all">🎛️ Todos <small>${snap.samples.length}</small></button>
+    <button type="button" class="pad-cat ${active('fav') ? 'on' : ''}" data-cat="fav">★ <small>${favCount}</small></button>
+    <select class="input sm pad-cat-select" id="pad-win-cat-select" aria-label="Escolher grupo do Pad">
+      <option value="">Grupos…</option>
+      ${groups.map((g) => `<option value="${esc(g.id)}" ${active(g.id) ? 'selected' : ''}>${esc(g.icon ? g.icon + ' ' : '')}${esc(g.name)} (${counts.get(g.id) || 0})</option>`).join('')}
+    </select>
+    <span class="pad-cat-sum">${snap.category === 'all' ? 'Todos os grupos' : snap.category === 'fav' ? 'Favoritos' : (groups.find((g) => g.id === snap.category)?.name || '')}</span>`;
   box.querySelectorAll('[data-cat]').forEach((b) => {
     b.onclick = () => ctrl?.setPadCategory(b.dataset.cat);
   });
+  const sel = box.querySelector('#pad-win-cat-select');
+  if (sel) sel.onchange = () => { if (sel.value) ctrl?.setPadCategory(sel.value); };
 }
 
 function paintClocksAndToolbar(snap) {
@@ -426,21 +461,38 @@ function paintClocksAndToolbar(snap) {
   const ambVolVal = q('#pad-amb-vol-val');
   if (ambVolVal) ambVolVal.textContent = `${Math.round((amb.volume ?? 0.4) * 100)}%`;
 
-  qAll('.pad-card[data-pad-id]').forEach((card) => {
-    const st = snap.activeSamples?.[card.dataset.padId];
-    card.classList.toggle('playing', !!st);
+  // Atualiza so os cards ativos. Antes, cada tick varria todos os ~190 cards
+  // e escrevia classes/estilos, mesmo com o Pad parado.
+  const activeIds = new Set(Object.keys(snap.activeSamples || {}));
+  const sampleById = new Map((snap.samples || []).map((s) => [s.id, s]));
+  qAll('.pad-card.playing').forEach((card) => {
+    if (activeIds.has(card.dataset.padId)) return;
+    card.classList.remove('playing');
     const fill = card.querySelector('.pad-card-fill');
-    if (fill) fill.style.width = st ? `${Math.round(st.pct * 100)}%` : '0%';
+    if (fill) fill.style.width = '0%';
     const durEl = card.querySelector('.pad-card-dur');
     if (durEl) {
-      if (st && st.duration > 0) {
-        durEl.textContent = `${fmtPadClock(st.elapsed)} / -${fmtPadClock(st.remaining)}`;
-      } else {
-        const s = snap.samples?.find((x) => x.id === card.dataset.padId);
+      const s = sampleById.get(card.dataset.padId);
+      durEl.textContent = s?.duration ? fmtDur(s.duration) : 'MP3';
+    }
+  });
+  const escSel = (id) => (window.CSS?.escape ? CSS.escape(id) : String(id).replace(/["\\]/g, '\\$&'));
+  for (const id of activeIds) {
+    const st = snap.activeSamples[id];
+    const card = q(`.pad-card[data-pad-id="${escSel(id)}"]`);
+    if (!card) continue;
+    card.classList.add('playing');
+    const fill = card.querySelector('.pad-card-fill');
+    if (fill) fill.style.width = `${Math.round((st.pct || 0) * 100)}%`;
+    const durEl = card.querySelector('.pad-card-dur');
+    if (durEl) {
+      if (st.duration > 0) durEl.textContent = `${fmtPadClock(st.elapsed)} / -${fmtPadClock(st.remaining)}`;
+      else {
+        const s = sampleById.get(id);
         durEl.textContent = s?.duration ? fmtDur(s.duration) : 'MP3';
       }
     }
-  });
+  }
 }
 
 function renderCardHtml(s, hotkey, snap, gmap) {
@@ -500,12 +552,19 @@ function renderGrid(snap) {
   }
   lastGridKey = gridKey;
 
-  if (!snap.samples.length && !grouped) {
+  if (!snap.samples.length) {
     container.className = 'pad-grid';
-    container.innerHTML = `<div class="pad-empty">
+    container.innerHTML = `<div class="pad-empty pad-empty-state">
+      <span class="pad-empty-ico">🎛️</span>
       <b>Nenhum sample no Pad</b>
-      <p>Use <b>+ Cadastrar em Massa</b>, clique em <b>📁 Pasta</b>, arraste arquivos de áudio ou clique em <b>↺ Padrões</b>.</p>
+      <p>Cadastre seus áudios/vídeos ou restaure os sons padrão para começar.</p>
+      <div class="pad-empty-acts">
+        <button type="button" class="btn primary" id="pad-empty-bulk">+ Cadastrar em Massa</button>
+        <button type="button" class="btn ghost" id="pad-empty-restore">↺ Restaurar Padrões</button>
+      </div>
     </div>`;
+    container.querySelector('#pad-empty-bulk')?.addEventListener('click', () => q('#pad-win-bulk')?.click());
+    container.querySelector('#pad-empty-restore')?.addEventListener('click', () => q('#pad-win-restore')?.click());
     paintClocksAndToolbar(snap);
     return;
   }
@@ -541,13 +600,13 @@ function renderGrid(snap) {
         ? items.map((s) => renderCardHtml(s, nextHotkey(), snap, gmap)).join('')
         : '<div class="pad-group-empty">Sem samples neste grupo. Arraste um botão ou clique em <b>+ Samples</b>.</div>';
       const canMove = snap.category === 'all' && !q;
-      sections.push(`<section class="pad-group pad-c-${esc(g.color || 'blue')} ${isCol ? 'collapsed' : ''}" data-group-sec="${esc(g.id)}">
+      sections.push(`<section class="pad-group pad-c-${esc(g.color || 'blue')} ${isCol ? 'collapsed' : ''} ${items.length ? '' : 'is-empty'}" data-group-sec="${esc(g.id)}">
         <header class="pad-group-head" draggable="${canMove ? 'true' : 'false'}" data-group-drag="${esc(g.id)}">
           ${canMove ? '<span class="pad-group-handle" title="Arraste para reordenar o grupo">⠿</span>' : ''}
           <button type="button" class="pad-group-toggle" data-group-toggle="${esc(g.id)}" title="${isCol ? 'Expandir grupo' : 'Recolher grupo'}">
             <span class="pad-group-chev">${isCol ? '▸' : '▾'}</span>
             <span class="pad-group-ico">${esc(g.icon || '🎵')}</span>
-            <strong class="pad-group-title">${esc(g.name)}</strong>
+            <strong class="pad-group-title" title="${esc(g.name)}">${esc(g.name)}</strong>
             <span class="pad-group-count">${items.length}</span>
           </button>
           <div class="spacer"></div>
@@ -759,10 +818,109 @@ function bindGridHandlers(container, grouped) {
   });
 }
 
+function renderTracklist(snap) {
+  const aside = q('#pad-win-tracklist');
+  if (!aside) return;
+  const tracks = Array.isArray(snap.tracks) ? snap.tracks : [];
+  const amb = snap.ambient || {};
+  const currentId = amb.currentId || snap.currentId || '';
+  const playing = !!amb.playing;
+
+  const count = q('#pad-tl-count');
+  if (count) count.textContent = String(tracks.length);
+  const nameEl = q('#pad-tl-now-name');
+  if (nameEl) {
+    const cur = tracks.find((t) => t.id === currentId);
+    nameEl.textContent = cur?.name || (tracks.length ? 'Selecione uma faixa' : 'Sem faixas na trilha');
+  }
+  const timeEl = q('#pad-tl-now-time');
+  if (timeEl) timeEl.textContent = `${fmtDur(amb.currentTime || 0)} / ${fmtDur(amb.duration || 0)}`;
+  const playBtn = q('#pad-tl-play');
+  if (playBtn) {
+    playBtn.textContent = playing ? '⏸' : '▶';
+    playBtn.title = playing ? 'Pausar trilha' : 'Tocar trilha';
+  }
+
+  const key = `${tracks.map((t) => `${t.id}:${t.name}:${Math.round(t.duration || 0)}`).join('|')}::${currentId}::${playing ? 1 : 0}`;
+  const list = q('#pad-tl-list');
+  if (list && key !== lastTracklistKey) {
+    lastTracklistKey = key;
+    list.innerHTML = tracks.length
+      ? tracks.map((t, i) => {
+        const on = t.id === currentId;
+        return `<div class="pad-tl-row ${on ? 'active' : ''} ${on && playing ? 'playing' : ''}" data-tl-id="${esc(t.id)}">
+          <button type="button" class="pad-tl-play" data-tl-play="${esc(t.id)}" title="${on && playing ? 'Pausar' : 'Tocar'} ${esc(t.name)}">${on && playing ? '⏸' : '▶'}</button>
+          <span class="pad-tl-num">${String(i + 1).padStart(2, '0')}</span>
+          <span class="pad-tl-meta-row"><strong title="${esc(t.name)}">${esc(t.name)}</strong><small>${fmtDur(t.duration || 0)}</small></span>
+          <span class="pad-tl-moves">
+            <button type="button" data-tl-move="${esc(t.id)}" data-dir="-1" title="Subir" ${i === 0 ? 'disabled' : ''}>↑</button>
+            <button type="button" data-tl-move="${esc(t.id)}" data-dir="1" title="Descer" ${i === tracks.length - 1 ? 'disabled' : ''}>↓</button>
+          </span>
+        </div>`;
+      }).join('')
+      : '<div class="pad-tl-empty">Nenhuma faixa. Adicione músicas na aba Trilha do estúdio.</div>';
+
+    list.querySelectorAll('[data-tl-play]').forEach((btn) => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        const id = btn.dataset.tlPlay;
+        if (id === currentId && playing) ctrl?.pause?.();
+        else ctrl?.playTrack?.(id);
+      };
+    });
+    list.querySelectorAll('[data-tl-move]').forEach((btn) => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        ctrl?.moveTrackBy?.(btn.dataset.tlMove, Number(btn.dataset.dir) || 1);
+      };
+    });
+    list.querySelectorAll('.pad-tl-row').forEach((row) => {
+      row.onclick = () => ctrl?.playTrack?.(row.dataset.tlId);
+    });
+  } else if (list) {
+    list.querySelectorAll('[data-tl-play]').forEach((btn) => {
+      const id = btn.dataset.tlPlay;
+      const on = id === currentId;
+      btn.textContent = on && playing ? '⏸' : '▶';
+    });
+    list.querySelectorAll('.pad-tl-row').forEach((row) => {
+      const on = row.dataset.tlId === currentId;
+      row.classList.toggle('active', on);
+      row.classList.toggle('playing', on && playing);
+    });
+  }
+}
+
+function applyTracklistOpen(open, persist = true) {
+  tracklistOpen = !!open;
+  const aside = q('#pad-win-tracklist');
+  const btn = q('#pad-amb-list');
+  rootEl?.classList.toggle('tracklist-open', tracklistOpen);
+  if (aside) aside.hidden = !tracklistOpen;
+  if (btn) {
+    btn.classList.toggle('active', tracklistOpen);
+    btn.setAttribute('aria-pressed', String(tracklistOpen));
+  }
+  if (persist) {
+    try { localStorage.setItem(TRACKLIST_PREF, tracklistOpen ? '1' : '0'); } catch {}
+  }
+}
+
+function bindTracklistControls() {
+  const toggle = q('#pad-amb-list');
+  if (toggle) toggle.onclick = () => applyTracklistOpen(!tracklistOpen);
+  q('#pad-tl-close')?.addEventListener('click', () => applyTracklistOpen(false));
+  q('#pad-tl-prev')?.addEventListener('click', () => ctrl?.step?.(-1));
+  q('#pad-tl-next')?.addEventListener('click', () => ctrl?.step?.(1));
+  q('#pad-tl-play')?.addEventListener('click', () => ctrl?.toggle?.());
+  q('#pad-tl-stop')?.addEventListener('click', () => ctrl?.stop?.());
+}
+
 function render(snap) {
   currentSnap = snap;
   renderCategories(snap);
   renderGrid(snap);
+  renderTracklist(snap);
 }
 
 // ---------- Modal editar sample individual ----------
@@ -1242,6 +1400,8 @@ function attach() {
 }
 
 bindEvents();
+bindTracklistControls();
+applyTracklistOpen(tracklistOpen, false);
 attach();
 try { bridgeBc?.postMessage({ type: 'hello', targetStudioId: studioId }); } catch {}
 

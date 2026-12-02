@@ -12,7 +12,7 @@ import { PLAT, ARCH } from './platform.js';
 
 // compilados pelo próprio projeto (não há download na internet): só existem se vierem embutidos
 // (build/vendor/<alvo>/, ver build/build-caption.mjs). Hoje: o worker de legenda ao vivo.
-export const LOCAL_NAMES = ['castdeck-caption', 'castdeck-parakeet'];
+export const LOCAL_NAMES = ['castdeck-caption', 'castdeck-parakeet', 'castdeck-decklink-probe', 'castdeck-decklink-capture'];
 
 export class Deps {
   constructor(binDir, bundledDir = null) {
@@ -25,6 +25,8 @@ export class Deps {
       'yt-dlp': { status: 'idle', progress: 0, error: null },
       'castdeck-caption': { status: 'idle', progress: 0, error: null },
       'castdeck-parakeet': { status: 'idle', progress: 0, error: null },
+      'castdeck-decklink-probe': { status: 'idle', progress: 0, error: null },
+      'castdeck-decklink-capture': { status: 'idle', progress: 0, error: null },
     };
     this.jobs = {};
   }

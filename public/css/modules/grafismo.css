@@ -645,3 +645,51 @@
 .gc-op-fields > * { min-width: 0; max-width: 100%; }
 .gc-lib-tools { grid-template-columns: minmax(0, 1fr) minmax(96px, 150px) auto; }
 .gc-lib-tools .input { min-width: 0; }
+
+/* Importação de GT Titles (vMix) */
+.gc-gt-report { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 10px 0; }
+.gc-gt-metric { display: grid; gap: 2px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg-3); text-align: center; }
+.gc-gt-metric b { font-size: 18px; color: var(--text-0); }
+.gc-gt-metric span { font-size: 10px; color: var(--text-2); text-transform: uppercase; letter-spacing: .06em; }
+.gc-gt-warn { max-height: 160px; overflow: auto; padding: 8px 10px; border: 1px solid hsl(48 80% 40% / .45); border-radius: 8px; background: hsl(48 80% 40% / .08); font-size: 11px; color: var(--text-1); }
+.gc-gt-warn ul { margin: 4px 0 0; padding-left: 16px; }
+.gc-gt-warn li { margin: 2px 0; }
+.gf-drop { outline: 2px dashed var(--accent); outline-offset: -6px; border-radius: 10px; background: color-mix(in srgb, var(--accent) 6%, transparent); }
+
+/* Pacotes de títulos (Grafismo) */
+.gf-packs { display: grid; gap: 10px; }
+.gf-packs-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.gf-packs-head > div:first-child { display: grid; gap: 2px; }
+.gf-pack-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.gf-pack-card { display: grid; gap: 7px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-3); }
+.gf-pack-card-top { display: flex; gap: 8px; align-items: center; }
+.gf-pack-ico { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 8px; background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); font-size: 17px; }
+.gf-pack-card b { display: block; font-size: 12px; }
+.gf-pack-card small { display: block; font-size: 10px; color: var(--text-2); }
+.gf-pack-card p { margin: 0; font-size: 10px; color: var(--text-2); line-height: 1.35; }
+.gf-pack-meta { display: flex; flex-wrap: wrap; gap: 4px; }
+.gf-pack-meta span { font-size: 9px; padding: 2px 5px; border-radius: 999px; background: var(--bg-2); color: var(--text-2); border: 1px solid var(--line); }
+.gf-pack-acts { display: flex; gap: 4px; }
+.gf-pack-form { display: grid; gap: 7px; margin: 8px 0 12px; }
+.gf-pack-pick-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 5px; }
+.gf-pack-pick { max-height: 190px; overflow: auto; display: grid; gap: 3px; padding: 4px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg-2); }
+.gf-pack-pick-row { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: center; gap: 6px; padding: 5px 6px; border-radius: 6px; cursor: pointer; }
+.gf-pack-pick-row:hover { background: var(--bg-3); }
+.gf-pack-pick-name { font-size: 11px; color: var(--text-0); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gf-pack-pick-row small { font-size: 9px; color: var(--text-2); white-space: nowrap; }
+.gf-nav { display: flex; gap: 3px; padding: 3px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg-2); margin-bottom: 9px; }
+.gf-nav button { flex: 1; border: 0; background: transparent; color: var(--text-2); font: inherit; font-size: 10px; font-weight: 700; padding: 6px 4px; border-radius: 6px; cursor: pointer; }
+.gf-nav button.on { background: var(--accent); color: #fff; }
+.gf-view[hidden] { display: none !important; }
+.gf-section-head { display: flex; align-items: baseline; justify-content: space-between; margin: 2px 0 7px; }
+.gf-section-head > div { display: grid; gap: 2px; }
+.gf-section-head b { font-size: 12px; }
+.gf-packs-head { flex-wrap: wrap; }
+.gf-packs-head > .row { width: 100%; justify-content: flex-end; }
+.gf-pack-grid { grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 980px) { .gf-pack-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.gf-pack-grid { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+.gf-pack-color { display: inline-flex; align-items: center; gap: 4px; }
+.gf-pack-color i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.gf-pack-ico { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.gf-pack-grid { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }

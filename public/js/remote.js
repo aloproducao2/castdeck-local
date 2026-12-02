@@ -16,7 +16,7 @@ let audioPeer = null;
 let hostId = null;
 let lastFrame = '';
 let tab = new URLSearchParams(location.search).get('tab') || 'mesa';
-if (!['mesa', 'audio', 'replay', 'conteudo', 'mais'].includes(tab)) tab = 'mesa';
+if (!['mesa', 'audio', 'replay', 'playout', 'conteudo', 'mais'].includes(tab)) tab = 'mesa';
 let tapCut = localStorage.getItem('cd.remote.tapcut') === '1';
 let quick = { title: '', subtitle: '' };
 let contentTab = 'gc'; // gc | msgs (dentro da aba Conteúdo)
@@ -195,7 +195,7 @@ function msgs() {
       : '<div class="note">Nenhuma mensagem recebida ainda.</div>'}</div>
     <h2>Chat dos bastidores</h2>
     <div class="chat-box" id="chat-box">`;
-  
+
   const allMsgs = localChat.length ? localChat : (s.chat || []);
   if (!allMsgs.length) {
     h += `<div class="chat-empty">Nenhuma mensagem no chat ainda.<br>Envie avisos rápidos para o estúdio.</div>`;
@@ -389,7 +389,25 @@ function replayTab() {
     </div>
     <p class="note" style="text-align:left">Os botões de tempo puxam o buffer e colocam o replay <b>direto no PGM</b> (com áudio no programa). REV e 1F controlam o replay no ar.</p>`;
 }
-const RENDER = { mesa, audio, replay: replayTab, conteudo, mais };
+function playoutTab() {
+  const medias = st?.medias || [];
+  const active = st?.activeMedia;
+  if (!medias.length) return '<div class="empty"><b>Nenhum item no Playout</b><small>Adicione vídeos/áudios na aba Mídia do estúdio.</small></div>';
+  return `<h2>Playout <span class="tag">${medias.length} itens</span></h2>
+    <div class="pl-mob-list">
+      ${medias.map((m, i) => `<div class="pl-mob-item ${m.id === active ? 'on' : ''}" data-plitem="${esc(m.id)}">
+        <span class="pl-mob-i">${i + 1}</span>
+        <div class="pl-mob-info"><b>${esc(m.label || 'Item')}</b><small>${fmtTime(m.duration || 0)}${m.paused ? ' · pausado' : ' · tocando'}${m.onStage ? ' · palco' : ''}</small></div>
+        <button type="button" class="pl-mob-play" data-plitem="${esc(m.id)}" aria-label="${m.paused ? 'Tocar' : 'Pausar'}">${m.paused ? '▶' : '⏸'}</button>
+      </div>`).join('')}
+    </div>
+    <div class="pl-mob-actions">
+      <button type="button" class="btn ghost" data-act="media-prev">⏮</button>
+      <button type="button" class="btn" data-act="media-next">⏭</button>
+    </div>`;
+}
+
+const RENDER = { mesa, audio, replay: replayTab, playout: playoutTab, conteudo, mais };
 
 // ---------- mini player estilo app de música ----------
 function updateMiniPlayer() {
@@ -408,7 +426,7 @@ function updateMiniPlayer() {
   mp.classList.toggle('playing', !cur.paused);
   $('#mp-ico').textContent = cur.isAudio ? '🎵' : '🎬';
   $('#mp-title').textContent = cur.label || (cur.isAudio ? 'Música / Áudio' : 'Vídeo');
-  
+
   const curT = cur.currentTime || 0;
   const dur = cur.duration || 0;
   if (dur > 0) {
@@ -560,6 +578,17 @@ document.addEventListener('click', (e) => {
     render();
     return;
   }
+
+  // Fila do Playout no celular
+  const plItem = e.target.closest('[data-plitem]');
+  if (plItem) {
+    const id = plItem.dataset.plitem;
+    const m = (st?.medias || []).find((x) => x.id === id);
+    if (m) cmd({ op: m.paused ? 'media-play' : 'media-pause', id });
+    return;
+  }
+  if (e.target.closest('[data-act="media-prev"]')) { cmd({ op: 'media-step', dir: -1 }); return; }
+  if (e.target.closest('[data-act="media-next"]')) { cmd({ op: 'media-step', dir: 1 }); return; }
 
   // Controles do Mini-Player de Música fixo
   if (e.target.closest('#mp-play')) {
@@ -808,4 +837,3 @@ async function keepAwake() {
 }
 keepAwake();
 document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && keepAwake());
-

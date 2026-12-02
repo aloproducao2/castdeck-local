@@ -63,6 +63,35 @@
       align-items: start;
     }
     .pop-audio-wrap .ax > * { min-width: 0; margin: 0; }
+    /* Mesa vertical larga: canais a esquerda, master/buses/retorno a direita. */
+    .pop-audio-wrap .ax.ax-vertical {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(220px, 260px);
+      grid-template-areas:
+        "top top"
+        "channels master"
+        "channels buses"
+        "channels mon";
+      gap: 8px;
+      align-items: start;
+      padding: 10px;
+    }
+    .pop-audio-wrap .ax.ax-vertical > .ax-top-bar { grid-area: top; }
+    .pop-audio-wrap .ax.ax-vertical > .ax-acc-tools { display: none; }
+    .pop-audio-wrap .ax.ax-vertical > .ax-sec[data-sec="channels"] { grid-area: channels; }
+    .pop-audio-wrap .ax.ax-vertical > .ax-sec[data-sec="master"] { grid-area: master; }
+    .pop-audio-wrap .ax.ax-vertical > .ax-sec[data-sec="buses"] { grid-area: buses; }
+    .pop-audio-wrap .ax.ax-vertical > .ax-sec[data-sec="mon"] { grid-area: mon; }
+    .pop-audio-wrap .ax.ax-vertical .ax-sec { margin: 0; }
+    .pop-audio-wrap .ax.ax-vertical .ax-sec-body { max-height: none; overflow: visible; }
+    .pop-audio-wrap .ax.ax-vertical .ax-channels { padding-bottom: 4px; }
+    @media (max-width: 720px) {
+      .pop-audio-wrap .ax.ax-vertical {
+        display: grid;
+        grid-template-columns: 1fr;
+        grid-template-areas: "top" "master" "channels" "buses" "mon";
+      }
+    }
     .pop-audio-wrap .ax-master, .pop-audio-wrap .ax-title, .pop-audio-wrap .vu-legend, .pop-audio-wrap .ax-mon { grid-column: 1 / -1; }
     .pop-audio-wrap { min-height: 0; }
     .pop-audio-wrap .ax-master {

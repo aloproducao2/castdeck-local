@@ -165,6 +165,26 @@ for (const key of list) {
       console.warn('  ⚠ castdeck-ndi não compilado: compile native/ndi-bridge antes do build.');
     }
   }
+  // probe DeckLink (C#/.NET 4): status read-only via COM, sem abrir DirectShow
+  if (key === 'win-x64' && key === host) {
+    const csc = 'C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe';
+    const probeSrc = path.resolve('native', 'decklink-probe', 'DeckLinkProbe.cs');
+    const probeVendor = path.join(vdir, 'castdeck-decklink-probe.exe');
+    const probeDist = path.join('dist', 'castdeck-decklink-probe.exe');
+    if (fs.existsSync(csc) && fs.existsSync(probeSrc)) {
+      const r = spawnSync(csc, ['/nologo', '/target:exe', '/platform:x64', '/out:' + probeVendor, probeSrc], { stdio: 'inherit' });
+      if (r.status === 0) { fs.copyFileSync(probeVendor, probeDist); console.log('  castdeck-decklink-probe: ' + (fs.statSync(probeVendor).size / 1024).toFixed(0) + ' KB'); }
+      else console.warn('  ⚠ castdeck-decklink-probe nao compilou (csc ' + r.status + ')');
+    } else console.warn('  ⚠ castdeck-decklink-probe: csc ou fonte ausente');
+    const captureSrc = path.resolve('native', 'decklink-capture', 'DeckLinkCapture.cs');
+    const captureVendor = path.join(vdir, 'castdeck-decklink-capture.exe');
+    const captureDist = path.join('dist', 'castdeck-decklink-capture.exe');
+    if (fs.existsSync(csc) && fs.existsSync(captureSrc)) {
+      const r2 = spawnSync(csc, ['/nologo', '/target:exe', '/platform:x64', '/r:System.Drawing.dll', '/out:' + captureVendor, captureSrc], { stdio: 'inherit' });
+      if (r2.status === 0) { fs.copyFileSync(captureVendor, captureDist); console.log('  castdeck-decklink-capture: ' + (fs.statSync(captureVendor).size / 1024).toFixed(0) + ' KB'); }
+      else console.warn('  ⚠ castdeck-decklink-capture nao compilou (csc ' + r2.status + ')');
+    } else console.warn('  ⚠ castdeck-decklink-capture: csc ou fonte ausente');
+  }
   // helper CEF (BrowserSource nativo no Windows): mantém dist/browser-host-cef atualizado junto do executável
   if (key === 'win-x64' && key === host) {
     const cefOut = path.resolve('native', 'browser-host-cef', 'bin', 'Release', 'net8.0-windows', 'win-x64');
@@ -227,7 +247,10 @@ for (const key of list) {
   const launcher = key === 'win-x64' && host === 'win-x64' && CSC && fs.existsSync('build/assets/castdeck.ico');
   const pkgOut = launcher ? path.join('build', 'tmp', 'castdeck-server.exe') : out;
   if (launcher) fs.mkdirSync(path.dirname(pkgOut), { recursive: true });
-  const pkgArgs = ['pkg', 'dist/castdeck.cjs', '--config', cfgFile, '--target', t.pkg, '--output', pkgOut, '--compress', 'GZip'];
+  // --fallback-to-source é obrigatório no Windows: quando o pkg não consegue gerar
+  // bytecode por falta de memória, o servidor embutido ficaria sem JS e o app abriria
+  // só na bandeja (tray) sem servidor. Com o fallback, o JS vai como texto e inicia.
+  const pkgArgs = ['pkg', 'dist/castdeck.cjs', '--config', cfgFile, '--target', t.pkg, '--output', pkgOut, '--compress', 'GZip', '--fallback-to-source'];
   // alvos de outro sistema/arquitetura nao rodam neste PC (nao da para gerar bytecode): empacota o JS como texto
   const cross = key !== host;
   const r = spawnSync('npx', cross ? [...pkgArgs, '--no-bytecode', '--public'] : pkgArgs, { stdio: 'inherit', shell: true });

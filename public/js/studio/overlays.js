@@ -3,7 +3,7 @@
 // Overlays do programa: banners (lower thirds) com estilos e posições, e o chat de redes sociais
 // (cartão de destaque + feed rolante). Tudo é desenhado no canvas, então vai ao ar na transmissão.
 import { hexToRgb, rgb, mix, luminance, roundRectPath } from './gfx.js';
-import { renderQr } from './widgets-draw.js';
+import { renderQr, drawWeatherIcon } from './widgets-draw.js';
 
 export const PLATFORMS = {
   twitch: { c: '#9146ff', l: 'Twitch' },
@@ -282,6 +282,76 @@ function drawNews(c, b, bc, p, e, tickerH, lift) {
 // ---------------------------------------------------------------------
 // GC montado no Template Studio: camadas em coordenadas de 1920×1080 (ou 1080×1920), escaladas para o canvas.
 // Suporta gradientes (fill2/bg2), borda (stroke), sombra (shadow), inclinação (skew), faixa lateral (accentBar) e ponto ao vivo (dot).
+// Widgets dinâmicos dentro de um template do GC (relógio/clima/previsão).
+function drawTemplateWidget(ctx, l, x, y, w, h, bc, wx) {
+  const u = h / 120;
+  const bg = l.bg === 'brand' ? rgb(bc) : (l.bg || 'rgba(12,12,20,.86)');
+  const r = Math.max(0, Math.min(Number(l.radius) || 16, Math.min(w, h) / 2));
+  ctx.save();
+  roundRectPath(ctx, x, y, w, h, r);
+  ctx.fillStyle = bg;
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,.14)';
+  ctx.lineWidth = Math.max(1, 1.5 * u);
+  ctx.stroke();
+  ctx.fillStyle = rgb(bc);
+  roundRectPath(ctx, x, y + 10 * u, Math.max(3, 5 * u), h - 20 * u, 2.5 * u);
+  ctx.fill();
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  const pad = 20 * u;
+  if (l.type === 'clock') {
+    const now = new Date();
+    const time = now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', hour12: !!l.hour12 });
+    const date = now.toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: 'short' }).replace(/\./g, '');
+    ctx.fillStyle = '#fff';
+    ctx.font = `800 ${Math.round(h * 0.38)}px Outfit, Inter, sans-serif`;
+    ctx.fillText(fitText(ctx, time, w - pad * 2), x + pad, y + h * 0.4);
+    if (l.showDate !== false) {
+      ctx.fillStyle = 'rgba(255,255,255,.72)';
+      ctx.font = `600 ${Math.round(h * 0.15)}px Outfit, Inter, sans-serif`;
+      ctx.fillText(fitText(ctx, date, w - pad * 2), x + pad, y + h * 0.78);
+    }
+  } else if (l.type === 'weather') {
+    const city = wx?.city || l.city || 'Clima';
+    ctx.fillStyle = 'rgba(255,255,255,.68)';
+    ctx.font = `700 ${Math.round(h * 0.13)}px Outfit, Inter, sans-serif`;
+    ctx.fillText(fitText(ctx, String(city).toUpperCase(), w - pad * 2), x + pad, y + h * 0.24);
+    ctx.fillStyle = '#fff';
+    ctx.font = `800 ${Math.round(h * 0.38)}px Outfit, Inter, sans-serif`;
+    const temp = wx?.temp || '--';
+    ctx.fillText(temp, x + pad, y + h * 0.56);
+    ctx.fillStyle = 'rgba(255,255,255,.75)';
+    ctx.font = `600 ${Math.round(h * 0.14)}px Outfit, Inter, sans-serif`;
+    ctx.fillText(fitText(ctx, wx?.desc || 'Aguardando clima…', w - pad * 2), x + pad, y + h * 0.83);
+    const ws = h * 0.5;
+    drawWeatherIcon(ctx, wx?.icon, x + w - pad - ws / 2, y + h * 0.52, ws, wx?.emoji);
+  } else if (l.type === 'forecast') {
+    const city = wx?.city || l.city || 'Clima';
+    ctx.fillStyle = 'rgba(255,255,255,.68)';
+    ctx.font = `700 ${Math.round(h * 0.11)}px Outfit, Inter, sans-serif`;
+    ctx.fillText(fitText(ctx, String(city).toUpperCase(), w - pad * 2), x + pad, y + h * 0.2);
+    const days = (wx?.days || []).slice(0, 3);
+    const colW = (w - pad * 2) / 3;
+    for (let i = 0; i < 3; i++) {
+      const d = days[i] || { label: '—', icon: '·', max: '--', min: '--' };
+      const cx = x + pad + i * colW;
+      ctx.fillStyle = 'rgba(255,255,255,.72)';
+      ctx.font = `700 ${Math.round(h * 0.12)}px Outfit, Inter, sans-serif`;
+      ctx.textAlign = 'left';
+      ctx.fillText(String(d.label || '').toUpperCase(), cx, y + h * 0.43);
+      drawWeatherIcon(ctx, d.icon, cx + colW * 0.16, y + h * 0.66, h * 0.3, d.emoji);
+      ctx.fillStyle = '#fff';
+      ctx.font = `800 ${Math.round(h * 0.16)}px Outfit, Inter, sans-serif`;
+      ctx.fillText(d.max || '--', cx + colW * 0.38, y + h * 0.62);
+      ctx.fillStyle = 'rgba(255,255,255,.55)';
+      ctx.font = `600 ${Math.round(h * 0.13)}px Outfit, Inter, sans-serif`;
+      ctx.fillText(d.min || '--', cx + colW * 0.38, y + h * 0.8);
+    }
+  }
+  ctx.restore();
+}
+
 function drawCustom(c, b, bc, p, e, tickerH, lift) {
   const { ctx, W, H } = c;
   const data = b.data || {};
@@ -392,8 +462,22 @@ function drawCustom(c, b, bc, p, e, tickerH, lift) {
       ctx.restore();
       continue;
     }
+    if (l.type === 'clock' || l.type === 'weather' || l.type === 'forecast') {
+      ctx.save();
+      ctx.globalAlpha = baseAlpha * (l.opacity ?? 1);
+      const wx = (typeof window !== 'undefined' && window.__castdeckWx) || null;
+      drawTemplateWidget(ctx, l, x, y, w, h, bc, wx);
+      ctx.restore();
+      continue;
+    }
     if (l.type === 'text' || l.type === 'tag') {
-      const raw = data[l.key] ?? l.text ?? '';
+      let raw = l.key === 'clock' && l.liveClock ? '' : (data[l.key] ?? l.text ?? '');
+      if (l.key === 'clock' && l.liveClock) {
+        const now = new Date();
+        raw = l.clockFormat === 'time'
+          ? now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', hour12: !!l.hour12 })
+          : now.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) + ' · ' + now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', hour12: !!l.hour12 });
+      }
       const text = (l.uppercase || l.upper) ? String(raw).toUpperCase() : String(raw);
       if (!text) continue;
       ctx.save();
@@ -470,7 +554,7 @@ function drawCustom(c, b, bc, p, e, tickerH, lift) {
       continue;
     }
     if (l.type === 'image') {
-      const src = l.src === 'brand' ? data.logo : l.src || data.logo;
+      const src = l.key && data[l.key] ? data[l.key] : l.src === 'brand' ? data.logo : l.src || data.logo;
       const im = src && c.image ? c.image(src) : null;
       if (!im) continue;
       const s = l.fit === 'cover'

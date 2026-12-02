@@ -3,8 +3,20 @@
 // Template Studio do GC: biblioteca de templates, modo Operador e designer em modal.
 // O render no PGM é feito por overlays.js (style:'custom'), o mesmo da prévia.
 import { drawBanner } from './overlays.js';
+import { parseGtZip, parseGtXml, drawGt, gtPages, gtCompatibilityLabel } from './gt-title.js';
+import { cityCoords } from '../weather-data.js';
 
 const uid = () => 'gc-' + Math.random().toString(36).slice(2, 9);
+
+// Prévia dos widgets de clima no Template Studio (a página separada não herda o estado do estúdio).
+try {
+  for (const k of Object.keys(localStorage)) {
+    if (!k.startsWith('castdeck.wx.')) continue;
+    const c = JSON.parse(localStorage.getItem(k) || 'null');
+    if (c?.data) { window.__castdeckWx = c.data; break; }
+  }
+} catch {}
+
 
 const LAYER_DEFAULTS = {
   rect: { type: 'rect', x: 80, y: 820, w: 900, h: 120, fill: 'brand', radius: 10 },
@@ -87,6 +99,34 @@ const BUILTINS = [
       { ...LAYER_DEFAULTS.tag, id: uid(), key: 'tag', x: 64, y: 790, w: 260, h: 48, size: 23, bg: '#dc2626', bg2: '#991b1b', radius: 8, dot: true, shadow: true },
       { ...LAYER_DEFAULTS.text, id: uid(), key: 'headline', x: 80, y: 866, w: 1500, h: 68, size: 48, weight: 900, font: 'display', upper: true },
       { ...LAYER_DEFAULTS.image, id: uid(), src: 'brand', x: 1660, y: 858, w: 200, h: 110 },
+    ],
+  },
+  {
+    id: 'gc-news-four',
+    name: 'Jornal 4 colunas',
+    builtin: true,
+    category: 'Jornalismo',
+    fav: true,
+    autoRss: true,
+    fields: ['headline', 'subtitle', 'tag', 'ticker', 'weatherCity', 'logo', 'showWeather'],
+    colors: [
+      { field: 'newsColor', label: 'Cor da faixa', layers: ['news-bg', 'news-logo-bg'], default: '#f97316' },
+      { field: 'tagColor', label: 'Cor do selo', layers: ['news-tag'], tag: true, default: '#dc2626' },
+    ],
+    rules: [{ field: 'showWeather', op: 'equals', cond: '1', action: 'show', layer: 'news-weather' }],
+    layers: [
+      { ...LAYER_DEFAULTS.rect, id: 'news-bg', x: 0, y: 840, w: 1920, h: 240, fill: '#f97316', fill2: '#ea580c', gradDir: 'h', radius: 0, opacity: 0.97, shadow: true, topHighlight: '#ffedd5', topHighlightH: 3 },
+      { ...LAYER_DEFAULTS.rect, id: 'news-logo-bg', x: 0, y: 840, w: 242, h: 240, fill: '#f59e0b', fill2: '#f97316', gradDir: 'v', radius: 0, opacity: 0.96 },
+      { ...LAYER_DEFAULTS.rect, id: 'news-divider', x: 242, y: 852, w: 2, h: 216, fill: '#ffffff', opacity: 0.28, radius: 0 },
+      { ...LAYER_DEFAULTS.image, id: 'news-logo-img', src: 'field', key: 'logo', x: 30, y: 850, w: 178, h: 78 },
+      { ...LAYER_DEFAULTS.text, id: 'news-logo-label', text: 'NOTÍCIAS', x: 30, y: 930, w: 180, h: 30, size: 24, weight: 900, color: '#ffffff', font: 'display' },
+      { ...LAYER_DEFAULTS.text, id: 'news-clock', key: 'clock', liveClock: true, clockFormat: 'datetime', x: 30, y: 966, w: 190, h: 26, size: 19, weight: 700, color: '#fff7ed' },
+      { ...LAYER_DEFAULTS.tag, id: 'news-tag', key: 'tag', x: 28, y: 1004, w: 142, h: 34, size: 14, bg: '#dc2626', bg2: '#991b1b', pill: true, dot: true, shadow: false },
+      { ...LAYER_DEFAULTS.text, id: 'news-headline', key: 'headline', x: 272, y: 856, w: 1600, h: 76, size: 60, weight: 900, font: 'display', upper: true, color: '#ffffff' },
+      { ...LAYER_DEFAULTS.text, id: 'news-subtitle', key: 'subtitle', x: 272, y: 936, w: 1600, h: 46, size: 28, weight: 600, color: '#fff7ed' },
+      { ...LAYER_DEFAULTS.rect, id: 'news-ticker-bg', x: 250, y: 998, w: 1646, h: 52, fill: '#9a3412', opacity: 0.32, radius: 4 },
+      { ...LAYER_DEFAULTS.text, id: 'news-ticker', key: 'ticker', x: 264, y: 1006, w: 1616, h: 36, size: 21, weight: 600, color: '#fffbeb' },
+      { ...LAYER_DEFAULTS.text, id: 'news-weather', type: 'weather', x: 1456, y: 850, w: 220, h: 88, hidden: true, bg: 'rgba(12,12,20,.78)', radius: 12 },
     ],
   },
   {
@@ -212,10 +252,10 @@ const clone = (v) => JSON.parse(JSON.stringify(v));
 for (const t of BUILTINS) for (const l of t.layers || []) if (l.text && l.key) delete l.key;
 const BASE_FIELDS = ['name', 'role', 'tag', 'headline'];
 const FIELD_LABELS = {
-  name: 'Nome', role: 'Cargo / função', tag: 'Etiqueta', headline: 'Manchete',
+  name: 'Nome', role: 'Cargo / função', tag: 'Etiqueta', headline: 'Manchete', subtitle: 'Linha fina / subtítulo', ticker: 'Ticker / rodapé',
   item: 'Item / lote', bid: 'Lance atual', bidder: 'Arrematante', lot: 'Lote', note: 'Observação',
   weight: 'Peso médio', priceKg: 'Valor por kg', priceArroba: 'Valor por @', payment: 'Pagamento',
-  contact: 'Contato / telefone', seller: 'Vendedor', clock: 'Relógio', qr: 'Link do QR',
+  contact: 'Contato / telefone', seller: 'Vendedor', clock: 'Relógio', qr: 'Link do QR', weatherCity: 'Cidade do tempo',
 };
 const fieldLabel = (k) => FIELD_LABELS[k] || k.replace(/[_-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 const extraKeysFor = (tpl) => [...new Set((tpl.layers || []).map((l) => l.key).filter((k) => k && !BASE_FIELDS.includes(k)))];
@@ -357,6 +397,22 @@ const hexToRgb = (c) => {
 export function resolveGcLayers(tpl, data, which = 'layers') {
   const layers = clone(tpl[which] || []);
   const val = (k) => String(data?.[k] ?? '');
+  // Cores editáveis do template (ex.: faixa e selo do modelo de jornal).
+  for (const c of tpl.colors || []) {
+    const color = String(data?.[c.field] || c.default || '').trim();
+    if (!/^#[0-9a-f]{6}$/i.test(color)) continue;
+    for (const id of c.layers || []) {
+      const l = layers.find((x) => x.id === id);
+      if (!l) continue;
+      if (c.tag) {
+        l.bg = color;
+        l.bg2 = color;
+      } else {
+        l.fill = color;
+        l.fill2 = color;
+      }
+    }
+  }
   // Atalho por camada primeiro; regras explícitas podem sobrescrever.
   for (const l of layers) if (l.hideEmpty && l.key && !val(l.key).trim()) l.hidden = true;
   for (const r of tpl.rules || []) {
@@ -414,6 +470,7 @@ export function ensureGcTemplates(S) {
     }
   }
   for (const t of S.gcTemplates) {
+    if (!t.kind) t.kind = 'native';
     if (!t.category) t.category = 'Personalizado';
     if (t.builtin) for (const l of [...(t.layers || []), ...(t.verticalLayers || [])]) if (l.text && l.key) delete l.key;
   }
@@ -426,18 +483,58 @@ export function createGcDesigner({ S, comp, modal, esc, icons, toast, saveStudio
   let cat = 'todos';
   let favOnly = false;
   let active = false;
+  let activeKind = 'native';
   let activeTplId = null;
   let timer = null;
   let rootEl = null;
   let previewVertical = !!(S.brand?.vOn || S.vlive);
-  let previewLiveBg = true;
+  let previewLiveBg = false;
+  let previewStart = performance.now();
   const data = {
-    name: 'Maria Silva', role: 'Repórter — Brasília', tag: 'AO VIVO', headline: 'Acompanhe a cobertura especial ao vivo', dur: 0,
+    name: 'Maria Silva', role: 'Repórter — Brasília', tag: 'AO VIVO', headline: 'PRIMEIROS PROTESTOS', subtitle: 'Espanhóis vão às ruas contra aliança entre PP e extrema direita', ticker: 'Governo Lula instiga racha na base · Obra bilionária de Nunes é questionada', dur: 0,
     item: '01 VACA CRUZADA | ACIMA 36 MESES', bid: 'R$ 4.420,00', bidder: 'Júnior', lot: '86',
     weight: '458', priceKg: 'R$ 9,65', priceArroba: 'R$ 289,46', payment: 'PAGAMENTO À VISTA',
-    contact: 'Júnior (18) 99765-9868 · Adriano (18) 99699-9136',
-    seller: 'LUCÉLIA LEILÕES', clock: '01:24', qr: 'https://castdeck.local/leilao',
+    contact: 'Júnior (18) 99765-9868 · Adriano (18) 99699-9136', newsColor: '#f97316', tagColor: '#dc2626', showWeather: '0', weatherCity: 'São Paulo', logo: '',
+    seller: 'LUCÉLIA LEILÕES', clock: '01/12 · 09:18', qr: 'https://castdeck.local/leilao',
   };
+  let wxTimer = 0;
+  let wxLoading = false;
+  const weatherDesc = (code) => (code === 0 ? 'Céu limpo' : code < 4 ? 'Parcialmente nublado' : code < 50 ? 'Nublado' : code < 60 ? 'Garoa' : code < 70 ? 'Chuva' : code < 80 ? 'Neve' : code < 90 ? 'Pancadas' : 'Trovoada');
+  async function ensureWeather(force = false) {
+    const city = String(data.weatherCity || 'São Paulo').trim() || 'São Paulo';
+    const cacheKey = 'castdeck.wx.' + city.toLowerCase();
+    try {
+      const cached = JSON.parse(localStorage.getItem(cacheKey) || 'null');
+      if (cached?.data && !force && Date.now() - cached.at < 30 * 60_000) {
+        window.__castdeckWx = cached.data;
+        renderPreview();
+        return;
+      }
+    } catch {}
+    if (wxLoading) return;
+    wxLoading = true;
+    try {
+      let geo = cityCoords(city);
+      if (!geo) {
+        const g = await fetch('https://geocoding-api.open-meteo.com/v1/search?count=1&language=pt&format=json&name=' + encodeURIComponent(city));
+        const gj = await g.json();
+        const hit = gj.results?.[0];
+        if (hit) geo = { lat: hit.latitude, lon: hit.longitude, label: [hit.name, hit.admin1].filter(Boolean).join(', ') };
+      }
+      if (geo) {
+        const r = await fetch('https://api.open-meteo.com/v1/forecast?latitude=' + geo.lat + '&longitude=' + geo.lon + '&current=temperature_2m,weather_code&timezone=auto');
+        const j = await r.json();
+        const cur = j.current || {};
+        const wx = { city: geo.label || city, temp: Math.round(cur.temperature_2m) + '°C', desc: weatherDesc(Number(cur.weather_code)), emoji: '🌤️', updatedAt: Date.now() };
+        window.__castdeckWx = wx;
+        try { localStorage.setItem(cacheKey, JSON.stringify({ at: Date.now(), data: wx })); } catch {}
+        renderPreview();
+        liveUpdate();
+      }
+    } catch {}
+    wxLoading = false;
+  }
+
   const findEl = (id) => {
     const selId_ = '#' + id;
     if (rootEl?.isConnected) {
@@ -468,8 +565,27 @@ export function createGcDesigner({ S, comp, modal, esc, icons, toast, saveStudio
     return im.complete && im.naturalWidth ? im : null;
   };
   const sel = () => S.gcTemplates.find((t) => t.id === selId) || S.gcTemplates[0];
+  const isGt = (tpl) => tpl?.kind === 'gt' && tpl.gt;
+  const gtValues = (tpl) => {
+    if (!tpl.gtValues) tpl.gtValues = {};
+    for (const f of tpl.gt?.fields || []) if (!(f.id in tpl.gtValues)) tpl.gtValues[f.id] = f.value || '';
+    return tpl.gtValues;
+  };
+  const gtFieldVal = (tpl, f) => String(gtValues(tpl)[f.id] ?? '');
   const payload = (tpl = sel()) => {
-    const d = { ...data, headline: data.headline || data.name, logo: S.brand.logo || null };
+    if (isGt(tpl)) {
+      const values = { ...gtValues(tpl) };
+      const firstText = (tpl.gt.fields || []).find((f) => f.type === 'text' && String(values[f.id] || '').trim());
+      return {
+        style: 'gt',
+        title: firstText ? String(values[firstText.id]).trim() : tpl.name,
+        gt: { ...tpl.gt },
+        values,
+        page: Number.isInteger(tpl.gtPage) ? tpl.gtPage : -1,
+        dur: Number(data.dur) || 0,
+      };
+    }
+    const d = { ...data, headline: data.headline || data.name, logo: data.logo || S.brand.logo || null };
     const isHeadline = (tpl.layers || []).some((l) => l.key === 'headline');
     const isItem = (tpl.layers || []).some((l) => l.key === 'item');
     const title = (isHeadline ? d.headline || d.item || d.name : isItem ? d.item || d.name : d.name || d.item) || tpl.name;
@@ -529,7 +645,18 @@ export function createGcDesigner({ S, comp, modal, esc, icons, toast, saveStudio
 
     drawPreviewBackground(ctx, W, H, liveBg);
     const p = payload(tpl);
-    drawBanner({ ctx, W, H, vertical: vert, image, banner: { ...p, t0 } }, hexToRgb(brandColor()), performance.now(), 0, 0);
+    if (isGt(tpl)) {
+      ctx.save();
+      drawGt(ctx, tpl.gt, p.values, {
+        W, H, vertical: vert,
+        elapsed: opts.elapsed != null ? opts.elapsed : Math.max(0, performance.now() - t0),
+        page: Number.isInteger(opts.page) ? opts.page : p.page,
+        now: performance.now(),
+      });
+      ctx.restore();
+    } else {
+      drawBanner({ ctx, W, H, vertical: vert, image, banner: { ...p, t0 } }, hexToRgb(brandColor()), performance.now(), 0, 0);
+    }
 
     // área de segurança (5%)
     ctx.strokeStyle = 'rgba(255,255,255,.22)';
@@ -593,10 +720,25 @@ export function createGcDesigner({ S, comp, modal, esc, icons, toast, saveStudio
     ctx.fillStyle = '#11101d';
     ctx.fillRect(0, 0, W, H);
     const p = payload(tpl);
-    drawBanner({ ctx, W, H, image, banner: { ...p, t0: performance.now() - 2000 } }, hexToRgb(brandColor()), performance.now(), 0, 0);
+    if (isGt(tpl)) {
+      drawGt(ctx, tpl.gt, p.values, { W, H, elapsed: 5000, page: p.page, now: performance.now() });
+    } else {
+      drawBanner({ ctx, W, H, image, banner: { ...p, t0: performance.now() - 2000 } }, hexToRgb(brandColor()), performance.now(), 0, 0);
+    }
   }
 
   function syncFields() {
+    const cur = sel();
+    if (isGt(cur)) {
+      const vals = gtValues(cur);
+      for (const el of findAll('[data-gt-field]')) {
+        const f = (cur.gt.fields || []).find((x) => x.id === el.dataset.gtField);
+        if (f && !isFocused(el) && el.value !== String(vals[f.id] ?? '')) el.value = String(vals[f.id] ?? '');
+      }
+      const dur = findEl('gc-dur');
+      if (dur && !isFocused(dur) && Number(dur.value) !== Number(data.dur || 0)) dur.value = String(Number(data.dur) || 0);
+      return;
+    }
     for (const [id, key] of [['gc-name', 'name'], ['gc-role', 'role'], ['gc-tag', 'tag'], ['gc-headline', 'headline']]) {
       const el = findEl(id);
       if (el && !isFocused(el) && el.value !== String(data[key] ?? '')) el.value = String(data[key] ?? '');
@@ -609,6 +751,22 @@ export function createGcDesigner({ S, comp, modal, esc, icons, toast, saveStudio
     if (dur && !isFocused(dur) && Number(dur.value) !== Number(data.dur || 0)) dur.value = String(Number(data.dur) || 0);
   }
 
+  // Atualiza o GC que está no ar enquanto o operador edita a manchete, cores,
+  // logo ou opções. Não reinicia a animação de entrada.
+  function liveUpdate() {
+    const tpl = sel();
+    if (!active || activeTplId !== tpl.id) return;
+    const p = payload(tpl);
+    if (isGt(tpl)) {
+      if (comp.gt) comp.gt.values = { ...gtValues(tpl) };
+      return;
+    }
+    if (comp.banner) {
+      comp.banner = { ...comp.banner, ...p, t0: comp.banner.t0, hiding: false };
+      S.activeBannerTitle = p.title || S.activeBannerTitle;
+    }
+  }
+
   function renderPreview() {
     syncFields();
     const curTpl = sel();
@@ -618,7 +776,7 @@ export function createGcDesigner({ S, comp, modal, esc, icons, toast, saveStudio
       if (cv.width !== w) cv.width = w;
       if (cv.height !== h) cv.height = h;
       cv.classList.toggle('is-vertical', previewVertical);
-      draw(cv, curTpl, -1, { vert: previewVertical, liveBg: previewLiveBg });
+      draw(cv, curTpl, -1, { vert: previewVertical, liveBg: previewLiveBg, elapsed: Math.min(8000, performance.now() - previewStart) });
     }
     const pv = findEl('gc-prev-orient');
     if (pv) pv.textContent = previewVertical ? '9:16' : '16:9';
@@ -643,6 +801,18 @@ export function createGcDesigner({ S, comp, modal, esc, icons, toast, saveStudio
     const airlineStop = findEl('gc-airline-stop');
     if (airlineStop) airlineStop.disabled = !active;
     const tpl = curTpl;
+    if (isGt(tpl)) {
+      const vals = gtValues(tpl);
+      const textFields = (tpl.gt.fields || []).filter((f) => f.type === 'text');
+      const missingGt = textFields.length > 0 && textFields.every((f) => !String(vals[f.id] || '').trim());
+      const warn = findEl('gc-warn');
+      if (warn) {
+        warn.hidden = !missingGt;
+        warn.textContent = missingGt ? 'Preencha pelo menos um campo de texto antes de ir ao ar.' : '';
+      }
+      if (air) air.disabled = missingGt && !active;
+      return;
+    }
     const hasHeadline = tpl.layers.some((l) => l.key === 'headline');
     const hasName = tpl.layers.some((l) => l.key === 'name');
     const nameEmpty = !String(data.name || '').trim();
@@ -666,7 +836,7 @@ export function createGcDesigner({ S, comp, modal, esc, icons, toast, saveStudio
       if (!cv.isConnected || cv.ownerDocument?.visibilityState === 'hidden') continue;
       const r = cv.getBoundingClientRect();
       if (r.width > 0 && r.height > 0) {
-        draw(cv, sel(), -1, { vert: previewVertical, liveBg: previewLiveBg });
+        draw(cv, sel(), -1, { vert: previewVertical, liveBg: previewLiveBg, elapsed: Math.min(8000, performance.now() - previewStart) });
       }
     }
   }, 260);
@@ -674,10 +844,21 @@ export function createGcDesigner({ S, comp, modal, esc, icons, toast, saveStudio
   function apply(tpl = sel()) {
     activeTplId = tpl.id;
     const p = payload(tpl);
-    if (active && comp.banner) {
+    const gt = isGt(tpl);
+    activeKind = gt ? 'gt' : 'native';
+    if (gt) {
+      if (active && comp.gt) {
+        comp.gt = { ...comp.gt, document: p.gt, values: p.values, page: p.page, hiding: false };
+        comp.gt.t0 = comp.gt.t0 || performance.now();
+      } else {
+        comp.showGt({ document: p.gt, values: p.values, page: p.page, title: p.title });
+        active = true;
+      }
+    } else if (active && comp.banner) {
       // atualiza sem reiniciar a animação de entrada
       comp.banner = { ...comp.banner, ...p, t0: comp.banner.t0, hiding: false };
     } else {
+      if (comp.gt) comp.hideGt();
       comp.showBanner(p);
       active = true;
     }
@@ -685,16 +866,19 @@ export function createGcDesigner({ S, comp, modal, esc, icons, toast, saveStudio
     S.activeBannerTitle = p.title;
     clearTimeout(timer);
     if (p.dur > 0) timer = setTimeout(stop, p.dur * 1000);
+    saveStudio();
     renderPreview();
     onAir?.();
   }
 
   function stop() {
     clearTimeout(timer);
-    comp.hideBanner();
+    if (activeKind === 'gt') comp.hideGt();
+    else comp.hideBanner();
     // Garante a saída mesmo se o compositor estiver sem frames no momento do clique.
     setTimeout(() => {
-      if (comp.banner?.style === 'custom' && comp.banner.hiding) comp.banner = null;
+      if (activeKind === 'gt' && comp.gt?.hiding) comp.gt = null;
+      if (activeKind !== 'gt' && comp.banner?.style === 'custom' && comp.banner.hiding) comp.banner = null;
     }, 600);
     if (S.activeBanner === 'gc:air') {
       S.activeBanner = null;
@@ -710,7 +894,336 @@ export function createGcDesigner({ S, comp, modal, esc, icons, toast, saveStudio
     onAir?.();
   }
 
+  async function importGtFile(file) {
+    if (!file) return;
+    toast('Analisando título GT…', 'info', 2500);
+    let doc;
+    try {
+      doc = /\.gtxml$/i.test(file.name)
+        ? parseGtXml(await file.text(), file.name)
+        : await parseGtZip(await file.arrayBuffer(), file.name);
+    } catch (e) {
+      toast('Não foi possível importar o GT: ' + e.message, 'err', 7000);
+      return;
+    }
+    const level = doc.compatibility?.level || 'C';
+    const warnings = doc.compatibility?.warnings || [];
+    const fields = doc.fields || [];
+    const ok = await modal(
+      `<h3>${esc(doc.name)}</h3>
+       <p class="sub">${doc.width}×${doc.height} · ${fields.length} campo(s) · compatibilidade <b>${esc(gtCompatibilityLabel(doc))}</b></p>
+       <div class="gc-gt-report">
+         <div class="gc-gt-metric"><b>${doc.layers.length}</b><span>camadas</span></div>
+         <div class="gc-gt-metric"><b>${fields.filter((f) => f.type === 'text').length}</b><span>textos</span></div>
+         <div class="gc-gt-metric"><b>${fields.filter((f) => f.type === 'image').length}</b><span>imagens</span></div>
+         <div class="gc-gt-metric"><b>${warnings.length}</b><span>avisos</span></div>
+       </div>
+       ${warnings.length ? `<div class="gc-gt-warn"><b>O que será aproximado:</b><ul>${warnings.slice(0, 8).map((w) => `<li>${esc(w)}</li>`).join('')}</ul>${warnings.length > 8 ? `<small>+${warnings.length - 8} aviso(s)</small>` : ''}</div>` : '<p class="hint">Nenhum aviso de compatibilidade encontrado.</p>'}
+       <p class="hint">Textos e imagens poderão ser editados no operador. A estrutura do título continua sendo do GT Designer.</p>
+       <div class="modal-actions"><button class="btn" data-close>Cancelar</button><button class="btn primary" id="gt-import-ok">${level === 'C' || level === 'D' ? 'Importar em modo estático' : 'Importar título'}</button></div>`,
+      {
+        onMount(m, close) {
+          m.querySelector('#gt-import-ok').onclick = () => close('ok');
+        },
+      }
+    );
+    if (ok !== 'ok') return;
+    const tpl = {
+      id: 'gt-' + Math.random().toString(36).slice(2, 9),
+      kind: 'gt',
+      name: doc.name || file.name,
+      category: 'GT',
+      builtin: false,
+      fav: false,
+      gt: doc,
+      gtValues: Object.fromEntries((doc.fields || []).map((f) => [f.id, f.value || ''])),
+      gtPage: (doc.animations?.pages || []).length ? 0 : -1,
+      fields: [],
+    };
+    S.gcTemplates.push(tpl);
+    selId = tpl.id;
+    previewStart = performance.now();
+    search = '';
+    cat = 'todos';
+    favOnly = false;
+    S.brand.lastGcTemplate = selId;
+    saveStudio();
+    render();
+    toast(`Título GT importado (${gtCompatibilityLabel(doc)}).`, level === 'A' ? 'ok' : 'warn', 4000);
+    setTimeout(() => {
+      document.querySelector('.gf-nav [data-gf-view="titles"]')?.click();
+      const d = document.querySelector('#gf-view-titles');
+      if (d) d.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    }, 120);
+  }
+
+  function openGtImporter() {
+    const inp = document.createElement('input');
+    inp.type = 'file';
+    inp.accept = '.gtzip,.zip,.gtxml,application/zip,text/xml';
+    inp.onchange = () => importGtFile(inp.files?.[0]);
+    inp.click();
+  }
+
+  function packs() {
+    if (!Array.isArray(S.gcPacks)) S.gcPacks = [];
+    return S.gcPacks;
+  }
+  const packTemplates = (id) => (S.gcTemplates || []).filter((t) => t.packId === id);
+  const cloneDeep = (v) => JSON.parse(JSON.stringify(v));
+  const downloadJson = (name, obj) => {
+    const blob = new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  };
+  const packFileName = (name) => `${String(name || 'pacote').replace(/[^\w.-]+/g, '-').slice(0, 60)}.cdpack.json`;
+
+  function packPayload(pack, ids) {
+    const list = (ids || []).map((id) => S.gcTemplates.find((t) => t.id === id)).filter(Boolean);
+    return {
+      format: 'castdeck.gcpack',
+      formatVersion: 1,
+      id: pack.id,
+      name: pack.name,
+      version: pack.version || '1.0.0',
+      author: pack.author || '',
+      license: pack.license || '',
+      description: pack.description || '',
+      brandColor: pack.brandColor || null,
+      createdAt: Date.now(),
+      templates: list.map((t) => {
+        const copy = cloneDeep(t);
+        delete copy.packId;
+        delete copy.packName;
+        delete copy.packVersion;
+        copy.packKey = t.packKey || t.id;
+        return copy;
+      }),
+    };
+  }
+
+  function openPackCreator() {
+    const templates = S.gcTemplates.filter((t) => t.kind === 'native' || t.kind === 'gt');
+    if (!templates.length) return toast('Não há títulos para empacotar.', 'err');
+    const own = templates.filter((t) => !t.builtin);
+    const defaultIds = new Set((own.length ? own : [sel()].filter(Boolean)).map((t) => t.id));
+    modal(
+      `<h3>Criar pacote de títulos</h3>
+       <p class="sub">Pacote local para reutilizar em outro estúdio, backup ou equipe.</p>
+       <div class="gf-pack-form">
+         <label class="field"><span>Nome do pacote</span><input class="input" id="pk-name" maxlength="80" placeholder="Ex.: Jornalismo BR"></label>
+         <div class="row" style="gap:8px">
+           <label class="field grow"><span>Versão</span><input class="input" id="pk-ver" value="1.0.0" maxlength="24"></label>
+           <label class="field grow"><span>Autor</span><input class="input" id="pk-author" value="${escAttr(S.brand?.author || '')}" maxlength="80"></label>
+         </div>
+         <label class="field"><span>Descrição</span><input class="input" id="pk-desc" maxlength="180" placeholder="O que vem neste pacote"></label>
+         <label class="field"><span>Licença / uso</span><input class="input" id="pk-license" value="Uso interno" maxlength="80"></label>
+         <label class="check"><input type="checkbox" id="pk-brand" checked> Incluir a cor da marca atual</label>
+       </div>
+       <div class="gf-pack-pick-head"><b>Títulos do pacote</b><span class="hint">${templates.length} disponíveis</span></div>
+       <div class="gf-pack-pick">${templates.map((t) => `<label class="gf-pack-pick-row"><input type="checkbox" data-pk-id="${escAttr(t.id)}" ${defaultIds.has(t.id) ? 'checked' : ''}><span class="gf-pack-pick-name">${esc(t.name)}</span><small>${t.kind === 'gt' ? esc(gtCompatibilityLabel(t.gt)) : 'Nativo'} · ${esc(t.category || 'Personalizado')}</small></label>`).join('')}</div>
+       <div class="modal-actions"><button class="btn" data-close>Cancelar</button><button class="btn primary" id="pk-create">Criar e baixar</button></div>`,
+      {
+        onMount(m, close) {
+          m.querySelector('#pk-create').onclick = () => {
+            const name = m.querySelector('#pk-name').value.trim();
+            if (!name) return m.querySelector('#pk-name').focus();
+            const chosen = [...m.querySelectorAll('[data-pk-id]:checked')].map((x) => x.dataset.pkId);
+            if (!chosen.length) return toast('Escolha pelo menos um título.', 'err');
+            const id = 'pack-' + Math.random().toString(36).slice(2, 9);
+            const pack = {
+              id, name,
+              version: m.querySelector('#pk-ver').value.trim() || '1.0.0',
+              author: m.querySelector('#pk-author').value.trim(),
+              license: m.querySelector('#pk-license').value.trim(),
+              description: m.querySelector('#pk-desc').value.trim(),
+              brandColor: m.querySelector('#pk-brand').checked ? (S.brand?.color || '#7c5cff') : null,
+              createdAt: Date.now(),
+            };
+            const payload = packPayload(pack, chosen);
+            if (JSON.stringify(payload).length > 1_400_000) toast('Pacote grande: pode demorar para importar/salvar por causa das imagens.', 'warn', 5000);
+            downloadJson(packFileName(name), payload);
+            // marca os títulos e registra o pacote local
+            for (const t of S.gcTemplates) if (chosen.includes(t.id) && !t.builtin) {
+              t.packId = id;
+              t.packName = name;
+              t.packVersion = pack.version;
+              t.packKey = t.packKey || t.id;
+            }
+            packs().push({ ...pack, templateIds: chosen });
+            saveStudio();
+            close('ok');
+            render();
+            toast(`Pacote “${name}” criado e baixado.`, 'ok', 4000);
+          };
+        },
+      }
+    );
+  }
+
+  async function importPackFile(file) {
+    if (!file) return;
+    let data;
+    try {
+      data = JSON.parse(await file.text());
+    } catch (e) {
+      return toast('Pacote inválido: JSON não reconhecido.', 'err');
+    }
+    if (data?.format !== 'castdeck.gcpack' || !Array.isArray(data.templates) || !data.templates.length) {
+      return toast('Arquivo não é um pacote de títulos do CastDeck.', 'err');
+    }
+    let pack = packs().find((p) => p.id === data.id);
+    const isUpdate = !!pack;
+    if (!pack) {
+      pack = {
+        id: data.id || 'pack-' + Math.random().toString(36).slice(2, 9),
+        name: String(data.name || file.name).slice(0, 80),
+        version: String(data.version || '1.0.0').slice(0, 24),
+        author: String(data.author || '').slice(0, 80),
+        license: String(data.license || '').slice(0, 80),
+        description: String(data.description || '').slice(0, 200),
+        brandColor: data.brandColor || null,
+        createdAt: Date.now(),
+      };
+      packs().push(pack);
+    } else {
+      Object.assign(pack, {
+        name: String(data.name || pack.name).slice(0, 80),
+        version: String(data.version || pack.version).slice(0, 24),
+        author: String(data.author || pack.author || '').slice(0, 80),
+        license: String(data.license || pack.license || '').slice(0, 80),
+        description: String(data.description || pack.description || '').slice(0, 200),
+        brandColor: data.brandColor || pack.brandColor || null,
+        updatedAt: Date.now(),
+      });
+    }
+    const imported = [];
+    for (const raw of data.templates) {
+      if (!raw || !raw.name || !['native', 'gt'].includes(raw.kind)) continue;
+      if (raw.kind === 'gt' && (!raw.gt?.layers || !Array.isArray(raw.gt.layers))) continue;
+      const old = isUpdate ? S.gcTemplates.find((t) => t.packId === pack.id && (t.packKey || t.id) === (raw.packKey || raw.id)) : null;
+      const t = cloneDeep(raw);
+      t.kind = raw.kind;
+      t.packId = pack.id;
+      t.packName = pack.name;
+      t.packVersion = pack.version;
+      t.packKey = raw.packKey || raw.id;
+      t.builtin = false;
+      if (old) {
+        t.id = old.id;
+        Object.assign(old, t);
+        imported.push(old);
+      } else {
+        t.id = S.gcTemplates.some((x) => x.id === t.id) ? (t.kind === 'gt' ? 'gt-' : 'gc-') + Math.random().toString(36).slice(2, 9) : (t.id || 'gc-' + Math.random().toString(36).slice(2, 9));
+        S.gcTemplates.push(t);
+        imported.push(t);
+      }
+    }
+    if (!imported.length) return toast('O pacote não tinha títulos compatíveis.', 'err');
+    const currentIds = new Set(imported.map((t) => t.id));
+    pack.templateIds = [...(pack.templateIds || []).filter((id) => S.gcTemplates.some((t) => t.id === id)), ...imported.map((t) => t.id)];
+    pack.templateIds = [...new Set(pack.templateIds)];
+    saveStudio();
+    render();
+    toast(`Pacote “${pack.name}” ${isUpdate ? 'atualizado' : 'importado'}: ${imported.length} título(s).`, 'ok', 5000);
+  }
+
+  function openPackImporter() {
+    const inp = document.createElement('input');
+    inp.type = 'file';
+    inp.accept = '.json,.cdpack,application/json';
+    inp.onchange = () => importPackFile(inp.files?.[0]);
+    inp.click();
+  }
+
+  async function removePack(id) {
+    const pack = packs().find((p) => p.id === id);
+    if (!pack) return;
+    const list = S.gcTemplates.filter((t) => t.packId === id);
+    const ok = await modal(
+      `<h3>Remover pacote</h3><p class="sub">“${esc(pack.name)}” removerá ${list.length} título(s) instalado(s).</p>
+       <p class="hint">Os títulos já cadastrados na barra de GC continuam na barra, mas não poderão ser reeditados a partir deste pacote.</p>
+       <div class="modal-actions"><button class="btn" data-close>Cancelar</button><button class="btn danger" id="pk-del">Remover pacote</button></div>`,
+      { onMount: (m, close) => { m.querySelector('#pk-del').onclick = () => close('ok'); } }
+    );
+    if (ok !== 'ok') return;
+    if (activeTplId && list.some((t) => t.id === activeTplId)) stop();
+    S.gcTemplates = S.gcTemplates.filter((t) => t.packId !== id);
+    S.gcPacks = packs().filter((p) => p.id !== id);
+    if (!S.gcTemplates.some((t) => t.id === selId)) selId = S.gcTemplates[0]?.id;
+    saveStudio();
+    render();
+    toast(`Pacote “${pack.name}” removido.`, 'ok');
+  }
+
+  function packsHtml() {
+    const list = packs();
+    return `<div class="gf-packs">
+      <div class="gf-packs-head">
+        <div><b>Pacotes</b><span class="hint"> ${list.length} instalado(s)</span></div>
+        <div class="row" style="gap:4px"><button class="btn ghost sm" id="gf-pack-import">Importar pacote</button><button class="btn primary sm" id="gf-pack-new">${icons.plus} Criar pacote</button></div>
+      </div>
+      <p class="hint" style="margin:0">Importe um pacote com o mesmo ID para atualizar a versão mantendo os títulos instalados.</p>
+      ${list.length ? `<div class="gf-pack-grid">${list.map((pack) => {
+        const items = (pack.templateIds || []).map((id) => S.gcTemplates.find((t) => t.id === id)).filter(Boolean);
+        const gt = items.filter((t) => t.kind === 'gt').length;
+        return `<article class="gf-pack-card">
+          <div class="gf-pack-card-top"><span class="gf-pack-ico" ${pack.brandColor ? `style="background:${escAttr(pack.brandColor)}22;color:${escAttr(pack.brandColor)}"` : ''}>▦</span><div class="grow"><b>${esc(pack.name)}</b><small>${esc(pack.author || 'Sem autor')} · v${esc(pack.version || '1.0.0')}</small></div></div>
+          ${pack.description ? `<p>${esc(pack.description)}</p>` : ''}
+          <div class="gf-pack-meta"><span>${items.length} título(s)</span>${gt ? `<span>${gt} GT</span>` : ''}<span>${esc(pack.license || 'Uso interno')}</span>${pack.brandColor ? `<span class="gf-pack-color"><i style="background:${escAttr(pack.brandColor)}"></i> marca</span>` : ''}</div>
+          <div class="gf-pack-acts">${pack.brandColor ? `<button class="btn ghost sm" data-pack-brand="${escAttr(pack.id)}">Aplicar marca</button>` : ''}<button class="btn ghost sm" data-pack-export="${escAttr(pack.id)}">Exportar</button><button class="btn danger sm" data-pack-del="${escAttr(pack.id)}">Remover</button></div>
+        </article>`;
+      }).join('')}</div>` : `<div class="empty">Nenhum pacote instalado. Crie um pacote com seus melhores títulos ou importe um arquivo <b>.cdpack.json</b>.</div>`}
+    </div>`;
+  }
+
+  function bindPacks(p) {
+    p.querySelector('#gf-pack-new')?.addEventListener('click', openPackCreator);
+    p.querySelector('#gf-pack-import')?.addEventListener('click', openPackImporter);
+    p.querySelectorAll('[data-pack-export]').forEach((b) => b.addEventListener('click', () => {
+      const pack = packs().find((x) => x.id === b.dataset.packExport);
+      if (!pack) return;
+      const ids = packTemplates(pack.id).map((t) => t.id);
+      downloadJson(packFileName(pack.name), packPayload(pack, ids));
+      toast(`Pacote “${pack.name}” baixado.`, 'ok');
+    }));
+    p.querySelectorAll('[data-pack-del]').forEach((b) => b.addEventListener('click', () => removePack(b.dataset.packDel)));
+    p.querySelectorAll('[data-pack-brand]').forEach((b) => b.addEventListener('click', () => {
+      const pack = packs().find((x) => x.id === b.dataset.packBrand);
+      if (!pack?.brandColor) return;
+      S.brand.color = pack.brandColor;
+      comp.setBrand?.(S.brand);
+      saveStudio();
+      render();
+      toast(`Marca do pacote “${pack.name}” aplicada.`, 'ok');
+    }));
+    p.addEventListener('dragover', (e) => { if (e.dataTransfer?.types?.includes('Files')) { e.preventDefault(); p.classList.add('gf-drop'); } });
+    p.addEventListener('dragleave', () => p.classList.remove('gf-drop'));
+    p.addEventListener('drop', (e) => {
+      const f = [...(e.dataTransfer?.files || [])].find((x) => /\.json$/i.test(x.name));
+      if (!f) return;
+      e.preventDefault();
+      p.classList.remove('gf-drop');
+      importPackFile(f);
+    });
+  }
+
   function dynFieldsHtml(tpl) {
+    if (isGt(tpl)) {
+      const vals = gtValues(tpl);
+      const fields = (tpl.gt.fields || []).filter((f) => f.type === 'text' || f.type === 'image');
+      const pages = gtPages(tpl.gt);
+      return `${fields.map((f, i) => {
+        const val = String(vals[f.id] ?? '');
+        if (f.type === 'image') {
+          return `<label class="field"><span>${escAttr(f.label)} <small>imagem</small></span><div class="row" style="gap:4px"><input class="input grow" data-gt-field="${escAttr(f.id)}" id="gt-field-${i}" value="${escAttr(val)}" placeholder="URL ou imagem importada"><button class="btn sm ghost" data-gt-image="${escAttr(f.id)}" title="Escolher imagem">…</button></div></label>`;
+        }
+        return `<label class="field"><span>${escAttr(f.label)}</span><input class="input" data-gt-field="${escAttr(f.id)}" id="gt-field-${i}" maxlength="300" value="${escAttr(val)}"></label>`;
+      }).join('')}${pages.length ? `<label class="field"><span>Página do título</span><select class="input" id="gc-gt-page">${pages.map((p) => `<option value="${p.index}" ${Number(tpl.gtPage) === p.index ? 'selected' : ''}>${esc(p.label)}</option>`).join('')}</select></label>` : ''}`;
+    }
     const hasHeadline = tpl.layers.some((l) => l.key === 'headline');
     const hasName = tpl.layers.some((l) => l.key === 'name');
     const hasRole = tpl.layers.some((l) => l.key === 'role');
@@ -721,10 +1234,13 @@ export function createGcDesigner({ S, comp, modal, esc, icons, toast, saveStudio
       if (k === 'name') return `<label class="field" id="gc-name-wrap" ${hasName ? '' : 'hidden'}><span>Nome</span><input class="input" id="gc-name" maxlength="60" value="${escAttr(data.name)}"></label>`;
       if (k === 'role') return `<label class="field" id="gc-role-wrap" ${hasRole ? '' : 'hidden'}><span>Cargo / função</span><input class="input" id="gc-role" maxlength="80" value="${escAttr(data.role)}"></label>`;
       if (k === 'tag') return `<label class="field" id="gc-tag-wrap" ${hasTag ? '' : 'hidden'}><span>Etiqueta</span><input class="input" id="gc-tag" maxlength="20" value="${escAttr(data.tag)}"></label>`;
-      if (k === 'headline') return `<label class="field" id="gc-headline-wrap" ${hasHeadline ? '' : 'hidden'}><span>Manchete</span><input class="input" id="gc-headline" maxlength="120" value="${escAttr(data.headline)}"></label>`;
+      if (k === 'headline') return `<label class="field" id="gc-headline-wrap" ${hasHeadline ? '' : 'hidden'}><span>Manchete <small class="hint">edite e o GC no ar atualiza</small></span><input class="input" id="gc-headline" maxlength="120" value="${escAttr(data.headline)}"></label>`;
+      if (k === 'logo') return `<label class="field"><span>Logo do título</span><div class="row" style="gap:6px"><input class="input grow" id="gc-logo-file" type="file" accept="image/png,image/webp,image/jpeg"><button class="btn sm ghost" type="button" id="gc-logo-brand">Usar marca</button></div><small class="hint">PNG/WebP com fundo transparente funciona melhor.</small></label>`;
+      if (k === 'showWeather') return `<label class="check" style="justify-content:space-between"><span>Mostrar tempo</span><span class="switch"><input type="checkbox" data-gc-check="showWeather" ${String(data.showWeather) === '1' ? 'checked' : ''}><span></span></span></label>`;
       return `<label class="field"><span>${esc(fieldLabel(k))}</span><input class="input" data-gc-extra="${escAttr(k)}" maxlength="120" value="${escAttr(data[k] ?? '')}"></label>`;
     };
-    return fieldOrder.map(fieldHtml).join('');
+    const colors = (tpl.colors || []).map((c) => `<label class="field"><span>${esc(c.label || c.field)}</span><input class="input" type="color" data-gc-color="${escAttr(c.field)}" value="${escAttr(data[c.field] || c.default || '#f97316')}"></label>`).join('');
+    return fieldOrder.map(fieldHtml).join('') + colors;
   }
 
   function operatorHtml() {
@@ -737,7 +1253,7 @@ export function createGcDesigner({ S, comp, modal, esc, icons, toast, saveStudio
           <button class="btn danger sm" id="gc-airline-stop" ${active ? '' : 'disabled'}>Tirar do ar</button>
         </div>
         <div class="gc-op-head">
-          <h4>Grafismo ao vivo <span class="hint" id="gc-op-state"></span></h4>
+          <h4>Grafismo ao vivo <span class="hint" id="gc-op-state"></span>${isGt(tpl) ? ` <span class="pill" title="${escAttr((tpl.gt.compatibility?.warnings || []).join(' · '))}">${esc(gtCompatibilityLabel(tpl.gt))}</span>` : ''}</h4>
           <div class="row" style="gap:4px">
             <button class="btn ghost sm" id="gc-prev-bg" title="Alternar fundo entre vídeo do PGM e grade de estúdio">${previewLiveBg ? '🎥 PGM' : '⬛ Grade'}</button>
             <button class="btn ghost sm" id="gc-prev-orient" title="Alternar prévia 16:9 / 9:16">${previewVertical ? '9:16' : '16:9'}</button>
@@ -749,8 +1265,8 @@ export function createGcDesigner({ S, comp, modal, esc, icons, toast, saveStudio
           <select class="input" id="gc-cat"><option value="todos">Todas as categorias</option>${[...new Set(S.gcTemplates.map((t) => t.category || 'Personalizado'))].map((c) => `<option value="${escAttr(c)}" ${cat === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
           <button class="btn ghost sm ${favOnly ? 'primary' : ''}" id="gc-fav" title="Só favoritos">★</button>
         </div>
-        <div class="gc-tpl-row">${S.gcTemplates.map((t) => `<div class="gc-tpl ${t.id === selId ? 'sel' : ''}" data-gct="${escAttr(t.id)}" data-cat="${escAttr(t.category || 'Personalizado')}" data-name="${escAttr(String(t.name).toLowerCase())}" tabindex="0" role="button"><canvas class="gc-thumb" data-thumb="${escAttr(t.id)}" width="160" height="90"></canvas><span class="gc-tpl-meta"><b>${esc(t.name)}</b><small>${esc(t.category || 'Personalizado')}${t.autoGuest ? ' · auto convidado' : ''}${t.autoRss ? ' · auto RSS' : ''}</small></span><button class="gc-star ${t.fav ? 'on' : ''}" data-favbtn="${escAttr(t.id)}" title="Favorito">★</button>${t.builtin ? '' : `<button class="gc-del" data-deltpl="${escAttr(t.id)}" title="Excluir template" aria-label="Excluir template ${escAttr(t.name)}">${icons.trash || '🗑'}</button>`}</div>`).join('')}</div>
-        <div class="gc-auto-row"><button class="btn ghost sm" id="gc-fill-guest">Do convidado</button><button class="btn ghost sm" id="gc-fill-rss">Do RSS</button><span id="gc-auto-hints">${tpl.autoGuest ? '<span class="hint">auto: convidado</span>' : ''}${tpl.autoRss ? '<span class="hint">auto: RSS</span>' : ''}</span></div>
+        <div class="gc-tpl-row">${S.gcTemplates.map((t) => `<div class="gc-tpl ${t.id === selId ? 'sel' : ''}" data-gct="${escAttr(t.id)}" data-cat="${escAttr(t.category || 'Personalizado')}" data-name="${escAttr(String(t.name).toLowerCase())}" tabindex="0" role="button"><canvas class="gc-thumb" data-thumb="${escAttr(t.id)}" width="160" height="90"></canvas><span class="gc-tpl-meta"><b>${esc(t.name)}</b><small>${t.kind === 'gt' ? esc(gtCompatibilityLabel(t.gt)) : esc(t.category || 'Personalizado')}${t.autoGuest ? ' · auto convidado' : ''}${t.autoRss ? ' · auto RSS' : ''}</small></span><button class="gc-star ${t.fav ? 'on' : ''}" data-favbtn="${escAttr(t.id)}" title="Favorito">★</button><button class="gc-dup" data-gct-dup="${escAttr(t.id)}" title="Duplicar título" aria-label="Duplicar ${escAttr(t.name)}">⧉</button>${t.builtin ? '' : `<button class="gc-del" data-deltpl="${escAttr(t.id)}" title="Excluir template" aria-label="Excluir template ${escAttr(t.name)}">${icons.trash || '🗑'}</button>`}</div>`).join('')}</div>
+        <div class="gc-auto-row"><button class="btn ghost sm" id="gc-fill-guest">Do convidado</button><button class="btn ghost sm" id="gc-fill-rss" title="Puxa a manchete mais recente dos feeds RSS">Puxar RSS</button><span id="gc-auto-hints">${tpl.autoGuest ? '<span class="hint">auto: convidado</span>' : ''}${tpl.autoRss ? '<span class="hint">auto: RSS</span>' : ''}</span></div>
         ${schedHtml()}
         <p class="hint" id="gc-empty" hidden>Nenhum template com esse filtro.</p>
         <div class="gc-op-grid">
@@ -759,6 +1275,7 @@ export function createGcDesigner({ S, comp, modal, esc, icons, toast, saveStudio
             <div id="gc-dyn-fields">${dynFieldsHtml(tpl)}</div>
             <div class="row" style="gap:8px">
               <label class="field grow"><span>Duração</span><select class="input" id="gc-dur">${[0, 5, 8, 10, 15, 30].map((n) => `<option value="${n}" ${Number(data.dur) === n ? 'selected' : ''}>${n ? n + ' s' : 'Manual'}</option>`).join('')}</select></label>
+              ${isGt(tpl) ? '<button class="btn ghost sm" id="gc-gt-restart" title="Reiniciar a animação de entrada do título GT">↻ Animação</button>' : ''}
             </div>
             <div class="gc-warn" id="gc-warn" hidden>Preencha o nome (ou a manchete) antes de ir ao ar.</div>
             <div class="row" style="gap:6px;margin-top:6px">
@@ -776,10 +1293,26 @@ export function createGcDesigner({ S, comp, modal, esc, icons, toast, saveStudio
 
   function buildBannerItem(tpl = sel()) {
     const p = payload(tpl);
+    if (isGt(tpl)) {
+      return {
+        id: 'bn-' + Math.random().toString(36).slice(2, 9),
+        title: p.title,
+        subtitle: gtCompatibilityLabel(tpl.gt),
+        style: 'gt',
+        pos: 'bl',
+        dur: p.dur,
+        color: brandColor(),
+        tplId: tpl.id,
+        tplName: tpl.name,
+        gt: p.gt,
+        values: p.values,
+        page: p.page,
+      };
+    }
     const hasRole = tpl.layers.some((l) => l.key === 'role');
     const sub = hasRole && data.role ? data.role : data.bid || data.tag || '';
     const d = { ...p.data };
-    delete d.logo; // logo vem de S.brand.logo em tempo de execução para não inflar o JSON de banners
+    if (!d.logo) delete d.logo; // sem logo próprio, usa S.brand.logo em tempo de execução
     return {
       id: 'bn-' + Math.random().toString(36).slice(2, 9),
       title: p.title,
@@ -796,6 +1329,26 @@ export function createGcDesigner({ S, comp, modal, esc, icons, toast, saveStudio
     };
   }
 
+  // Atualiza as camadas dos GCs já cadastrados na barra quando o template muda.
+  // Sem isso a barra continuava desenhando a cópia antiga (camada excluída continuava no ar).
+  function syncLinkedBanners(tpl) {
+    if (!tpl || !Array.isArray(S.banners)) return 0;
+    const linked = S.banners.filter((b) => b.tplId === tpl.id);
+    for (const bn of linked) {
+      const d = { ...(bn.data || {}), logo: bn.data?.logo || S.brand.logo || null };
+      bn.layers = resolveGcLayers(tpl, d);
+      bn.verticalLayers = Array.isArray(tpl.verticalLayers) && tpl.verticalLayers.length ? resolveGcLayers(tpl, d, 'verticalLayers') : null;
+      bn.tplName = tpl.name;
+      if (S.activeBanner === bn.id && comp.banner) {
+        comp.banner = { ...comp.banner, layers: bn.layers, verticalLayers: bn.verticalLayers };
+      }
+    }
+    // Não deduplicar por título: o operador pode querer dois GCs com o mesmo nome
+    // (variações de dados). O que não pode acontecer é o cadastro sumir ao salvar.
+    if (linked.length) onAir?.();
+    return linked.length;
+  }
+
   function bind(p) {
     rootEl = p;
     const q = (s) => p.querySelector(s);
@@ -804,24 +1357,115 @@ export function createGcDesigner({ S, comp, modal, esc, icons, toast, saveStudio
       for (const el of scope.querySelectorAll('[data-gc-extra]')) {
         el.addEventListener('input', () => {
           const k = el.dataset.gcExtra;
-          if (k) { data[k] = el.value; renderPreview(); }
+          if (k) { data[k] = el.value; renderPreview(); liveUpdate(); if (k === 'weatherCity') { clearTimeout(wxTimer); wxTimer = setTimeout(() => ensureWeather(true), 900); } }
         });
       }
+      for (const el of scope.querySelectorAll('[data-gc-check]')) {
+        el.addEventListener('change', () => {
+          const k = el.dataset.gcCheck;
+          if (k) { data[k] = el.checked ? '1' : '0'; renderPreview(); liveUpdate(); if (k === 'showWeather' && el.checked) ensureWeather(); }
+        });
+      }
+      for (const el of scope.querySelectorAll('[data-gc-color]')) {
+        el.addEventListener('input', () => {
+          const k = el.dataset.gcColor;
+          if (k) { data[k] = el.value; renderPreview(); liveUpdate(); }
+        });
+      }
+      const logoFile = scope.querySelector('#gc-logo-file');
+      if (logoFile) logoFile.addEventListener('change', () => {
+        const f = logoFile.files?.[0];
+        if (!f) return;
+        const r = new FileReader();
+        r.onload = () => { data.logo = String(r.result || ''); renderPreview(); liveUpdate(); };
+        r.readAsDataURL(f);
+      });
+      scope.querySelector('#gc-logo-brand')?.addEventListener('click', () => {
+        data.logo = '';
+        renderPreview();
+        liveUpdate();
+      });
       for (const [id, key] of [['#gc-name', 'name'], ['#gc-role', 'role'], ['#gc-tag', 'tag'], ['#gc-headline', 'headline']]) {
         const el = scope.querySelector(id);
-        if (el) el.addEventListener('input', () => { data[key] = el.value; renderPreview(); });
+        if (el) el.addEventListener('input', () => { data[key] = el.value; renderPreview(); liveUpdate(); });
+      }
+      const tpl = sel();
+      if (isGt(tpl)) {
+        for (const el of scope.querySelectorAll('[data-gt-field]')) {
+          el.addEventListener('input', () => {
+            const f = (tpl.gt.fields || []).find((x) => x.id === el.dataset.gtField);
+            if (f) {
+              gtValues(tpl)[f.id] = el.value;
+              if (active && activeTplId === tpl.id && comp.gt) comp.gt.values = { ...gtValues(tpl) };
+              renderPreview();
+            }
+          });
+          el.addEventListener('change', () => saveStudio());
+        }
+        for (const b of scope.querySelectorAll('[data-gt-image]')) {
+          b.addEventListener('click', () => {
+            const inp = document.createElement('input');
+            inp.type = 'file';
+            inp.accept = 'image/*';
+            inp.onchange = () => {
+              const file = inp.files?.[0];
+              if (!file) return;
+              const r = new FileReader();
+              r.onload = () => {
+                gtValues(tpl)[b.dataset.gtImage] = String(r.result || '');
+                if (active && activeTplId === tpl.id && comp.gt) comp.gt.values = { ...gtValues(tpl) };
+                saveStudio();
+                renderPreview();
+              };
+              r.readAsDataURL(file);
+            };
+            inp.click();
+          });
+        }
+        const page = scope.querySelector('#gc-gt-page');
+        if (page) page.addEventListener('change', () => {
+          tpl.gtPage = Number(page.value) || 0;
+          if (active && activeTplId === tpl.id && comp.gt) comp.gt.page = tpl.gtPage;
+          saveStudio();
+          renderPreview();
+        });
       }
     };
-    q('#gc-new-tpl')?.addEventListener('click', () => openDesigner(null));
+    q('#gc-new-tpl')?.addEventListener('click', newTemplateWizard);
+    p.addEventListener('dragover', (e) => {
+      if (e.dataTransfer?.types?.includes('Files')) {
+        e.preventDefault();
+        p.classList.add('gf-drop');
+      }
+    });
+    p.addEventListener('dragleave', () => p.classList.remove('gf-drop'));
+    p.addEventListener('drop', (e) => {
+      const f = [...(e.dataTransfer?.files || [])].find((x) => /\.(gtzip|zip|gtxml)$/i.test(x.name));
+      if (!f) return;
+      e.preventDefault();
+      p.classList.remove('gf-drop');
+      importGtFile(f);
+    });
     q('#gc-prev-bg')?.addEventListener('click', () => {
       previewLiveBg = !previewLiveBg;
+      if (previewLiveBg && S.activeBanner) {
+        previewLiveBg = false;
+        toast('O PGM já tem um GC no ar. Use a grade para montar sem duplicar.', 'warn');
+      }
       renderPreview();
     });
     q('#gc-prev-orient')?.addEventListener('click', () => {
       previewVertical = !previewVertical;
       renderPreview();
     });
-    q('#gc-edit')?.addEventListener('click', () => openDesigner(selId));
+    q('#gc-edit')?.addEventListener('click', () => {
+      if (isGt(sel())) {
+        toast('Título GT: edite os campos no operador. A estrutura é editada no GT Designer do vMix.', 'info', 5000);
+        q('#gc-dyn-fields')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        return;
+      }
+      openDesigner(selId);
+    });
     q('#gc-save-banner')?.addEventListener('click', () => {
       const tpl = sel();
       const item = buildBannerItem(tpl);
@@ -840,6 +1484,14 @@ export function createGcDesigner({ S, comp, modal, esc, icons, toast, saveStudio
     q('#gc-fill-guest')?.addEventListener('click', () => fillGuest());
     q('#gc-fill-rss')?.addEventListener('click', () => fillHeadline());
     q('#gc-air')?.addEventListener('click', () => apply());
+    q('#gc-gt-restart')?.addEventListener('click', () => {
+      previewStart = performance.now();
+      if (comp.gt) {
+        comp.gt.t0 = performance.now();
+        comp.gt.hiding = false;
+      }
+      renderPreview();
+    });
     q('#gc-op-off')?.addEventListener('click', stop);
     q('#gc-airline-stop')?.addEventListener('click', stop);
     bindInputFields(q('#gc-dyn-fields') || p);
@@ -860,6 +1512,7 @@ export function createGcDesigner({ S, comp, modal, esc, icons, toast, saveStudio
     };
     const selectCard = (b) => {
       selId = b.dataset.gct;
+      previewStart = performance.now();
       S.brand.lastGcTemplate = selId;
       saveStudio();
       for (const x of cards) x.classList.toggle('sel', x === b);
@@ -877,8 +1530,12 @@ export function createGcDesigner({ S, comp, modal, esc, icons, toast, saveStudio
     };
     for (const b of cards) {
       b.addEventListener('click', (e) => {
-        if (e.target.closest('[data-favbtn],[data-deltpl]')) return;
+        if (e.target.closest('[data-favbtn],[data-deltpl],[data-gct-dup]')) return;
         selectCard(b);
+      });
+      b.querySelector('[data-gct-dup]')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        duplicateTemplate(b.dataset.gct);
       });
       b.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectCard(b); } });
       const star = b.querySelector('[data-favbtn]');
@@ -954,12 +1611,55 @@ export function createGcDesigner({ S, comp, modal, esc, icons, toast, saveStudio
   }
 
   // ------------------------------------------------------------------ designer
-  function openDesigner(tplId) {
-    const base = tplId ? clone(S.gcTemplates.find((t) => t.id === tplId) || sel()) : { id: uid(), name: 'Meu template', builtin: false, category: 'Personalizado', fav: false, layers: [] };
+  function newTemplateWizard() {
+    const native = S.gcTemplates.filter((t) => (t.kind || 'native') === 'native');
+    const cur = sel();
+    modal(
+      `<h3>Novo título</h3>
+       <p class="sub">Escolha o ponto de partida. Você poderá editar camadas, cores e campos no Designer.</p>
+       <div class="gf-pack-form">
+         <label class="field"><span>Nome</span><input class="input" id="nt-name" maxlength="80" placeholder="Ex.: Lower third eleições"></label>
+         <div class="row" style="gap:8px">
+           <label class="field grow"><span>Categoria</span><select class="input" id="nt-cat">${[...new Set(['Personalizado', 'Jornalismo', 'Entrevista', 'Esporte', 'Criador', 'Leilão', 'Marca', 'Crédito', 'Rodapé', ...native.map((t) => t.category || 'Personalizado')])].map((c) => `<option>${esc(c)}</option>`).join('')}</select></label>
+           <label class="field grow"><span>Começar de</span><select class="input" id="nt-base">
+             <option value="">Título em branco</option>
+             ${native.map((t) => `<option value="${escAttr(t.id)}" ${cur?.id === t.id ? 'selected' : ''}>${esc(t.name)}${t.builtin ? ' · modelo do sistema' : ''}</option>`).join('')}
+           </select></label>
+         </div>
+         <label class="check"><input type="checkbox" id="nt-vert"> Criar também variante vertical 9:16</label>
+       </div>
+       <div class="modal-actions"><button class="btn" data-close>Cancelar</button><button class="btn primary" id="nt-create">Abrir Designer</button></div>`,
+      {
+        onMount(m, close) {
+          const go = () => {
+            const name = m.querySelector('#nt-name').value.trim() || 'Meu template';
+            const category = m.querySelector('#nt-cat').value;
+            const baseId = m.querySelector('#nt-base').value;
+            const src = baseId ? S.gcTemplates.find((t) => t.id === baseId) : null;
+            const seed = src
+              ? { ...clone(src), name, category, builtin: false }
+              : { id: uid(), name, category, builtin: false, fav: false, layers: [] };
+            if (m.querySelector('#nt-vert').checked && !seed.verticalLayers?.length) seed.verticalLayers = [];
+            close({ seed });
+          };
+          m.querySelector('#nt-create').onclick = go;
+          m.querySelector('#nt-name').onkeydown = (e) => { if (e.key === 'Enter') go(); };
+          m.querySelector('#nt-name').focus();
+        },
+      }
+    ).then((res) => {
+      if (res?.seed) openDesigner(null, res.seed);
+    });
+  }
+
+  function openDesigner(tplId, seed = null) {
+    const base = seed
+      ? clone(seed)
+      : tplId ? clone(S.gcTemplates.find((t) => t.id === tplId) || sel()) : { id: uid(), name: 'Meu template', builtin: false, category: 'Personalizado', fav: false, layers: [] };
     // modelo do sistema nunca é sobrescrito: editar vira uma cópia “meu template”
-    if (base.builtin) {
+    if (base.builtin || seed) {
       base.id = uid();
-      base.name = `${base.name} (meu)`;
+      if (!seed) base.name = `${base.name} (meu)`;
       base.builtin = false;
     }
     if (!Array.isArray(base.rules)) base.rules = [];
@@ -973,7 +1673,7 @@ export function createGcDesigner({ S, comp, modal, esc, icons, toast, saveStudio
     }
     let selected = 0;
     let editVert = false;
-    let designerLiveBg = previewLiveBg;
+    let designerLiveBg = false;
     let animT0 = performance.now() - 2000;
     let animRaf = 0;
     let guideX = null;
@@ -1006,7 +1706,7 @@ export function createGcDesigner({ S, comp, modal, esc, icons, toast, saveStudio
       return normalizeHex(v) || normalizeHex(fallback) || '#7c5cff';
     };
     const layerName = (l) => {
-      const kind = l.type === 'text' ? 'Texto' : l.type === 'tag' ? 'Etiqueta' : l.type === 'image' ? 'Imagem' : l.type === 'qr' ? 'QR' : 'Barra';
+      const kind = l.type === 'text' ? 'Texto' : l.type === 'tag' ? 'Etiqueta' : l.type === 'image' ? 'Imagem' : l.type === 'qr' ? 'QR' : l.type === 'clock' ? 'Relógio' : l.type === 'weather' ? 'Clima' : l.type === 'forecast' ? 'Previsão' : 'Barra';
       const field = l.key ? fieldLabel(l.key) : (l.text ? String(l.text).slice(0, 18) : '');
       return field ? `${kind}: ${field}` : kind;
     };
@@ -1157,13 +1857,16 @@ export function createGcDesigner({ S, comp, modal, esc, icons, toast, saveStudio
                 <button type="button" class="btn sm" data-add="text" data-add-kind="text-fixed">T Texto fixo</button>
                 <button type="button" class="btn sm" data-add="image" data-add-kind="image">▣ Logo / PNG</button>
                 <button type="button" class="btn sm" data-add="qr" data-add-kind="qr">▦ QR Code</button>
+                <button type="button" class="btn sm" data-add="clock" data-add-kind="clock">🕒 Relógio</button>
+                <button type="button" class="btn sm" data-add="weather" data-add-kind="weather">🌤️ Clima agora</button>
+                <button type="button" class="btn sm" data-add="forecast" data-add-kind="forecast">📅 Previsão 3 dias</button>
               </div>
             </details>
-            <details class="gc-dz-acc" open>
+            <details class="gc-dz-acc">
               <summary>Camadas <span class="hint" id="gz-layer-count">0</span></summary>
               <div id="gz-layers"></div>
             </details>
-            <details class="gc-dz-acc" open>
+            <details class="gc-dz-acc">
               <summary>Estilos rápidos (1 clique)</summary>
               <div class="gz-themes">
                 <button type="button" class="btn sm" data-theme="glass">✦ Vidro Pro</button>
@@ -1288,7 +1991,7 @@ export function createGcDesigner({ S, comp, modal, esc, icons, toast, saveStudio
             listBox.innerHTML = cur.length
               ? cur
                 .map((l, i) => `<div class="gz-layer-row ${i === selected ? 'sel' : ''}">
-                  <button type="button" class="gz-layer-name" data-layer="${i}" title="Selecionar camada">${i + 1}. ${l.type === 'text' ? 'T' : l.type === 'tag' ? '●' : l.type === 'image' ? '▣' : l.type === 'qr' ? '▦' : '▭'} ${esc(layerName(l))}</button>
+                  <button type="button" class="gz-layer-name" data-layer="${i}" title="Selecionar camada">${i + 1}. ${l.type === 'text' ? 'T' : l.type === 'tag' ? '●' : l.type === 'image' ? '▣' : l.type === 'qr' ? '▦' : l.type === 'clock' ? '🕒' : l.type === 'weather' ? '🌤️' : l.type === 'forecast' ? '📅' : '▭'} ${esc(layerName(l))}</button>
                   <button type="button" class="gz-mini" data-vis="${i}" title="${l.hidden ? 'Mostrar camada' : 'Ocultar camada'}">${l.hidden ? '◌' : '◉'}</button>
                   <button type="button" class="gz-mini" data-lock="${i}" title="${l.lock ? 'Destravar camada' : 'Travar camada'}">${l.lock ? '🔒' : '🔓'}</button>
                   <button type="button" class="gz-mini" data-up="${i}" title="Subir camada" ${i === 0 ? 'disabled' : ''}>↑</button>
@@ -1359,7 +2062,7 @@ export function createGcDesigner({ S, comp, modal, esc, icons, toast, saveStudio
             const opPct = Math.round((l.opacity ?? 1) * 100);
             const skewDeg = Math.round(Number(l.skew) || 0);
             const radPx = Math.round(Number(l.radius) || 0);
-            const kindTitle = l.type === 'text' ? 'Texto' : l.type === 'tag' ? 'Etiqueta' : l.type === 'image' ? 'Imagem / Logo' : l.type === 'qr' ? 'QR Code' : 'Barra / Caixa';
+            const kindTitle = l.type === 'text' ? 'Texto' : l.type === 'tag' ? 'Etiqueta' : l.type === 'image' ? 'Imagem / Logo' : l.type === 'qr' ? 'QR Code' : l.type === 'clock' ? 'Relógio' : l.type === 'weather' ? 'Clima agora' : l.type === 'forecast' ? 'Previsão 3 dias' : 'Barra / Caixa';
 
             box.innerHTML = `
               <div class="gz-insp-head">
@@ -1830,6 +2533,10 @@ export function createGcDesigner({ S, comp, modal, esc, icons, toast, saveStudio
           });
           m.querySelector('#gz-bg-toggle')?.addEventListener('click', (e) => {
             designerLiveBg = !designerLiveBg;
+            if (designerLiveBg && S.activeBanner) {
+              designerLiveBg = false;
+              toast('O PGM já tem um GC no ar. Use a grade para editar sem duplicar.', 'warn');
+            }
             e.currentTarget.textContent = designerLiveBg ? '🎥 Vídeo PGM' : '⬛ Grade';
             drawCanvasOnly();
           });
@@ -1904,6 +2611,9 @@ export function createGcDesigner({ S, comp, modal, esc, icons, toast, saveStudio
               l = { ...clone(LAYER_DEFAULTS.tag), id: uid(), key: 'tag', x: Math.round(sw * 0.06), y: Math.round(sh * 0.70), w: 220, h: 40, size: 18, bg: '#ef4444', bg2: '#b91c1c', pill: true, dot: true, shadow: true };
             } else if (kind === 'image') {
               l = { ...clone(LAYER_DEFAULTS.image), id: uid(), src: 'brand', x: Math.round(sw * 0.82), y: Math.round(sh * 0.75), w: 180, h: 120 };
+            } else if (kind === 'clock' || kind === 'weather' || kind === 'forecast') {
+              const size = kind === 'forecast' ? { w: 470, h: 132 } : { w: 320, h: 120 };
+              l = { type: kind, id: uid(), x: Math.round(sw * 0.03), y: Math.round(sh * 0.04), w: size.w, h: size.h, radius: 16, bg: '#0c0c14', opacity: 0.9, small: false };
             } else {
               l = { ...clone(LAYER_DEFAULTS.qr), id: uid(), key: 'qr', x: Math.round(sw * 0.84), y: Math.round(sh * 0.08), w: 160, h: 160 };
             }
@@ -2038,16 +2748,27 @@ export function createGcDesigner({ S, comp, modal, esc, icons, toast, saveStudio
             const existing = S.gcTemplates.find((t) => t.id === base.id);
             if (existing) Object.assign(existing, base);
             else S.gcTemplates.push(base);
+            syncLinkedBanners(base);
+            // Se este template está no ar, aplica a nova versão sem reiniciar a entrada.
+            if (active && activeTplId === base.id) apply(base);
             saveStudio();
             close(base.id);
             selId = base.id;
             if (addToBar) {
               const item = buildBannerItem(base);
-              if (onSaveBanner) onSaveBanner(item);
+              const same = S.banners.find((b) => b.tplId === base.id && String(b.title || '') === String(item.title || ''));
+              if (same) {
+                Object.assign(same, item, { id: same.id });
+                saveStudio();
+                render();
+                onAir?.();
+                toast(`GC "${same.title}" atualizado na barra!`, 'ok');
+              } else if (onSaveBanner) onSaveBanner(item);
               else {
                 S.banners.push(item);
                 saveStudio();
                 render();
+                onAir?.();
                 toast(`Template "${base.name}" salvo e cadastrado na barra!`, 'ok');
               }
             } else {
@@ -2148,6 +2869,19 @@ export function createGcDesigner({ S, comp, modal, esc, icons, toast, saveStudio
   function fillGuest(silent = false) {
     const g = getGuest?.();
     if (!g?.name) { if (!silent) toast('Nenhum convidado no backstage.', 'err'); return false; }
+    const gt = sel();
+    if (isGt(gt)) {
+      const vals = gtValues(gt);
+      const texts = (gt.gt.fields || []).filter((f) => f.type === 'text');
+      const nameField = texts.find((f) => /name|nome/i.test(f.label)) || texts[0];
+      const roleField = texts.find((f) => /role|cargo|fun[cç][aã]o|title|t[ií]tulo/i.test(f.label)) || texts[1];
+      if (nameField) vals[nameField.id] = g.name;
+      if (roleField && (g.state?.role || g.state?.title)) vals[roleField.id] = g.state.role || g.state.title;
+      if (active && activeTplId === gt.id && comp.gt) comp.gt.values = { ...vals };
+      saveStudio();
+      renderPreview();
+      return true;
+    }
     data.name = g.name;
     data.role = g.state?.role || g.state?.title || data.role || '';
     renderPreview();
@@ -2156,9 +2890,21 @@ export function createGcDesigner({ S, comp, modal, esc, icons, toast, saveStudio
   function fillHeadline(silent = false) {
     const t = getHeadline?.();
     if (!t) { if (!silent) toast('Nenhuma manchete de RSS disponível.', 'err'); return false; }
+    const gt = sel();
+    if (isGt(gt)) {
+      const vals = gtValues(gt);
+      const texts = (gt.gt.fields || []).filter((f) => f.type === 'text');
+      const f = texts.find((x) => /headline|manchete|texto|title|t[ií]tulo/i.test(x.label)) || texts[0];
+      if (f) vals[f.id] = t;
+      if (active && activeTplId === gt.id && comp.gt) comp.gt.values = { ...vals };
+      saveStudio();
+      renderPreview();
+      return true;
+    }
     data.headline = t;
     if (!data.name) data.name = t;
     renderPreview();
+    liveUpdate();
     return true;
   }
   function onGuestJoin(g) {
@@ -2166,7 +2912,7 @@ export function createGcDesigner({ S, comp, modal, esc, icons, toast, saveStudio
     if (sel()?.takeGuest && !active && g?.name) apply();
   }
   function onHeadline(t) {
-    if (sel()?.autoRss && t && t !== data.headline) { data.headline = t; renderPreview(); }
+    if (sel()?.autoRss && t && t !== data.headline) { data.headline = t; renderPreview(); liveUpdate(); }
     if (sel()?.takeRss && !active && t) apply();
   }
 
@@ -2230,11 +2976,19 @@ export function createGcDesigner({ S, comp, modal, esc, icons, toast, saveStudio
       return;
     }
     if (active && activeTplId === id) stop();
+    const linkedToDelete = (S.banners || []).filter((b) => b.tplId === id);
+    if (linkedToDelete.some((b) => S.activeBanner === b.id)) {
+      try { comp.hideBanner(); } catch {}
+      S.activeBanner = null;
+      S.activeBannerTitle = null;
+    }
+    S.banners = (S.banners || []).filter((b) => b.tplId !== id);
     S.gcTemplates = S.gcTemplates.filter((x) => x.id !== id || x.builtin);
     if (selId === id) selId = S.gcTemplates[0]?.id;
     if (S.brand.lastGcTemplate === id) S.brand.lastGcTemplate = selId;
     saveStudio();
     after?.();
+    onAir?.();
     render();
     toast(`Template “${t.name}” excluído`, 'ok');
   }
@@ -2253,6 +3007,28 @@ export function createGcDesigner({ S, comp, modal, esc, icons, toast, saveStudio
     if (ok) deleteTemplateNow(id, after);
   }
 
+  function duplicateTemplate(id) {
+    const src = S.gcTemplates.find((t) => t.id === id);
+    if (!src) return;
+    const copy = cloneDeep(src);
+    copy.id = uid();
+    copy.name = `${src.name} (cópia)`;
+    copy.builtin = false;
+    copy.fav = false;
+    delete copy.packId;
+    delete copy.packName;
+    delete copy.packVersion;
+    copy.packKey = undefined;
+    const at = S.gcTemplates.indexOf(src);
+    S.gcTemplates.splice(at + 1, 0, copy);
+    selId = copy.id;
+    previewStart = performance.now();
+    S.brand.lastGcTemplate = copy.id;
+    saveStudio();
+    render();
+    toast(`Título “${src.name}” duplicado.`, 'ok');
+  }
+
   function galleryHtml() {
     return `<div class="gf-gallery">
       <div class="gf-gallery-head">
@@ -2268,6 +3044,7 @@ export function createGcDesigner({ S, comp, modal, esc, icons, toast, saveStudio
             <div class="gf-card-acts">
               <button class="btn primary sm" data-gf-use="${escAttr(t.id)}">Usar</button>
               <button class="btn ghost sm" data-gf-edit="${escAttr(t.id)}">Editar</button>
+              <button class="btn ghost sm" data-gf-dup="${escAttr(t.id)}" title="Duplicar">⧉</button>
               ${t.builtin ? '' : `<button class="btn danger sm gf-del" data-gf-del="${escAttr(t.id)}" title="Excluir template" aria-label="Excluir template ${escAttr(t.name)}">${icons.trash || '🗑'}</button>`}
             </div>
           </div>
@@ -2281,8 +3058,9 @@ export function createGcDesigner({ S, comp, modal, esc, icons, toast, saveStudio
       const t = S.gcTemplates.find((x) => x.id === cv.dataset.gfThumb);
       if (t) drawThumb(cv, t);
     });
-    p.querySelector('#gf-new-tpl')?.addEventListener('click', () => openDesigner(null));
+    p.querySelector('#gf-new-tpl')?.addEventListener('click', newTemplateWizard);
     p.querySelectorAll('[data-gf-edit]').forEach((b) => b.addEventListener('click', () => openDesigner(b.dataset.gfEdit)));
+    p.querySelectorAll('[data-gf-dup]').forEach((b) => b.addEventListener('click', () => duplicateTemplate(b.dataset.gfDup)));
     p.querySelectorAll('[data-gf-del]').forEach((b) => b.addEventListener('click', () => confirmDeleteTemplate(b.dataset.gfDel)));
     p.querySelectorAll('[data-gf-use]').forEach((b) => b.addEventListener('click', () => {
       selectTemplate(b.dataset.gfUse);
@@ -2293,11 +3071,12 @@ export function createGcDesigner({ S, comp, modal, esc, icons, toast, saveStudio
   function selectTemplate(id) {
     if (!S.gcTemplates.some((t) => t.id === id)) return false;
     selId = id;
+    previewStart = performance.now();
     S.brand.lastGcTemplate = id;
     saveStudio();
     renderPreview();
     return true;
   }
 
-  return { operatorHtml, bind, openDesigner, renderPreview, stop, onGuestJoin, onHeadline, galleryHtml, bindGallery, selectTemplate, fillGuest, fillHeadline };
+  return { operatorHtml, bind, openDesigner, renderPreview, stop, onGuestJoin, onHeadline, galleryHtml, bindGallery, selectTemplate, fillGuest, fillHeadline, importGt: openGtImporter, packsHtml, bindPacks };
 }

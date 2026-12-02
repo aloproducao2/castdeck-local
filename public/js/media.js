@@ -31,23 +31,271 @@ async function tryGetVideo(constraints, retryTransient = true) {
   }
 }
 
+export function cleanDirectShowName(label = '') {
+  return String(label || '')
+    .replace(/^dshow:/i, '')
+    .replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)\s*$/i, '')
+    .trim();
+}
+
+// Placas DirectShow puras ou WDM (Blackmagic/DeckLink/UltraStudio/Intensity): o Chromium usa Media Foundation,
+// não reconhece MEDIASUBTYPE_HDYC (forçando 720x486 -> tela preta) e oculta filtros DeckLink.
+export function isDirectShowCaptureCard(label = '', deviceId = '') {
+  return String(deviceId || '').startsWith('dshow:') || /blackmagic wdm|decklink|ultrastudio|intensity|wdm capture|wm capture/i.test(String(label || ''));
+}
+
+export function isCaptureCard(label = '', deviceId = '') {
+  return isDirectShowCaptureCard(label, deviceId) || /blackmagic|atem|web presenter|elgato|cam link|magewell|avermedia/i.test(String(label || ''));
+}
+
+const isLocalHostOrigin = () =>
+  typeof window !== 'undefined' && /^(localhost|127\.0\.0\.1|\[::1\])$/i.test(window.location.hostname || '');
+
+function waitStreamHasFrame(stream, timeoutMs = 1800) {
+  return new Promise((resolve) => {
+    const track = stream?.getVideoTracks?.()[0];
+    if (!track || track.readyState === 'ended') return resolve(false);
+    const v = document.createElement('video');
+    v.muted = true;
+    v.playsInline = true;
+    v.srcObject = stream;
+    let settled = false;
+    const finish = (ok) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      v.onloadeddata = null;
+      v.onplaying = null;
+      v.oncanplay = null;
+      try { v.srcObject = null; } catch {}
+      resolve(ok);
+    };
+    const check = () => {
+      if (v.readyState >= 2 && v.videoWidth > 0) finish(true);
+    };
+    v.onloadeddata = check;
+    v.onplaying = check;
+    v.oncanplay = check;
+    v.play?.().catch(() => {});
+    const timer = setTimeout(() => finish(v.readyState >= 2 && v.videoWidth > 0), timeoutMs);
+  });
+}
+
+// Abre a placa via servidor local (FFmpeg DirectShow -> MJPEG em /capture-ws -> <canvas> MediaStream).
+export function openServerCaptureStream({ deviceName, deviceId = '', quality = '1080', mode = 'auto' } = {}) {
+  const cleanName = cleanDirectShowName(deviceName || deviceId);
+  const effId = deviceId || ('dshow:' + cleanName);
+  const effQuality = quality === '480' ? '720' : (quality || '1080');
+  const effMode = mode || 'auto';
+  return new Promise((resolve, reject) => {
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const q = new URLSearchParams({ device: cleanName, quality: effQuality, mode: effMode });
+    const ws = new WebSocket(`${proto}//${window.location.host}/capture-ws?${q.toString()}`);
+    ws.binaryType = 'arraybuffer';
+
+    const canvas = document.createElement('canvas');
+    canvas.width = 1920;
+    canvas.height = 1080;
+    const ctx = canvas.getContext('2d', { alpha: false });
+    const stream = canvas.captureStream(30);
+    const track = stream.getVideoTracks()[0];
+
+    let metaFps = 30;
+    let settled = false;
+    let cleaned = false;
+    let decoding = false;
+    let pendingBlob = null;
+    let lastBmp = null;
+    let lastFrameAt = 0;
+    let keepAliveTimer = null;
+
+    if (track) {
+      const origGetSettings = track.getSettings.bind(track);
+      track.getSettings = () => ({
+        ...origGetSettings(),
+        deviceId: effId,
+        width: canvas.width,
+        height: canvas.height,
+        frameRate: metaFps,
+      });
+    }
+
+    const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
+      pendingBlob = null;
+      clearTimeout(bootTimer);
+      if (keepAliveTimer) {
+        clearInterval(keepAliveTimer);
+        keepAliveTimer = null;
+      }
+      if (lastBmp) {
+        try { lastBmp.close?.(); } catch {}
+        lastBmp = null;
+      }
+      try { ws.close(); } catch {}
+      try { stream.getTracks().forEach((t) => origStopMap.get(t)?.()); } catch {}
+    };
+    const origStopMap = new Map();
+    if (track) {
+      origStopMap.set(track, track.stop.bind(track));
+      track.stop = cleanup;
+    }
+
+    const fail = (err) => {
+      if (!settled) {
+        settled = true;
+        cleanup();
+        reject(err instanceof Error ? err : new Error(String(err || 'Falha na placa de captura')));
+      } else {
+        cleanup();
+      }
+    };
+
+    const bootTimer = setTimeout(() => {
+      fail(new Error(`A placa "${cleanName}" não enviou vídeo a tempo.`));
+    }, 20000);
+
+    keepAliveTimer = setInterval(() => {
+      if (cleaned || !ctx || !lastBmp || Date.now() - lastFrameAt < 200) return;
+      try {
+        ctx.drawImage(lastBmp, 0, 0, canvas.width, canvas.height);
+        track?.requestFrame?.();
+      } catch {}
+    }, 250);
+
+    const decodeNext = async (blob) => {
+      if (cleaned) return;
+      if (decoding) {
+        pendingBlob = blob;
+        return;
+      }
+      decoding = true;
+      try {
+        const bmp = await createImageBitmap(blob);
+        if (!cleaned && ctx) {
+          if (bmp.width && bmp.height && (canvas.width !== bmp.width || canvas.height !== bmp.height)) {
+            canvas.width = bmp.width;
+            canvas.height = bmp.height;
+          }
+          ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+          track?.requestFrame?.();
+          if (lastBmp && lastBmp !== bmp) {
+            try { lastBmp.close?.(); } catch {}
+          }
+          lastBmp = bmp;
+          lastFrameAt = Date.now();
+          if (!settled) {
+            settled = true;
+            clearTimeout(bootTimer);
+            resolve(stream);
+          }
+        } else {
+          bmp.close?.();
+        }
+      } catch {
+      } finally {
+        decoding = false;
+        if (pendingBlob && !cleaned) {
+          const next = pendingBlob;
+          pendingBlob = null;
+          decodeNext(next);
+        }
+      }
+    };
+
+    ws.onmessage = (ev) => {
+      if (cleaned) return;
+      if (typeof ev.data === 'string') {
+        try {
+          const msg = JSON.parse(ev.data);
+          if (msg.type === 'meta') {
+            if (msg.width > 0 && msg.height > 0) {
+              canvas.width = msg.width;
+              canvas.height = msg.height;
+            }
+            if (msg.fps > 0) metaFps = Math.min(30, Math.round(msg.fps) || 30);
+          } else if (msg.type === 'error') {
+            fail(new Error(msg.message || 'Falha ao capturar a placa DirectShow.'));
+          }
+        } catch {}
+        return;
+      }
+      decodeNext(new Blob([ev.data], { type: 'image/jpeg' }));
+    };
+
+    ws.onerror = () => fail(new Error(`Não foi possível abrir "${cleanName}" via DirectShow.`));
+    ws.onclose = () => {
+      if (!settled) fail(new Error(`Conexão com "${cleanName}" encerrada antes do primeiro quadro.`));
+      else cleanup();
+    };
+  });
+}
+
 export async function getCamera(deviceId, quality = '720', opts = {}) {
-  const { strict = false, facingMode = '' } = opts || {};
+  const { strict = false, facingMode = '', label = '', native = false, mode = '' } = opts || {};
   const sizes = { 1080: [1920, 1080], 720: [1280, 720], 480: [854, 480] };
   const [w, hh] = sizes[quality] || sizes[720];
   const base = { width: { ideal: w }, height: { ideal: hh }, frameRate: { ideal: 30 } };
 
+  // Descobre o nome real do hardware em cache (necessário quando quem chama passa só deviceId).
+  let camEntry = deviceId ? deviceCache.cams.find((c) => c.deviceId === deviceId) : null;
+  if (deviceId && !camEntry && !deviceCache.at) {
+    await listDevices({ cached: true }).catch(() => {});
+    camEntry = deviceCache.cams.find((c) => c.deviceId === deviceId) || null;
+  }
+  const hwLabel = camEntry?.dshowName || camEntry?.label || label || '';
+  const dshowOnly = native || isDirectShowCaptureCard(hwLabel, deviceId);
+  const captureCard = dshowOnly || isCaptureCard(hwLabel, deviceId);
+  const effectiveMode = mode || (!['1080', '720', '480'].includes(String(quality || '')) ? String(quality) : 'auto');
+
+  if (dshowOnly && isLocalHostOrigin() && (hwLabel || String(deviceId || '').startsWith('dshow:'))) {
+    const devName = cleanDirectShowName(hwLabel || deviceId);
+    return openServerCaptureStream({ deviceName: devName, deviceId: deviceId || ('dshow:' + devName), quality, mode: effectiveMode });
+  }
+
+  if (deviceId && dshowOnly) {
+    return tryGetVideo({ deviceId: { exact: deviceId } }, false);
+  }
+
   if (deviceId) {
+    const reqConstraints = captureCard && quality === '720'
+      ? { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 }, deviceId: { exact: deviceId } }
+      : { ...base, deviceId: { exact: deviceId } };
     try {
-      return await tryGetVideo({ ...base, deviceId: { exact: deviceId } }, true);
+      const stream = await tryGetVideo(reqConstraints, true);
+      if (captureCard && isLocalHostOrigin()) {
+        const hasFrame = await waitStreamHasFrame(stream, 1800);
+        if (!hasFrame) {
+          stream.getTracks().forEach((t) => t.stop());
+          await sleep(250);
+          const devName = cleanDirectShowName(hwLabel || stream.getVideoTracks?.()[0]?.label || deviceId);
+          return openServerCaptureStream({ deviceName: devName, deviceId, quality, mode: effectiveMode });
+        }
+      }
+      return stream;
     } catch (err) {
       if (err?.name === 'NotAllowedError' || err?.name === 'SecurityError') throw err;
       // Alguns drivers/câmeras recusam resolução/fps ideais quando `deviceId` é exact:
       // tenta abrir o aparelho exato sem restringir resolução antes de desistir dele.
       try {
-        return await tryGetVideo({ deviceId: { exact: deviceId } }, false);
+        const stream = await tryGetVideo({ deviceId: { exact: deviceId } }, false);
+        if (captureCard && isLocalHostOrigin()) {
+          const hasFrame = await waitStreamHasFrame(stream, 1800);
+          if (!hasFrame) {
+            stream.getTracks().forEach((t) => t.stop());
+            await sleep(250);
+            const devName = cleanDirectShowName(hwLabel || stream.getVideoTracks?.()[0]?.label || deviceId);
+            return openServerCaptureStream({ deviceName: devName, deviceId, quality, mode: effectiveMode });
+          }
+        }
+        return stream;
       } catch (relaxedErr) {
         if (relaxedErr?.name === 'NotAllowedError' || relaxedErr?.name === 'SecurityError') throw relaxedErr;
+        if (captureCard && isLocalHostOrigin() && hwLabel) {
+          const devName = cleanDirectShowName(hwLabel);
+          return openServerCaptureStream({ deviceName: devName, deviceId, quality, mode: effectiveMode });
+        }
         if (strict) throw relaxedErr;
       }
     }
@@ -147,11 +395,30 @@ export async function getTab() {
   });
 }
 
-let deviceCache = { cams: [], mics: [], speakers: [], at: 0 };
+let deviceCache = { cams: [], mics: [], speakers: [], dshowDevices: [], dshowAudio: [], at: 0 };
 let deviceRequest = null;
 
 export function cachedDevices() {
   return deviceCache;
+}
+
+async function fetchCaptureDevices() {
+  if (!isLocalHostOrigin()) return { devices: [], audioDevices: [] };
+  const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = ctl ? setTimeout(() => ctl.abort(), 2500) : null;
+  try {
+    const r = await fetch('/api/capture/devices', { cache: 'no-store', signal: ctl?.signal });
+    if (!r.ok) return { devices: [], audioDevices: [] };
+    const j = await r.json();
+    return {
+      devices: Array.isArray(j?.devices) ? j.devices : [],
+      audioDevices: Array.isArray(j?.audioDevices) ? j.audioDevices : [],
+    };
+  } catch {
+    return { devices: [], audioDevices: [] };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 export async function listDevices({ cached = false } = {}) {
@@ -163,7 +430,10 @@ export async function listDevices({ cached = false } = {}) {
   if (deviceRequest) return deviceRequest;
   deviceRequest = (async () => {
     try {
-      const all = await navigator.mediaDevices.enumerateDevices();
+      const [all, cap] = await Promise.all([
+        navigator.mediaDevices.enumerateDevices(),
+        fetchCaptureDevices(),
+      ]);
       const uniq = (kind) => {
         const seen = new Set();
         return all.filter((d) => {
@@ -172,7 +442,52 @@ export async function listDevices({ cached = false } = {}) {
           return true;
         });
       };
-      const out = { cams: uniq('videoinput'), mics: uniq('audioinput'), speakers: uniq('audiooutput'), at: Date.now() };
+      const rawCams = uniq('videoinput');
+      const dshowDevices = cap.devices || [];
+      const dshowByName = new Map(dshowDevices.map((d) => [d.name.toLowerCase(), d]));
+      const seenNames = new Set();
+      const hasLabels = rawCams.some((c) => !!c.label);
+      const cams = rawCams.map((d) => {
+        const clean = cleanDirectShowName(d.label).toLowerCase();
+        if (clean) seenNames.add(clean);
+        const match = clean ? dshowByName.get(clean) : null;
+        return {
+          deviceId: d.deviceId,
+          groupId: d.groupId || '',
+          kind: 'videoinput',
+          label: d.label || '',
+          dshowName: match?.name || '',
+          pairedAudio: match?.pairedAudio || '',
+          isBlackmagic: !!(match?.isBlackmagic || isDirectShowCaptureCard(d.label, d.deviceId)),
+        };
+      });
+      // Filtros DirectShow puros (ex.: DeckLink Video Capture) não aparecem no Media Foundation do Chromium.
+      // Adiciona placas Blackmagic sempre e, após permissão concedida, outros dispositivos DirectShow ocultos.
+      for (const d of dshowDevices) {
+        const key = d.name.toLowerCase();
+        if (seenNames.has(key)) continue;
+        if (!d.isBlackmagic && !hasLabels) continue;
+        seenNames.add(key);
+        cams.push({
+          deviceId: d.native ? ('decklink:' + d.nativeIndex) : ('dshow:' + d.name),
+          groupId: '',
+          kind: 'videoinput',
+          label: d.name,
+          dshowName: d.name,
+          pairedAudio: d.pairedAudio || '',
+          isBlackmagic: !!d.isBlackmagic,
+          native: !!d.native,
+          nativeIndex: d.nativeIndex | 0,
+        });
+      }
+      const out = {
+        cams,
+        mics: uniq('audioinput'),
+        speakers: uniq('audiooutput'),
+        dshowDevices,
+        dshowAudio: cap.audioDevices || [],
+        at: Date.now(),
+      };
       deviceCache = out;
       return out;
     } catch (e) {
@@ -427,7 +742,8 @@ export function lobby({ mount, title, subtitle, askName = true, defaultName = ''
       camStream = null;
       loading(true, typeof title === 'string' ? title : 'Trocando de câmera…', true);
       try {
-        const stream = await getCamera(camSel.value || undefined, qSel.value);
+        const lbl = camSel.selectedOptions[0]?.textContent || '';
+        const stream = await getCamera(camSel.value || undefined, qSel.value, { label: lbl });
         if (req !== camReq) {
           stream.getTracks().forEach((t) => t.stop());
           return;
@@ -545,6 +861,11 @@ export function lobby({ mount, title, subtitle, askName = true, defaultName = ''
     const mediaPromise = (async () => {
       const initReq = camReq;
       loading(true, 'Carregando câmeras…', true);
+      await listDevices({ cached: true }).catch(() => {});
+      const targetEntry = prefs.camId
+        ? deviceCache.cams.find((c) => c.deviceId === prefs.camId)
+        : deviceCache.cams[0];
+      const useServerDirect = !!(targetEntry && isDirectShowCaptureCard(targetEntry.dshowName || targetEntry.label, targetEntry.deviceId) && isLocalHostOrigin());
       const ideal = (id) => (id ? { deviceId: { ideal: id } } : {});
       const sz = { 1080: [1920, 1080], 720: [1280, 720], 480: [854, 480] }[qSel.value] || [1280, 720];
       const pAudio = !rawMic();
@@ -552,20 +873,50 @@ export function lobby({ mount, title, subtitle, askName = true, defaultName = ''
       const audioC = { ...ideal(prefs.micId), echoCancellation: pAudio, noiseSuppression: pAudio, autoGainControl: pAudio, channelCount: 1 };
       const combined = () => navigator.mediaDevices.getUserMedia({ video: videoC, audio: audioC });
       let first = null;
-      try {
-        first = await combined();
-      } catch (firstErr) {
-        // Uma falha passageira de driver é comum com muitas câmeras/microfones.
-        // Tenta de novo uma vez antes de separar vídeo e áudio (cada nova chamada custa).
-        if (firstErr?.name !== 'NotAllowedError' && firstErr?.name !== 'SecurityError') {
-          await sleep(350);
-          try { first = await combined(); } catch {}
+      if (useServerDirect) {
+        const parts = await Promise.allSettled([
+          getCamera(targetEntry.deviceId, qSel.value, { label: targetEntry.dshowName || targetEntry.label }),
+          navigator.mediaDevices.getUserMedia({ audio: audioC }),
+        ]);
+        first = new MediaStream(parts.flatMap((p) => (p.status === 'fulfilled' && p.value ? p.value.getTracks() : [])));
+        const denied = parts.find((p) => p.status === 'rejected');
+        if (denied && !first.getTracks().length) err.textContent = 'Não foi possível abrir câmera/microfone: ' + denied.reason.message;
+      } else {
+        try {
+          first = await combined();
+        } catch (firstErr) {
+          // Uma falha passageira de driver é comum com muitas câmeras/microfones.
+          // Tenta de novo uma vez antes de separar vídeo e áudio (cada nova chamada custa).
+          if (firstErr?.name !== 'NotAllowedError' && firstErr?.name !== 'SecurityError') {
+            await sleep(350);
+            try { first = await combined(); } catch {}
+          }
+          if (!first) {
+            const parts = await Promise.allSettled([
+              prefs.camId ? getCamera(prefs.camId, qSel.value) : navigator.mediaDevices.getUserMedia({ video: videoC }),
+              navigator.mediaDevices.getUserMedia({ audio: audioC }),
+            ]);
+            first = new MediaStream(parts.flatMap((p) => (p.status === 'fulfilled' && p.value ? p.value.getTracks() : [])));
+            const denied = parts.find((p) => p.status === 'rejected');
+            if (denied && !first.getTracks().length) err.textContent = 'Permita o acesso à câmera e ao microfone: ' + denied.reason.message;
+          }
         }
-        if (!first) {
-          const parts = await Promise.allSettled([navigator.mediaDevices.getUserMedia({ video: videoC }), navigator.mediaDevices.getUserMedia({ audio: audioC })]);
-          first = new MediaStream(parts.flatMap((p) => (p.status === 'fulfilled' ? p.value.getTracks() : [])));
-          const denied = parts.find((p) => p.status === 'rejected');
-          if (denied && !first.getTracks().length) err.textContent = 'Permita o acesso à câmera e ao microfone: ' + denied.reason.message;
+        // Na 1ª abertura sem camId salvo, o navegador pode escolher "Blackmagic WDM Capture" como padrão.
+        // Solta a track WDM e reabre via servidor DirectShow para evitar a prévia em branco/preta.
+        const vt = first?.getVideoTracks?.()[0];
+        if (vt && isDirectShowCaptureCard(vt.label, vt.getSettings?.().deviceId) && isLocalHostOrigin()) {
+          const id = vt.getSettings?.().deviceId || '';
+          const lbl = vt.label || '';
+          first.removeTrack(vt);
+          vt.stop();
+          await sleep(200);
+          try {
+            const srv = await getCamera(id, qSel.value, { label: lbl });
+            const st = srv?.getVideoTracks?.()[0];
+            if (st) first.addTrack(st);
+          } catch (capErr) {
+            err.textContent = 'Placa de captura: ' + capErr.message;
+          }
         }
       }
       if (initReq !== camReq) {

@@ -1076,3 +1076,216 @@
 /* "9:16": manda o vídeo do Pad para a saída vertical (ligado por padrão) */
 .pad-mini-act.pad-v-act { font-weight: 700; letter-spacing: -.02em; font-size: 10px; }
 .pad-mini-act.pad-v-act.on { color: #3ddc97; background: rgba(61,220,151,.14); }
+
+/* Painel interno: a��es externas e op��es avan�adas menos polu�das */
+.music-head-acts{display:flex;align-items:center;gap:4px;flex:none;margin-left:auto}
+.music-head-acts .btn{min-height:26px;height:26px;padding:0 7px;font-size:10.5px;white-space:nowrap}
+.music-adv{border:1px solid var(--line);border-radius:10px;background:var(--bg-2);margin:2px 0 8px}
+.music-adv>summary{list-style:none;cursor:pointer;padding:8px 10px;font:700 11px var(--font);color:var(--text-1);display:flex;align-items:center;gap:6px;user-select:none}
+.music-adv>summary::-webkit-details-marker{display:none}
+.music-adv>summary:before{content:'?';color:var(--accent-text);font-size:10px}
+.music-adv[open]>summary:before{content:'?'}
+.music-adv>summary:hover{color:var(--text-0);background:#ffffff06;border-radius:9px}
+.music-adv .music-monitor,.music-adv .music-monitor-hint,.music-adv .music-modes{padding-left:10px;padding-right:10px}
+.music-adv .music-modes{padding-bottom:8px}
+
+/* Pad externo: barra de posi��o da trilha */
+.pad-amb-seek{display:flex;align-items:center;gap:8px;min-width:0}
+.pad-amb-seek input[type=range]{flex:1;min-width:0;accent-color:var(--accent);height:16px;cursor:pointer}
+.pad-amb-seek b{flex:none;min-width:42px;text-align:right;font:700 10.5px var(--mono, ui-monospace, monospace);color:var(--text-1)}
+
+/* Pad externo (celular): trilha em largura total, sem estourar a tela */
+.pad-rem-app{max-width:100vw;overflow-x:hidden}
+.pad-rem-ambient{overflow:hidden}
+.pad-rem-ambient .pad-amb-line1{flex-wrap:wrap;row-gap:2px}
+.pad-rem-ambient .pad-amb-line1 .pad-amb-name{flex:1 1 120px}
+.pad-rem-ambient .pad-amb-time{flex:none;margin-left:auto}
+.pad-rem-ambient .pad-amb-line2{flex-wrap:wrap;gap:6px}
+.pad-rem-ambient .pad-amb-btns{flex:1 1 auto;justify-content:center}
+.pad-rem-ambient .pad-amb-btns .btn.icon{width:30px;height:30px;min-height:30px}
+.pad-rem-ambient .pad-amb-vol{flex:1 1 100%;max-width:none;min-width:0}
+.pad-rem-ambient .pad-amb-seek input[type=range]{height:22px}
+.pad-rem-ambient .pad-amb-seek b{min-width:38px}
+.pad-rem-top{max-width:100%}
+.pad-rem-title{min-width:0}
+.pad-rem-title strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pad-rem-title small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pad-rem-top-acts{flex:none}
+.pad-rem-search-row,.pad-rem-volrow,.pad-rem-switches{max-width:100%}
+@media(max-width:460px){.pad-rem-ambient .pad-amb-tag{display:none}.pad-rem-ambient .pad-amb-line2{gap:4px}.pad-rem-ambient .pad-amb-vol .pad-mute-btn{width:26px;min-width:26px}}
+
+/* Ajustes finos de largura (celular) */
+@media(max-width:460px){
+  .pad-rem-stop span:last-child{display:none}
+  .pad-rem-top-acts{gap:4px}
+  .pad-rem-switches{flex-wrap:wrap;gap:4px}
+  .pad-rem-volrow{flex-wrap:wrap}
+  .pad-rem-ambient .pad-amb-time{font-size:9.5px;max-width:96px;overflow:hidden;text-overflow:ellipsis}
+  .music-head{align-items:flex-start;flex-wrap:wrap}
+  .music-head-acts{order:3;flex:1 1 100%;justify-content:flex-end}
+  .music-head .music-status{order:2;margin-left:auto}
+}
+
+/* Mini Pad do painel lateral: compacto e leg�vel */
+.pad-timer-card:not(.active){display:flex;align-items:center;gap:10px;padding:8px 10px;background:linear-gradient(180deg,var(--bg-3),var(--bg-2))}
+.pad-timer-card:not(.active) .pad-timer-top{flex:1;min-width:0}
+.pad-timer-card:not(.active) .pad-timer-grid,
+.pad-timer-card:not(.active) .pad-now-bar,
+.pad-timer-card:not(.active) .pad-timer-acts{display:none}
+.pad-timer-card:not(.active) .pad-timer-badge{opacity:.8}
+.pad-cats{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
+.pad-cats::-webkit-scrollbar{display:none}
+.pad-cat{flex:none}
+.pad-cats .pad-cat small{font-size:9px;opacity:.65}
+.pad-cat-select{flex:1 1 110px;min-width:100px;height:28px;font-size:11px;padding:0 8px}
+.pad-mini-bar{margin-top:4px}
+.pad-mini-search{height:32px;font-size:12px}
+.pad-mini-meta{margin-top:5px;gap:12px;font-size:10.5px}
+.pad-mini-grid{gap:8px;max-height:360px;padding:2px 2px 2px 0}
+.pad-mini-tile{border-radius:10px;background:linear-gradient(160deg,var(--pad-bg,var(--bg-2)),var(--bg-2) 70%)}
+.pad-mini-trigger{padding:8px 7px 10px 9px;gap:4px}
+.pad-mini-thumb{height:58px;border:0;border-radius:8px;background:linear-gradient(135deg,color-mix(in srgb,var(--pad-hue,var(--accent)) 22%,var(--bg-2)),var(--bg-1))}
+.pad-mini-vid-ico{font-size:24px;opacity:.75}
+.pad-mini-name{font-size:11.5px;line-height:1.3}
+.pad-mini-dur{font-size:10px}
+.pad-mini-actions{width:26px;padding:4px 3px;gap:2px;background:hsl(0 0% 0% / .12)}
+.pad-mini-act{width:22px;height:22px;border-radius:6px;font-size:11px}
+.pad-mode-act{min-width:22px!important;font-size:9px!important}
+.pad-v-act{font-size:9px!important;letter-spacing:0}
+
+/* Janela externa /pad.html: refinamento visual e menos ru�do */
+.pad-win-header{padding:8px 14px;gap:10px}
+.pad-win-brand strong{font-size:13.5px;letter-spacing:-.01em}
+.pad-win-brand small{font-size:10.5px}
+.pad-win-now{max-width:420px;padding:5px 10px;text-align:left;transition:border-color .15s,background .15s}
+.pad-win-now:not(.active){display:flex;align-items:center;max-width:560px;padding:6px 10px;background:var(--bg-2)}
+.pad-win-now:not(.active) .pad-win-clocks,
+.pad-win-now:not(.active) .pad-now-bar{display:none}
+.pad-win-now:not(.active) .pad-now-top{width:100%;gap:8px}
+.pad-win-now:not(.active) .pad-win-now-name{font-size:12px;font-weight:700;color:var(--text-0)}
+.pad-win-now.active{border-color:color-mix(in srgb,var(--ok) 55%,var(--line));background:linear-gradient(180deg,color-mix(in srgb,var(--ok) 9%,var(--bg-0)),var(--bg-0))}
+.pad-win-now .pad-now-top{gap:6px}
+.pad-win-now .pad-player-acts .btn{min-height:26px;height:26px;font-size:10.5px;padding:0 8px}
+.pad-win-toolbar{padding:8px 14px;gap:6px;background:linear-gradient(180deg,var(--bg-2),var(--bg-1))}
+.pad-search-wrap .input{height:34px;font-size:12.5px}
+.pad-view-btns{gap:4px}
+.pad-view-btns .btn{min-height:30px;font-size:11px;padding:0 9px}
+.pad-win-cats{display:flex;align-items:center;gap:5px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding:1px 0}
+.pad-win-cats::-webkit-scrollbar{display:none}
+.pad-win-cats .pad-cat{flex:none;height:27px;padding:0 9px;font-size:10.5px}
+.pad-win-cats .pad-cat-select{flex:0 1 200px;min-width:130px;height:27px;font-size:11px}
+.pad-cat-sum{flex:none;font-size:10px;color:var(--text-2);white-space:nowrap;margin-left:2px}
+.pad-win-switches{gap:6px}
+.pad-pill-chk{padding:3px 8px;font-size:10.5px;background:var(--bg-1)}
+.pad-win-vol-row{gap:6px;padding-top:2px;border-top:1px solid var(--line);margin-top:1px}
+.pad-win-vol-row .btn{min-height:28px;font-size:10.5px}
+.pad-win-main{padding:12px 14px 20px}
+.pad-groups-wrap{gap:8px}
+.pad-group{border-radius:11px;overflow:hidden}
+.pad-group.is-empty{opacity:.78}
+.pad-group.is-empty .pad-group-grid{display:none}
+.pad-group.is-empty .pad-group-head{padding:7px 10px;border-bottom:0}
+.pad-group.is-empty .pad-group-empty{display:none}
+.pad-group-head{padding:8px 10px}
+.pad-group.is-empty .pad-group-title{color:var(--text-2)}
+.pad-grid{gap:8px;grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+.pad-card{min-height:108px}
+.pad-empty-state{grid-column:1/-1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:42px 20px;border:1px dashed var(--line-strong);border-radius:14px;background:linear-gradient(180deg,var(--bg-2),var(--bg-1));text-align:center}
+.pad-empty-state .pad-empty-ico{font-size:34px;filter:grayscale(.2)}
+.pad-empty-state b{font-size:15px}
+.pad-empty-state p{margin:0;color:var(--text-2);font-size:12px;max-width:420px}
+.pad-empty-acts{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:4px}
+.pad-win-top-acts .btn{min-height:30px;font-size:11px}
+
+/* ===== Pad: layout operacional estável ===== */
+/* O player não pode mudar a altura do cabeçalho nem empurrar botões/grupos. */
+.pad-win-header{min-height:74px;flex-wrap:nowrap}
+.pad-win-now,
+.pad-win-now:not(.active){
+  flex:0 0 400px;
+  width:400px;
+  max-width:400px;
+  min-width:280px;
+  min-height:72px;
+  display:flex;
+  flex-direction:column;
+  align-items:stretch;
+  justify-content:center;
+  padding:5px 10px;
+  text-align:left;
+  background:var(--bg-0);
+}
+.pad-win-now:not(.active) .pad-win-clocks,
+.pad-win-now:not(.active) .pad-now-bar{display:grid}
+.pad-win-now:not(.active) .pad-now-bar{display:block}
+.pad-win-now .pad-now-top{width:100%}
+.pad-win-now .pad-win-now-name{font-size:11.5px}
+.pad-win-now:not(.active) .pad-win-now-name{color:var(--text-1);font-weight:600}
+
+/* Painel interno: timer sempre com a mesma cara/altura. */
+.pad-timer-card,
+.pad-timer-card:not(.active){
+  display:block;
+  min-height:112px;
+  padding:9px 10px;
+  background:var(--bg-2);
+}
+.pad-timer-card:not(.active) .pad-timer-top{flex:none}
+.pad-timer-card:not(.active) .pad-timer-grid{display:grid}
+.pad-timer-card:not(.active) .pad-now-bar{display:block}
+.pad-timer-card:not(.active) .pad-timer-acts{display:flex}
+.pad-timer-card:not(.active) .pad-timer-badge{opacity:1}
+
+/* Nomes mais legíveis nos botões. */
+.pad-grid{gap:8px;grid-template-columns:repeat(auto-fill,minmax(166px,1fr))}
+.pad-card{min-height:118px}
+.pad-card-name{-webkit-line-clamp:3;line-height:1.25}
+
+/* Lista da trilha no Pad externo (layout dividido). */
+.pad-win-content{display:flex;flex:1;min-height:0;min-width:0}
+.pad-win-content>.pad-win-main{flex:1;min-width:0}
+.pad-win-tracklist{
+  display:none;
+  flex:0 0 340px;
+  min-width:280px;
+  flex-direction:column;
+  min-height:0;
+  border-left:1px solid var(--line);
+  background:linear-gradient(180deg,var(--bg-2),var(--bg-1));
+}
+.pad-win-root.tracklist-open .pad-win-tracklist{display:flex}
+.pad-tl-head{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line);flex:none}
+.pad-tl-head strong{font-size:13px;color:var(--text-0)}
+.pad-tl-count{font:700 10px var(--mono,ui-monospace,monospace);color:var(--text-2);padding:1px 6px;border:1px solid var(--line);border-radius:999px}
+.pad-tl-head .btn{margin-left:auto}
+.pad-tl-now{padding:9px 12px;border-bottom:1px solid var(--line);flex:none}
+.pad-tl-meta{display:flex;flex-direction:column;gap:2px;min-width:0;margin-bottom:7px}
+.pad-tl-meta strong{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pad-tl-meta small{font:600 10px var(--mono,ui-monospace,monospace);color:var(--text-2)}
+.pad-tl-controls{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.pad-tl-controls .btn{min-height:28px;font-size:10.5px}
+.pad-tl-list{flex:1;min-height:0;overflow:auto;padding:7px}
+.pad-tl-row{display:flex;align-items:center;gap:6px;width:100%;padding:6px;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--text-1);text-align:left;cursor:pointer}
+.pad-tl-row:hover{background:var(--bg-3);border-color:var(--line)}
+.pad-tl-row.active{background:color-mix(in srgb,var(--accent) 14%,var(--bg-2));border-color:color-mix(in srgb,var(--accent) 50%,var(--line));color:var(--text-0)}
+.pad-tl-row.playing .pad-tl-play{color:var(--ok)}
+.pad-tl-num{flex:none;width:20px;text-align:center;font:700 9.5px var(--mono,ui-monospace,monospace);color:var(--text-2)}
+.pad-tl-play{flex:none;width:24px;height:24px;border:1px solid var(--line);border-radius:7px;background:var(--bg-2);color:var(--text-1);cursor:pointer}
+.pad-tl-play:hover{color:var(--accent-text);border-color:var(--accent)}
+.pad-tl-meta-row{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1}
+.pad-tl-meta-row strong{font-size:11px;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pad-tl-meta-row small{font:600 9px var(--mono,ui-monospace,monospace);color:var(--text-2)}
+.pad-tl-moves{display:flex;gap:2px;flex:none}
+.pad-tl-moves button{width:20px;height:22px;border:1px solid var(--line);border-radius:5px;background:var(--bg-2);color:var(--text-2);cursor:pointer;font-size:10px;padding:0}
+.pad-tl-moves button:hover{color:var(--text-0)}
+.pad-tl-empty{padding:18px 10px;text-align:center;font-size:11px;color:var(--text-2)}
+
+@media(max-width:1100px){
+  .pad-win-header{flex-wrap:wrap}
+  .pad-win-now,.pad-win-now:not(.active){flex:1 1 100%;width:auto;max-width:none;order:3}
+  .pad-win-tracklist{flex-basis:300px;min-width:240px}
+}
+@media(max-width:760px){
+  .pad-win-tracklist{position:fixed;inset:0 0 0 auto;z-index:20;width:min(360px,92vw);box-shadow:-18px 0 40px #0008}
+  .pad-win-root:not(.tracklist-open) .pad-win-tracklist{display:none}
+}

@@ -13,6 +13,7 @@ and multistream without a cloud subscription.
 [![Platforms](https://img.shields.io/badge/platforms-Windows%20%C2%B7%20Linux%20%C2%B7%20macOS%20%C2%B7%20Android-6f42c1)](#downloads)
 [![Node](https://img.shields.io/badge/Node-%E2%89%A520-339933)](package.json)
 [![CI](https://github.com/aloproducao2/castdeck-local/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/aloproducao2/castdeck-local/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/aloproducao2/castdeck-local?style=flat-square&color=7c5cff)](https://github.com/aloproducao2/castdeck-local/releases/latest)
 [![PRs](https://img.shields.io/badge/PRs-welcome-22c55e)](CONTRIBUTING.md)
 
 [**Download**](https://cast.flue.live/downloads.html) ·
@@ -25,6 +26,12 @@ and multistream without a cloud subscription.
 </div>
 
 ![CastDeck Local — studio with guests and switcher](https://cast.flue.live/assets/img/estudio-grade.png)
+
+## See it in action
+
+[![Watch the CastDeck English demo](https://cast.flue.live/assets/img/video-comercial-en.jpg)](https://cast.flue.live/assets/video/castdeck-comercial-en.mp4)
+
+*A short English tour of the studio, browser guests, layouts and multistream.*
 
 ## Why CastDeck
 
@@ -43,6 +50,8 @@ cameras, audio, scenes, graphics, replay and streaming — from one place.
 | Source code | closed | **auditable and modifiable** |
 
 > StreamYard is a trademark of its respective owners. This is an independent comparison, not affiliated.
+
+> ⭐ If CastDeck helps your live production, **star the repository** — it helps more creators find a free, local-first studio.
 
 ## Video call first
 
@@ -147,7 +156,9 @@ code in closed products. Third-party components keep their own licenses; see
 
 ## Status
 
-Version **2.0.16** — a more complete instant replay: the studio's **Replay** tab now works even with the console window closed (triggers, TAKE, LIVE, Save clip and speeds operate directly on the PGM), a numbered clip list with timestamps and reversible order, symmetric **Preview** and **Program** monitors, per-monitor **full screen**, resizable panels, and separate Preview/PGM windows with full quality (same image as the output) — plus frame-by-frame playout with reverse and **Smooth** in 2×/4×. **Guests who leave the call are automatically taken to cast.flue.live** (with a “Go to cast.flue.live” button). **2.0.16**: duplicate a source (full copy or crop, e.g. 4 quadrants) with double-click to stage; smart audio lowers Browser; stream key is the default destination path. Critical fix: the “videoKbps is not defined” error that blocked going live is fixed — streaming works again with NVIDIA NVENC, Intel and libx264. Also new: **co-host with tabbed panels (Live, Stage and Graphics) and instant replay**, **remote control with REV, frame step and save clip**, **buffer clips in frame-by-frame playout** and **mirror-free camera preview on the entry screen**. Keeps PIP (Libras), the Pad with pause/seek, the countdown, Longpipe effects and Wide/Medium/Close auto-reframe.
-[releases](https://github.com/aloproducao2/castdeck-local/releases).
+**Version 2.0.91** — local-first streaming with browser guests, a four-column news layout, customizable OBS/vMix-style shortcuts, Companion/API v1, live captions and NDI. Builds for Windows, Linux, macOS and Android are on the [releases](https://github.com/aloproducao2/castdeck-local/releases) page.
+
+
+If CastDeck saves you a subscription, **a star helps more creators find it**.
 
 Built by **Miguel Kallemback / flue.live**, from Brazil to the world. 🌎

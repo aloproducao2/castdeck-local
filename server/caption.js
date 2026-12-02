@@ -9,10 +9,14 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
+import crypto from 'node:crypto';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import WebSocket from 'ws';
+import { franc } from 'franc';
 import { renameRetry } from './binaries.js';
 
 // Modelos GGUF do whisper.cpp (Hugging Face, licença MIT). Tamanhos aproximados.
@@ -21,17 +25,39 @@ import { renameRetry } from './binaries.js';
 // O large-v3-turbo acertou tudo mas levou ~9 s por frase de 8 s na CPU (atrasa a live): fica para quando houver
 // aceleração por GPU no worker. O q8_0 saiu mais rápido que o q5_1 nesta CPU (menos trabalho para desempacotar).
 //   beam: busca em feixe nas frases finais · ctxMin: janela mínima do codificador · partials: parciais ao falar
+const NEMO_MODEL_URL = 'https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b/resolve/main/nemotron-3.5-asr-streaming-0.6b.q8_0.gguf';
 export const CAPTION_MODELS = {
-  equilibrado: { file: 'ggml-small-q8_0.bin', mb: 252, label: 'Equilibrado (recomendado)', beam: 1, ctxMin: 512, partials: true },
+  equilibrado: { file: 'ggml-small-q8_0.bin', mb: 252, label: 'Equilibrado (leve/rápido)', beam: 1, ctxMin: 512, partials: true },
   preciso: { file: 'ggml-medium-q8_0.bin', mb: 1420, label: 'Preciso (modelo médio, mais lento)', beam: 5, ctxMin: 1024, partials: true },
   leve: { file: 'ggml-base-q5_1.bin', mb: 57, label: 'Básico (PC fraco, menos preciso)', beam: 1, ctxMin: 512, partials: true },
   parakeet: { file: 'parakeet-ptbr', mb: 890, label: 'Parakeet pt-BR (alta precisão)', beam: 1, ctxMin: 512, partials: true },
+  nemotron: { file: 'nemotron-3.5-q8_0.gguf', mb: 708, label: 'Nemotron 3.5 ASR (NVIDIA · CPU)', beam: 1, ctxMin: 512, partials: true, engine: 'nemo', url: NEMO_MODEL_URL, sha256: '3fc991d3badad7277c11030a7519832cddaf2057aafed6d4b25147e953a070b1' },
 };
 // configurações antigas salvas no estúdio
 const MODEL_ALIAS = { qualidade: 'preciso', maximo: 'preciso' };
 const MODEL_URL = (file) => `https://huggingface.co/ggerganov/whisper.cpp/resolve/main/${file}`;
+// NeMo-Speech.cpp (Apache-2.0): runtime oficial da NVIDIA para o Nemotron 3.5 ASR.
+// O runtime (CPU, ~8,7 MB) e o GGUF (~708 MB) são baixados sob demanda, como o Whisper.
+const NEMO_RUNTIME = {
+  version: '0.3.0',
+  url: 'https://github.com/NVIDIA/NeMo-Speech.cpp/releases/download/v0.3.0/nemo-speech-0.3.0-windows-x86_64-cpu.zip',
+  sha256: '4ed9740e361e4653f56c3dce7d1e81883a1c8b831c1bd7d01567fff1130b5b05',
+};
 const HISTORY = 60; // linhas finais guardadas para quem abre o link atrasado
 const MAX_VIEWERS = 300;
+// franc devolve ISO 639-3; normalizamos para o código de idioma usado na legenda/link.
+const FRANC_TO_LANG = {
+  por: 'pt', glg: 'pt', eng: 'en', spa: 'es', fra: 'fr', deu: 'de', ita: 'it', nld: 'nl',
+  tur: 'tr', rus: 'ru', ara: 'ar', hin: 'hi', jpn: 'ja', kor: 'ko', vie: 'vi', ukr: 'uk',
+  pol: 'pl', swe: 'sv', ces: 'cs', nob: 'nb', dan: 'da', bul: 'bg', fin: 'fi', hrv: 'hr',
+  slk: 'sk', zho: 'zh', hun: 'hu', ron: 'ro', est: 'et', ell: 'el', lit: 'lt', lav: 'lv',
+  mlt: 'mt', slv: 'sl', heb: 'he', tha: 'th', ind: 'id',
+};
+const TARGET_RE = /^(auto|[a-z]{2,3}(?:-[A-Za-z]{2,4})?)$/;
+const normalizeTarget = (v) => {
+  const s = String(v || '').trim();
+  return TARGET_RE.test(s) ? s : '';
+};
 
 // Dicionário embutido: vai como initial_prompt do Whisper para acertar grafia de termos comuns de live
 // (nomes, marcas, clubes, tech). Quanto mais curto e relevante, melhor o efeito; o operador ainda adiciona
@@ -48,12 +74,18 @@ export class CaptionService {
     this.deps = deps;
     this.dir = path.join(dataDir, 'models');
     this.proc = null;
+    this.nemo = null;
+    this.nemoText = '';
     this.cfg = null; // { studioId, model, lang, mode, prompt }
     this.wanted = false; // o estúdio pediu a legenda ligada (reinicia sozinho se o worker cair)
     this.state = { status: 'off', error: null, download: null, ready: false };
     this.history = []; // { id, text, lang, t }
     this.partial = null;
     this.lastFinalText = ''; // para remover palavras repetidas entre segmentos consecutivos
+    this.detectedLangs = new Set(); // idiomas detectados no modo automático (link/legenda)
+    this.translatedLangs = new Set(); // destinos efetivamente traduzidos
+    this.lastLang = ''; // continuidade para frases curtas ambíguas (PT/ES)
+    this.trCache = new Map(); // traduções curtas já feitas
     this.speaker = null; // { id, name, at } — dica de quem fala, enviada pelo estúdio (opcional)
     this.studios = new Set(); // WebSockets dos estúdios (recebem o texto)
     this.viewers = new Set(); // SSE do link público: { res, studioId, lang }
@@ -154,14 +186,15 @@ export class CaptionService {
     if (this.dl?.file === CAPTION_MODELS[id].file) return this.dl.promise;
     if (this.dl) throw new Error('Já existe um download de modelo em andamento');
     const dest = this.modelPath(id);
+    const meta = CAPTION_MODELS[id];
     const st = (this.state.download = { id, progress: 0, error: null });
     const promise = (async () => {
       await fsp.mkdir(this.dir, { recursive: true });
       const tmp = dest + '.part';
       try {
-        const res = await fetch(MODEL_URL(CAPTION_MODELS[id].file), { redirect: 'follow' });
+        const res = await fetch(meta.url || MODEL_URL(meta.file), { redirect: 'follow' });
         if (!res.ok || !res.body) throw new Error(`download falhou (${res.status})`);
-        const total = Number(res.headers.get('content-length')) || CAPTION_MODELS[id].mb * 1048576;
+        const total = Number(res.headers.get('content-length')) || meta.mb * 1048576;
         let got = 0;
         const src = Readable.fromWeb(res.body);
         src.on('data', (c) => {
@@ -169,6 +202,11 @@ export class CaptionService {
           st.progress = Math.min(99, Math.round((got / total) * 100));
         });
         await pipeline(src, fs.createWriteStream(tmp));
+        if (meta.sha256) {
+          const hash = crypto.createHash('sha256');
+          await pipeline(fs.createReadStream(tmp), hash);
+          if (hash.digest('hex').toLowerCase() !== meta.sha256.toLowerCase()) throw new Error('checksum do modelo não confere');
+        }
         await renameRetry(tmp, dest);
         st.progress = 100;
         this.state.download = null;
@@ -186,6 +224,93 @@ export class CaptionService {
     promise.catch(() => {});
     return promise;
   }
+
+  // Runtime oficial NeMo-Speech.cpp (Windows x64 CPU) para o Nemotron.
+  // Baixado sob demanda para não engordar o instalador; fica em data/bin/nemo.
+  nemoRuntimeDir() {
+    return path.join(this.deps.binDir, 'nemo');
+  }
+
+  nemoExe() {
+    return path.join(this.nemoRuntimeDir(), 'nemo-speech.exe');
+  }
+
+  async downloadToFile(url, dest, onProgress) {
+    const res = await fetch(url, { redirect: 'follow' });
+    if (!res.ok || !res.body) throw new Error(`download falhou (${res.status})`);
+    const total = Number(res.headers.get('content-length')) || 0;
+    let got = 0;
+    const src = Readable.fromWeb(res.body);
+    src.on('data', (c) => {
+      got += c.length;
+      if (total) onProgress?.(Math.min(99, Math.round((got / total) * 100)));
+    });
+    await pipeline(src, fs.createWriteStream(dest));
+  }
+
+  async ensureNemoRuntime() {
+    if (fs.existsSync(this.nemoExe())) return this.nemoExe();
+    if (this.nemoRuntimeP) return this.nemoRuntimeP;
+    const st = (this.state.download = { id: 'nemo-runtime', progress: 0, error: null });
+    this.push({ type: 'status', ...this.info() });
+    this.nemoRuntimeP = (async () => {
+      const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'castdeck-nemo-'));
+      const zip = path.join(tmp, 'nemo.zip');
+      try {
+        await this.downloadToFile(NEMO_RUNTIME.url, zip, (p) => (st.progress = p));
+        const hash = crypto.createHash('sha256');
+        await pipeline(fs.createReadStream(zip), hash);
+        if (hash.digest('hex').toLowerCase() !== NEMO_RUNTIME.sha256) throw new Error('checksum do runtime NeMo não confere');
+        const x = path.join(tmp, 'x');
+        await fsp.mkdir(x, { recursive: true });
+        await new Promise((resolve, reject) => {
+          const p = spawn('tar', ['-xf', zip, '-C', x], { windowsHide: true, stdio: 'ignore' });
+          p.on('error', reject);
+          p.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`tar saiu com ${code}`))));
+        });
+        const findExe = async (dir) => {
+          for (const e of await fsp.readdir(dir, { withFileTypes: true })) {
+            const p = path.join(dir, e.name);
+            if (e.isDirectory()) {
+              const r = await findExe(p);
+              if (r) return r;
+            } else if (e.name.toLowerCase() === 'nemo-speech.exe') return p;
+          }
+          return null;
+        };
+        const exe = await findExe(x);
+        if (!exe) throw new Error('nemo-speech.exe não encontrado no pacote');
+        const bin = path.dirname(exe);
+        await fsp.mkdir(this.nemoRuntimeDir(), { recursive: true });
+        await fsp.cp(bin, this.nemoRuntimeDir(), { recursive: true, force: true });
+        st.progress = 100;
+        this.state.download = null;
+        this.push({ type: 'status', ...this.info() });
+        return this.nemoExe();
+      } catch (e) {
+        st.error = e.message;
+        throw e;
+      } finally {
+        await fsp.rm(tmp, { recursive: true, force: true }).catch(() => {});
+        this.nemoRuntimeP = null;
+      }
+    })();
+    return this.nemoRuntimeP;
+  }
+
+  // Porta local livre para o servidor NeMo (ele não aceita --port 0).
+  freePort() {
+    return new Promise((resolve, reject) => {
+      const s = net.createServer();
+      s.unref();
+      s.on('error', reject);
+      s.listen(0, '127.0.0.1', () => {
+        const port = s.address().port;
+        s.close(() => resolve(port));
+      });
+    });
+  }
+
 
   async downloadParakeetModel() {
     if (this.hasParakeetModel()) return this.parakeetDir();
@@ -219,11 +344,13 @@ export class CaptionService {
   async start(cfg) {
     const next = {
       studioId: String(cfg.studioId || ''),
-      model: CAPTION_MODELS[MODEL_ALIAS[cfg.model] || cfg.model] ? MODEL_ALIAS[cfg.model] || cfg.model : 'equilibrado',
-      lang: /^(auto|[a-z]{2})$/.test(cfg.lang || '') ? cfg.lang : 'pt',
+      model: CAPTION_MODELS[MODEL_ALIAS[cfg.model] || cfg.model] ? MODEL_ALIAS[cfg.model] || cfg.model : 'nemotron',
+      lang: /^(auto|[a-z]{2}(?:-[A-Za-z]{2,4})?)$/.test(cfg.lang || '') ? cfg.lang : 'auto',
       mode: ['orig', 'en', 'both'].includes(cfg.mode) ? cfg.mode : 'orig',
+      target: normalizeTarget(cfg.target),
       prompt: '',
     };
+    if (next.target && next.mode === 'orig') next.mode = 'both';
     const dict = DICTIONARIES[next.lang === 'auto' ? 'pt' : next.lang] || DICTIONARIES.pt;
     next.prompt = [dict, String(cfg.prompt || '').slice(0, 300)].filter(Boolean).join(' ').trim().slice(0, 420);
     if (!this.available()) throw new Error('A legenda ao vivo ainda não está disponível neste sistema (só Windows x64 nesta versão).');
@@ -234,9 +361,13 @@ export class CaptionService {
       this.history = [];
       this.partial = null;
       this.lastFinalText = '';
+      this.detectedLangs.clear();
+      this.translatedLangs.clear();
+      this.trCache.clear();
     }
     this.cfg = next;
     this.speaker = null;
+    this.nemoText = '';
     this.kill();
     if (next.model !== 'parakeet' && !this.hasModel(next.model)) {
       this.state.status = 'downloading';
@@ -266,6 +397,99 @@ export class CaptionService {
     }
     await this.spawnWorker();
     return this.info(next.studioId);
+  }
+
+  // ---------- idioma e tradução ----------
+  detectLang(text) {
+    try {
+      const clean = String(text || '').replace(/\s+/g, ' ').trim();
+      if (!clean) return '';
+      const lower = clean.toLowerCase();
+      // Marcas fortes: português usa ã/õ/ç/ê/ô/â; espanhol usa ñ/¿/¡.
+      if (/[ãõçêôâà]/i.test(clean)) return 'pt';
+      if (/[ñ¿¡]/i.test(clean)) return 'es';
+      const pt = ['não', 'uma', 'com', 'para', 'você', 'são', 'também', 'mais', 'isso', 'aqui', 'ao', 'da', 'do', 'das', 'dos', 'na', 'no', 'é', 'está', 'estão', 'muito', 'obrigado', 'olá', 'legenda', 'teste', 'funcionando'];
+      const es = ['el', 'los', 'las', 'una', 'con', 'por', 'que', 'está', 'este', 'esta', 'esto', 'es', 'son', 'más', 'pero', 'cuando', 'dónde', 'quién', 'cómo', 'todo', 'nada', 'sí', 'gracias', 'hola', 'muy', 'buen', 'días', 'noche', 'entonces'];
+      const words = lower.replace(/[^\p{L}\s]/gu, ' ').split(/\s+/).filter(Boolean);
+      const ptHits = words.filter((w) => pt.includes(w)).length;
+      const esHits = words.filter((w) => es.includes(w)).length;
+      if (ptHits > esHits) return 'pt';
+      if (esHits > ptHits) return 'es';
+      const code = franc(clean.slice(0, 500), { minLength: 8 });
+      const mapped = FRANC_TO_LANG[code] || (code && code !== 'und' ? code.slice(0, 2) : '');
+      // "está/funcionando/no..." é ambíguo entre PT e ES: mantém o idioma da frase anterior.
+      if (mapped === 'es' && this.lastLang === 'pt') return 'pt';
+      if (mapped === 'glg') return 'pt';
+      return mapped;
+    } catch {
+      return '';
+    }
+  }
+
+  targetFor(source) {
+    const t = normalizeTarget(this.cfg?.target);
+    if (!t) return '';
+    if (t !== 'auto') return t;
+    // "automático" = o outro lado do par EN/PT; demais idiomas vão para português.
+    if (source === 'pt' || source?.startsWith('pt-')) return 'en';
+    if (source === 'en' || source?.startsWith('en-')) return 'pt';
+    return 'pt';
+  }
+
+  async translateText(text, source, target) {
+    const clean = String(text || '').trim();
+    if (!clean || !target || target === source) return '';
+    const sl = source && source !== 'auto' ? source.split('-')[0] : 'auto';
+    const tl = target.split('-')[0];
+    if (sl === tl) return '';
+    const key = `${sl}|${tl}|${clean}`;
+    if (this.trCache.has(key)) return this.trCache.get(key);
+    try {
+      const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeURIComponent(sl)}&tl=${encodeURIComponent(tl)}&dt=t&q=${encodeURIComponent(clean)}`;
+      const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      const out = Array.isArray(data?.[0]) ? data[0].map((p) => p?.[0] || '').join('').trim() : '';
+      if (!out) throw new Error('resposta vazia');
+      if (this.trCache.size > 300) this.trCache.clear();
+      this.trCache.set(key, out);
+      return out;
+    } catch (e) {
+      this.state.error = 'Tradução online indisponível: ' + e.message;
+      this.push({ type: 'status', ...this.info() });
+      return '';
+    }
+  }
+
+  async emitTranslation(ev, source) {
+    const c = this.cfg;
+    if (!c?.target) return false;
+    const src = source || this.detectLang(ev.text) || 'auto';
+    const target = this.targetFor(src);
+    if (!target || target === src) return false;
+    const text = await this.translateText(ev.text, src, target);
+    if (!text || !this.cfg?.target || this.cfg.studioId !== c.studioId) return false;
+    this.detectedLangs.add(src);
+    if (target && target !== 'auto') this.detectedLangs.add(target);
+    this.translatedLangs.add(target);
+    this.onEvent({ type: 'final', id: ev.id, text, lang: target, translated: true, sourceLang: src });
+    return true;
+  }
+
+  langList(studioId) {
+    const c = this.cfg;
+    if (!c || c.studioId !== studioId) return [];
+    // Modo "só tradução": o link/legenda só tem o idioma de destino.
+    if (c.mode === 'en' && c.target) {
+      if (c.target !== 'auto') return [c.target];
+      return [...this.translatedLangs].filter(Boolean);
+    }
+    const langs = [];
+    const src = c.lang === 'auto' ? [...this.detectedLangs] : [c.lang];
+    for (const l of src) if (l && l !== 'auto' && !langs.includes(l)) langs.push(l);
+    if (c.target && c.target !== 'auto' && !langs.includes(c.target)) langs.push(c.target);
+    if (!langs.length) langs.push(c.lang === 'auto' ? 'pt' : c.lang);
+    return langs;
   }
 
   async spawnParakeetWorker() {
@@ -327,13 +551,173 @@ export class CaptionService {
     });
   }
 
+  async spawnNemoWorker() {
+    const c = this.cfg;
+    this.state.status = 'starting';
+    this.state.error = null;
+    this.state.ready = false;
+    this.push({ type: 'status', ...this.info() });
+    let exe;
+    try {
+      exe = await this.ensureNemoRuntime();
+    } catch (e) {
+      this.state.status = 'error';
+      this.state.error = 'Não foi possível preparar o runtime Nemotron: ' + e.message;
+      this.push({ type: 'status', ...this.info() });
+      return;
+    }
+    const port = await this.freePort();
+    const args = [
+      'serve', '--asr-model', this.modelPath(c.model), '--host', '127.0.0.1', '--port', String(port),
+      // Modo enxuto: o padrão do NeMo reserva arena para até 16 streams em batch
+      // e faz warmup. Em PCs com pouca RAM isso estoura o ctx->mem_buffer antes
+      // de abrir o /ready. O CastDeck usa UM stream ao vivo, então desligar o
+      // batching e usar 1 slot reduz o pico sem perder o reconhecimento.
+      '--threads', '2',
+      '--asr.batching.enabled=false',
+      '--asr.batching.state_arena_slots=1',
+      '--no-warmup',
+      '--no-ui',
+      '--asr.endpointing.enable=true',
+      '--asr.endpointing.stop_history_eou_ms=650',
+      '--quiet',
+    ];
+    const binDir = path.dirname(exe);
+    let p;
+    try {
+      p = spawn(exe, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], cwd: binDir, env: { ...process.env } });
+    } catch (e) {
+      this.state.status = 'error';
+      this.state.error = 'Falha ao iniciar o Nemotron: ' + e.message;
+      this.push({ type: 'status', ...this.info() });
+      return;
+    }
+    this.proc = p;
+    let errTail = '';
+    p.stderr.on('data', (d) => (errTail = (errTail + d).slice(-3000)));
+    p.on('error', (e) => {
+      this.state.status = 'error';
+      this.state.error = e.message;
+      this.push({ type: 'status', ...this.info() });
+    });
+    p.on('close', (code) => {
+      if (this.proc !== p) return;
+      this.proc = null;
+      this.state.ready = false;
+      this.closeNemoSocket();
+      if (!this.wanted) {
+        this.state.status = 'off';
+        this.push({ type: 'status', ...this.info() });
+        return;
+      }
+      this.restarts++;
+      this.state.status = this.restarts > 5 ? 'error' : 'starting';
+      if (!this.state.error) this.state.error = `o motor Nemotron parou (código ${code})${errTail ? ': ' + errTail.trim().split('\n').pop() : ''}`;
+      this.push({ type: 'status', ...this.info() });
+      if (this.restarts <= 5) setTimeout(() => this.wanted && !this.proc && this.spawnWorker().catch(() => {}), Math.min(10000, 1000 * this.restarts));
+    });
+
+    // espera o servidor HTTP carregar o modelo
+    const deadline = Date.now() + 120000;
+    let ready = false;
+    while (Date.now() < deadline && this.proc === p && this.wanted) {
+      try {
+        const r = await fetch(`http://127.0.0.1:${port}/ready`, { signal: AbortSignal.timeout(2000) });
+        if (r.ok) {
+          const body = await r.json().catch(() => ({}));
+          if (body.ready !== false) { ready = true; break; }
+        }
+      } catch {}
+      await new Promise((r) => setTimeout(r, 400));
+    }
+    if (!ready) {
+      const tail = errTail ? errTail.trim().split('\n').pop() : '';
+      this.state.status = 'error';
+      this.state.error = /mem_buffer|out of memory|GGML_ASSERT/i.test(errTail || '')
+        ? 'O Nemotron precisa de mais memória livre neste PC. Feche navegadores/apps pesados e ligue a legenda de novo, ou use o modelo Equilibrado.'
+        : ('O motor Nemotron não ficou pronto a tempo.' + (tail ? ' ' + tail : ''));
+      this.push({ type: 'status', ...this.info() });
+      try { p.kill(); } catch {}
+      return;
+    }
+    this.openNemoSocket(port);
+  }
+
+  openNemoSocket(port) {
+    this.closeNemoSocket();
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/v1/audio/transcriptions/realtime`, { perMessageDeflate: false });
+    this.nemo = { ws, port };
+    let updated = false;
+    ws.on('open', () => {
+      ws.send(JSON.stringify({
+        type: 'session.update',
+        session: {
+          sample_rate: 16000,
+          language: this.cfg.lang === 'auto' ? 'auto' : this.cfg.lang,
+          automatic_punctuation: true,
+          word_timestamps: false,
+        },
+      }));
+      updated = true;
+      this.state.status = 'running';
+      this.state.ready = true;
+      this.state.error = null;
+      this.restarts = 0;
+      this.push({ type: 'status', ...this.info() });
+    });
+    ws.on('message', (raw) => {
+      let ev;
+      try { ev = JSON.parse(String(raw)); } catch { return; }
+      if (ev.type === 'error' || ev.type === 'session.error') {
+        this.state.error = ev.error?.message || ev.message || 'erro do Nemotron';
+        this.push({ type: 'status', ...this.info() });
+        return;
+      }
+      if (ev.type === 'conversation.item.input_audio_transcription.delta') {
+        const piece = String(ev.delta ?? '');
+        if (!piece) return;
+        this.nemoText = (this.nemoText + piece).trim();
+        if (this.nemoText) this.onEvent({ type: 'partial', id: ev.item_id || 1, text: this.nemoText });
+        return;
+      }
+      if (ev.type === 'conversation.item.input_audio_transcription.completed') {
+        const text = String(ev.transcript ?? ev.text ?? '').trim();
+        this.nemoText = '';
+        if (text) this.onEvent({ type: 'final', id: ev.item_id || 1, text });
+      }
+    });
+    ws.on('close', () => {
+      if (this.nemo?.ws !== ws) return;
+      this.nemo = null;
+      this.state.ready = false;
+      if (!this.wanted) return;
+      this.state.status = 'starting';
+      this.push({ type: 'status', ...this.info() });
+    });
+    ws.on('error', (e) => {
+      if (this.nemo?.ws !== ws) return;
+      this.state.error = 'Conexão com o Nemotron falhou: ' + e.message;
+      this.push({ type: 'status', ...this.info() });
+    });
+  }
+
+  closeNemoSocket() {
+    const ws = this.nemo?.ws;
+    this.nemo = null;
+    this.nemoText = '';
+    if (!ws) return;
+    try { ws.close(); } catch {}
+  }
+
   async spawnWorker() {
     const c = this.cfg;
     if (c.model === 'parakeet') return this.spawnParakeetWorker();
+    if (CAPTION_MODELS[c.model]?.engine === 'nemo') return this.spawnNemoWorker();
     const exe = await this.deps.ensure('castdeck-caption');
     const m = CAPTION_MODELS[c.model];
     const threads = Math.max(2, Math.min(m.file.includes('large') || m.file.includes('medium') ? 8 : 6, Math.floor(os.cpus().length / 2)));
-    const args = ['--model', this.modelPath(c.model), '--lang', c.lang, '--translate', c.mode === 'en' ? '1' : '0', '--dual', c.mode === 'both' ? '1' : '0', '--threads', String(threads), '--partials', m.partials ? '1' : '0', '--beam', String(m.beam), '--ctx-min', String(m.ctxMin)];
+    const localTranslate = !c.target;
+    const args = ['--model', this.modelPath(c.model), '--lang', c.lang, '--translate', localTranslate && c.mode === 'en' ? '1' : '0', '--dual', localTranslate && c.mode === 'both' ? '1' : '0', '--threads', String(threads), '--partials', m.partials ? '1' : '0', '--beam', String(m.beam), '--ctx-min', String(m.ctxMin)];
     if (c.prompt) args.push('--prompt', c.prompt);
     this.state.status = 'starting';
     this.state.error = null;
@@ -423,9 +807,10 @@ export class CaptionService {
     return words.some((w) => CTAW.has(w)) && words.every((w) => CTAW.has(w) || FILLER.has(w));
   }
 
-  onEvent(ev) {
+  async onEvent(ev) {
     const c = this.cfg || {};
-    const primary = c.mode === 'en' ? 'en' : c.lang === 'auto' ? 'auto' : c.lang;
+    const translatedMode = c.mode === 'en' && !!c.target;
+    const primary = translatedMode && ev.type === 'final' ? c.target : c.lang === 'auto' ? 'auto' : c.lang;
     if (ev.type === 'ready') {
       this.state.status = 'running';
       this.state.ready = true;
@@ -445,15 +830,45 @@ export class CaptionService {
       if (ev.type === 'final') this.partial = null;
       return;
     }
+
+    // Evento final já traduzido: entra no histórico/link com o idioma de destino.
+    if (ev.type === 'final' && ev.translated) {
+      const msg = { type: 'final', id: ev.id, text: String(ev.text || ''), lang: ev.lang || c.target, translated: true, sourceLang: ev.sourceLang || '', t: Date.now() };
+      const spk = this.freshSpeaker();
+      if (spk) msg.speaker = spk;
+      if (msg.text) {
+        this.partial = null;
+        if (c.mode === 'en') this.lastFinalText = msg.text;
+        this.history.push(msg);
+        if (this.history.length > HISTORY * 2) this.history.splice(0, this.history.length - HISTORY * 2);
+      }
+      this.push(msg);
+      return;
+    }
+
+    const isFinal = ev.type === 'final';
+    let lang = ev.lang || (c.lang === 'auto' && isFinal ? this.detectLang(ev.text) : primary);
+    if (!lang) lang = 'auto';
+    if (isFinal && lang !== 'auto') {
+      this.detectedLangs.add(lang);
+      this.lastLang = lang;
+    }
+
+    // Modo "só tradução": não publica o original; espera a tradução e publica no idioma de destino.
+    if (isFinal && c.target && c.mode === 'en') {
+      const ok = await this.emitTranslation(ev, lang);
+      if (ok) return;
+      // sem internet/tradução: mantém o original em vez de deixar a tela vazia
+    }
+
     if (ev.ms) this.stats.lastMs = ev.ms;
-    const lang = ev.lang || primary;
     const msg = { type: ev.type, id: ev.id, text: String(ev.text || ''), lang, t: Date.now() };
     const spk = this.freshSpeaker();
     if (spk) msg.speaker = spk;
-    if (ev.type === 'final') {
+    if (isFinal) {
       if (lang === primary) this.partial = null;
       // remove palavras repetidas na emenda entre dois segmentos (o corte pode repetir a última sílaba/palavra)
-      if (msg.text && lang === primary) {
+      if (msg.text && (lang === primary || primary === 'auto')) {
         const prev = this.lastFinalText.split(/\s+/).filter(Boolean);
         const cur = msg.text.split(/\s+/).filter(Boolean);
         let k = 0;
@@ -461,9 +876,11 @@ export class CaptionService {
         if (k > 0) msg.text = cur.slice(k).join(' ');
       }
       if (msg.text) {
-        if (lang === primary) this.lastFinalText = msg.text;
+        if (lang === primary || primary === 'auto') this.lastFinalText = msg.text;
         this.history.push(msg);
         if (this.history.length > HISTORY * 2) this.history.splice(0, this.history.length - HISTORY * 2);
+        // Na tela fica o original; o link recebe a tradução ao lado (modo "both").
+        if (c.target && c.mode === 'both') this.emitTranslation(ev, lang).catch(() => {});
       }
     } else this.partial = msg;
     this.push(msg);
@@ -471,6 +888,14 @@ export class CaptionService {
 
   // áudio do estúdio (PCM s16le 16 kHz mono). Se o worker estiver atrasado, descarta em vez de acumular.
   feed(buf) {
+    const nw = this.nemo?.ws;
+    if (nw) {
+      if (nw.readyState !== 1 || !this.state.ready) return;
+      if (nw.bufferedAmount > 512 * 1024) return;
+      this.stats.bytesIn += buf.length;
+      nw.send(buf, { binary: true });
+      return;
+    }
     const p = this.proc;
     if (!p || !this.state.ready || !p.stdin.writable) return;
     if (p.stdin.writableLength > 256 * 1024) return;
@@ -481,7 +906,13 @@ export class CaptionService {
   stop() {
     this.wanted = false;
     this.speaker = null;
-    this.kill();
+    const nw = this.nemo?.ws;
+    if (nw && nw.readyState === 1) {
+      try { nw.send(JSON.stringify({ type: 'input_audio_buffer.commit' })); } catch {}
+      setTimeout(() => this.kill(true), 800);
+    } else {
+      this.kill();
+    }
     this.state.status = 'off';
     this.state.ready = false;
     this.partial = null;
@@ -490,6 +921,7 @@ export class CaptionService {
   }
 
   kill(now = false) {
+    this.closeNemoSocket();
     const p = this.proc;
     this.proc = null;
     if (!p) return;
@@ -498,13 +930,15 @@ export class CaptionService {
     } catch {}
     if (now) {
       try {
-        p.kill();
+        if (process.platform === 'win32' && p.pid) spawn('taskkill', ['/pid', String(p.pid), '/t', '/f'], { windowsHide: true, stdio: 'ignore' }).on('error', () => {});
+        else p.kill();
       } catch {}
       return;
     }
     setTimeout(() => {
       try {
-        p.kill();
+        if (process.platform === 'win32' && p.pid) spawn('taskkill', ['/pid', String(p.pid), '/t', '/f'], { windowsHide: true, stdio: 'ignore' }).on('error', () => {});
+        else p.kill();
       } catch {}
     }, 1500);
   }
@@ -520,7 +954,11 @@ export class CaptionService {
     for (const v of this.viewers) {
       if (v.studioId !== sid) continue;
       try {
-        v.res.write(`data: ${s}\n\n`);
+        if (v.ws) {
+          if (v.ws.readyState === 1) v.ws.send(s);
+        } else {
+          v.res.write(`data: ${s}\n\n`);
+        }
       } catch {}
     }
   }
@@ -548,6 +986,31 @@ export class CaptionService {
     });
     ws.on('close', () => this.studios.delete(ws));
     ws.on('error', () => {});
+  }
+
+  // WebSocket do link público: mesma mensagem do SSE, mas atravessa melhor os túneis
+  // (Cloudflare às vezes segura o corpo do SSE até fechar a conexão).
+  addViewerSocket(ws, studioId) {
+    if (this.viewers.size >= MAX_VIEWERS) {
+      try { ws.close(1013, 'Muitas pessoas vendo a legenda'); } catch {}
+      return;
+    }
+    const v = { ws, studioId };
+    this.viewers.add(v);
+    const live = this.cfg?.studioId === studioId && this.wanted;
+    const hello = { type: 'hello', live, history: live ? this.history.slice(-HISTORY) : [], partial: live ? this.partial : null };
+    try { ws.send(JSON.stringify(hello)); } catch {}
+    const ping = setInterval(() => {
+      try { if (ws.readyState === 1) ws.ping(); } catch {}
+    }, 20000);
+    ws.on('close', () => {
+      clearInterval(ping);
+      this.viewers.delete(v);
+    });
+    ws.on('error', () => {
+      clearInterval(ping);
+      this.viewers.delete(v);
+    });
   }
 
   // SSE do link público (/api/cc/:id/stream)
@@ -580,8 +1043,13 @@ export class CaptionService {
     for (const v of [...this.viewers]) {
       if (v.studioId !== studioId) continue;
       try {
-        v.res.write(`data: ${JSON.stringify({ type: 'revoked' })}\n\n`);
-        v.res.end();
+        if (v.ws) {
+          v.ws.send(JSON.stringify({ type: 'revoked' }));
+          v.ws.close();
+        } else {
+          v.res.write(`data: ${JSON.stringify({ type: 'revoked' })}\n\n`);
+          v.res.end();
+        }
       } catch {}
       this.viewers.delete(v);
     }

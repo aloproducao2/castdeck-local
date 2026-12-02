@@ -71,4 +71,3 @@ p.on('close', (code) => {
   console.log(ok ? 'Tudo OK' : `FALHA: esperado conter ${expect.join(', ')}`);
   process.exit(ok ? 0 : 1);
 });
-

@@ -11,9 +11,12 @@ const DEFAULTS = {
   engine: false, // reconhecimento ligado
   show: true, // ① na tela (PGM)
   link: false, // ② link ao vivo
-  lang: 'pt',
-  mode: 'orig', // orig | en | both (both: português na tela e inglês também no link)
-  model: 'equilibrado',
+  lang: 'auto',
+  langPinned: false, // false = ainda usa o padrão automático; vira true quando o operador escolhe um idioma
+  target: '', // '' = desligado; 'auto' = EN↔PT; senão código de destino
+  mode: 'orig', // orig | both | en (com target: link, ou só tradução na tela)
+  model: 'nemotron',
+  modelPinned: false, // false = ainda usa o padrão; vira true quando o operador escolhe outro modelo
   size: 'm',
   posH: { y: 'b', x: 'c' }, // posição no programa 16:9 (em cima/meio/embaixo × esquerda/centro/direita)
   posV: { y: 'b', x: 'c' }, // posição na saída vertical 9:16
@@ -35,17 +38,29 @@ const BG_COLORS = ['#000000', '#101a3a', '#3a0d14', '#0f2e1d', '#ffffff'];
 // Nome legível para o leitor de tela (o title continua mostrando o hex para quem vê).
 const CC_COLOR_NAME = { '#ffffff': 'Branco', '#ffe14d': 'Amarelo', '#7ee8ff': 'Azul-claro', '#9dff8a': 'Verde-claro', '#ffb3c7': 'Rosa', '#000000': 'Preto', '#101a3a': 'Azul-escuro', '#3a0d14': 'Vinho', '#0f2e1d': 'Verde-escuro' };
 const ccColorName = (k) => CC_COLOR_NAME[k] || k;
-const LANGS = [
-  ['pt', 'Português'],
-  ['en', 'Inglês'],
-  ['es', 'Espanhol'],
-  ['auto', 'Detectar automaticamente'],
+const LANGUAGE_NAMES = {
+  'pt-BR': 'Português (Brasil)', 'pt-PT': 'Português (Portugal)', 'en-US': 'Inglês (EUA)', 'en-GB': 'Inglês (Reino Unido)',
+  'es-ES': 'Espanhol (Espanha)', 'es-US': 'Espanhol (EUA)', 'fr-FR': 'Francês', 'fr-CA': 'Francês (Canadá)',
+  'de-DE': 'Alemão', 'it-IT': 'Italiano', 'nl-NL': 'Holandês', 'tr-TR': 'Turco', 'ru-RU': 'Russo',
+  'ar-AR': 'Árabe', 'hi-IN': 'Hindi', 'ja-JP': 'Japonês', 'ko-KR': 'Coreano', 'vi-VN': 'Vietnamita',
+  'uk-UA': 'Ucraniano', 'pl-PL': 'Polonês', 'sv-SE': 'Sueco', 'cs-CZ': 'Tcheco', 'nb-NO': 'Norueguês',
+  'da-DK': 'Dinamarquês', 'bg-BG': 'Búlgaro', 'fi-FI': 'Finlandês', 'hr-HR': 'Croata', 'sk-SK': 'Eslovaco',
+  'zh-CN': 'Chinês (Mandarim)', 'hu-HU': 'Húngaro', 'ro-RO': 'Romeno', 'et-EE': 'Estoniano',
+  'el-GR': 'Grego', 'lt-LT': 'Lituano', 'lv-LV': 'Letão', 'mt-MT': 'Maltês', 'sl-SI': 'Esloveno',
+  'he-IL': 'Hebraico', 'th-TH': 'Tailandês', 'id-ID': 'Indonésio',
+};
+const LANGS = [['auto', 'Detectar automaticamente'], ...Object.entries(LANGUAGE_NAMES)];
+const TARGETS = [
+  ['', 'Desligado'],
+  ['auto', 'Automático (EN ↔ PT)'],
+  ...Object.entries(LANGUAGE_NAMES),
 ];
 const MODES = [
-  ['orig', 'Só o idioma falado'],
-  ['en', 'Traduzir para inglês (no lugar do original)'],
-  ['both', 'Original na tela + inglês também no link'],
+  ['orig', 'Sem tradução'],
+  ['both', 'Original na tela + tradução no link'],
+  ['en', 'Só tradução (no lugar do original)'],
 ];
+const targetLabel = (code) => (code === 'auto' ? 'PT/EN' : LANGUAGE_NAMES[code] || code.toUpperCase());
 
 export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, studioId, copyText, saveStudio, qrSvg, onAudioUi }) {
   const cfg = () => {
@@ -59,6 +74,11 @@ export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, s
       delete c.pos;
     }
     if (c.model === 'qualidade' || c.model === 'maximo') c.model = 'preciso'; // nome antigo do nível mais preciso
+    // Padrão novo: Nemotron. Configurações antigas que nunca escolheram um modelo explicitamente
+    // (ficaram no antigo padrão "equilibrado") migram uma vez; escolhas explícitas são preservadas.
+    if (!saved.modelPinned && (!saved.model || saved.model === 'equilibrado')) c.model = 'nemotron';
+    // Idioma automático é o novo padrão; quem já escolheu um idioma explicitamente continua nele.
+    if (!saved.langPinned && (!saved.lang || saved.lang === 'pt')) c.lang = 'auto';
     // legado: quem tinha "live" ligado passa para o modo ao vivo; quem nunca configurou fica no padrão palavra a palavra
     if (!('appear' in saved) && saved.live === true) c.appear = 'live';
     return c;
@@ -74,7 +94,9 @@ export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, s
   let status = { status: 'off', available: true, models: {} };
   let finals = []; // frases finais recentes (idioma principal)
   let linkInfo = null;
-  let lastFinal = { pt: '', en: '' };
+  let linkRetryT = null;
+  let linkRetryN = 0;
+  let lastFinal = { pt: '', en: '', enLang: '' };
   let speaking = false;
   let pollT = null;
   let reveal = null; // { words, shown, t, delay, wordMs, id, text } revelação palavra a palavra
@@ -198,6 +220,7 @@ export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, s
     }
     if (m.type === 'clear') {
       finals = [];
+      lastFinal = { pt: '', en: '', enLang: '' };
       view.text = '';
       view.items = [];
       view.partial = '';
@@ -207,8 +230,8 @@ export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, s
       partialWho = '';
       return;
     }
-    // no modo "both" o worker manda, depois de cada frase final, a mesma frase em inglês (lang 'en'): vai só ao link
-    const isExtra = c.mode === 'both' && m.lang === 'en';
+    // no modo "both" o servidor manda, depois da frase final, a tradução (lang de destino): vai ao link
+    const isExtra = c.mode === 'both' && (m.translated || m.lang === 'en');
     if (m.type === 'partial' && !isExtra) {
       if (c.appear === 'live') feedPartial(m.text, whoFor(m, 'partial'));
       return;
@@ -216,6 +239,7 @@ export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, s
     if (m.type === 'final') {
       if (isExtra) {
         lastFinal.en = m.text;
+        lastFinal.enLang = m.lang || c.target || 'en';
         paintLast();
         return;
       }
@@ -269,6 +293,8 @@ export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, s
     view.partial = '';
     const shown = who ? `${who}: ${text}` : text;
     lastFinal.pt = shown;
+    lastFinal.en = '';
+    lastFinal.enLang = '';
     finals.push(shown);
     if (finals.length > 4) finals.shift();
     view.text = finals.slice(-2).join(' ');
@@ -417,16 +443,28 @@ export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, s
     const parts = [];
     if (view.partial) parts.push(`<div class="cc-line partial">${esc(view.partial)}</div>`);
     if (lastFinal.pt) parts.push(`<div class="cc-line">${esc(lastFinal.pt)}</div>`);
-    if (c.mode === 'both' && lastFinal.en) parts.push(`<div class="cc-line en"><b>EN</b> ${esc(lastFinal.en)}</div>`);
+    if (c.mode === 'both' && lastFinal.en) parts.push(`<div class="cc-line en"><b>${esc(targetLabel(lastFinal.enLang || c.target))}</b> ${esc(lastFinal.en)}</div>`);
     el.innerHTML = parts.join('') || '<div class="cc-empty">A última frase reconhecida aparece aqui.</div>';
   }
 
   async function loadLink(regen = false) {
+    clearTimeout(linkRetryT);
+    linkRetryT = null;
+    if (regen) linkRetryN = 0;
     try {
       linkInfo = await api(`/caption/link/${encodeURIComponent(studioId)}${regen ? '?regen=1' : ''}`);
     } catch (e) {
       linkInfo = null;
       toast(e.message, 'err');
+    }
+    // O túnel de Internet pode ficar pronto alguns segundos depois do servidor.
+    // Enquanto o link público não existe, atualiza sozinho para o OBS já nascer com Internet + local.
+    const hasInternet = !!linkInfo?.links?.some((l) => /internet/i.test(l.label));
+    if (linkInfo && cfg().link && !hasInternet && linkRetryN < 20) {
+      linkRetryN++;
+      linkRetryT = setTimeout(() => loadLink(false), 2000);
+    } else if (hasInternet) {
+      linkRetryN = 0;
     }
     paintLink();
   }
@@ -435,6 +473,8 @@ export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, s
     const box = $('#cc-links');
     if (!box) return;
     if (!cfg().link) {
+      clearTimeout(linkRetryT);
+      linkRetryT = null;
       box.innerHTML = '<p class="hint">Ligue o link para gerar o endereço e o QR Code.</p>';
       return;
     }
@@ -444,10 +484,20 @@ export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, s
     }
     const all = [...linkInfo.links];
     const main = all[0];
+    const internet = all.find((l) => /internet/i.test(l.label));
+    const obs = (u) => `${u}${u.includes('?') ? '&' : '?'}view=overlay&bg=transparent${cfg().upper ? '&upper=1' : ''}`;
+    const obsRows = [
+      internet ? { label: 'Internet', url: obs(internet.url) } : null,
+      linkInfo.local ? { label: 'Local (este PC)', url: obs(linkInfo.local) } : null,
+    ].filter(Boolean);
     box.innerHTML = `
+      <div class="cc-obs">
+        <div class="cc-obs-head"><strong>OBS / vMix</strong><span>fundo transparente · o mais importante</span></div>
+        ${internet ? '' : '<p class="hint">Gerando o link de Internet… o local abaixo já funciona.</p>'}
+        ${obsRows.map((l) => `<div class="cc-link"><div class="meta"><strong>${esc(l.label)}</strong><code>${esc(l.url)}</code></div><button class="btn sm" data-copy="${esc(l.url)}">${icons.copy} Copiar</button></div>`).join('') || '<p class="hint">Link de Internet indisponível; use o link local.</p>'}
+      </div>
       ${main ? `<div class="cc-qr">${qrSvg(main.url)}</div>` : ''}
       ${all.map((l) => `<div class="cc-link"><div class="meta"><strong>${esc(l.label)}</strong><code>${esc(l.url)}</code></div><button class="btn sm" data-copy="${esc(l.url)}">${icons.copy} Copiar</button></div>`).join('') || '<p class="hint">Sem rede local nem link de Internet. Ligue o link externo em Convidar.</p>'}
-      <div class="cc-link"><div class="meta"><strong>OBS / vMix (fundo transparente)</strong><code>${esc(linkInfo.local + '&view=overlay&bg=transparent' + (cfg().upper ? '&upper=1' : ''))}</code></div><button class="btn sm" data-copy="${esc(linkInfo.local + '&view=overlay&bg=transparent' + (cfg().upper ? '&upper=1' : ''))}">${icons.copy} Copiar</button></div>
       <p class="hint">O link de Internet muda quando o CastDeck reinicia. Quem abrir vê só a legenda (sem áudio, vídeo ou controles).</p>`;
     box.querySelectorAll('[data-copy]').forEach((b) => (b.onclick = () => copyText(b.dataset.copy)));
   }
@@ -455,7 +505,7 @@ export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, s
   // seções em sanfona: o estado aberto/fechado fica salvo neste PC (Saídas aberta na primeira vez)
   const openSecs = (() => {
     try {
-      return JSON.parse(localStorage.getItem('cd.cc.open') || '["out"]');
+      return JSON.parse(localStorage.getItem('cd.cc.open.v2') || '["out"]');
     } catch {
       return ['out'];
     }
@@ -527,7 +577,9 @@ export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, s
 
         ${sec('lang', 'Idioma e tradução', `
           <label class="field"><span>Idioma da fala</span><select class="input" id="cc-lang">${opt(LANGS, c.lang)}</select></label>
-          <label class="field"><span>Tradução</span><select class="input" id="cc-mode">${opt(MODES, c.mode)}</select></label>
+          <label class="field"><span>Traduzir para</span><select class="input" id="cc-target">${opt(TARGETS, c.target)}</select></label>
+          <label class="field"><span>Modo da tradução</span><select class="input" id="cc-mode" ${c.target ? '' : 'disabled'}>${opt(MODES, c.mode)}</select></label>
+          <p class="hint">Tradução online (Google Translate): o texto final é enviado para o serviço de tradução. Sem internet, a legenda original continua funcionando.</p>
           <label class="field"><span>Palavras do programa <small>(nomes, marcas, termos — ajuda a acertar a grafia)</small></span><input class="input" id="cc-prompt" maxlength="300" placeholder="Ex.: CastDeck, Miguel Kallemback, Flamengo" value="${esc(c.prompt)}"></label>`)}
 
         ${sec('rec', 'Reconhecimento', `
@@ -535,6 +587,7 @@ export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, s
           <label class="field"><span>Mostrar quem fala</span><select class="input" id="cc-who">${opt([['off', 'Desligado (padrão)'], ['auto', 'Automático (2+ fontes)'], ['always', 'Sempre']], c.who)}</select></label>
           <label class="field" id="cc-whowhen-wrap"${c.who === 'off' ? ' hidden' : ''}><span>Quando rotular</span><select class="input" id="cc-whowhen">${opt([['both', 'Parcial e final'], ['final', 'Só no final'], ['partial', 'Só no parcial']], c.whoWhen)}</select></label>
           <p class="hint" id="cc-model-note"></p>
+          <p class="hint">Apague modelos baixados em <b>Ajustes → Modelos</b>.</p>
           <p class="hint">Quem vai para a legenda: botão <b class="cc-chip">CC</b> em cada canal do painel <b>Áudio</b>. Por padrão, só as pessoas (microfones e convidados); mídias e tela ficam de fora para música não virar texto.</p>`)}
       </div>`;
     bind(p);
@@ -563,13 +616,19 @@ export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, s
     });
     on('#cc-show', 'onchange', (e) => setCfg({ show: e.target.checked }));
     on('#cc-link', 'onchange', async (e) => {
+      if (e.target.checked) linkRetryN = 0;
       await setCfg({ link: e.target.checked });
       render();
     });
     on('#cc-regen', 'onclick', () => loadLink(true).then(() => toast('Link novo gerado. O anterior parou de funcionar.', 'ok')));
-    on('#cc-lang', 'onchange', (e) => setCfg({ lang: e.target.value }, { restart: true }));
+    on('#cc-lang', 'onchange', (e) => setCfg({ lang: e.target.value, langPinned: true }, { restart: true }));
+    on('#cc-target', 'onchange', (e) => {
+      const target = e.target.value;
+      const mode = target && cfg().mode === 'orig' ? 'both' : cfg().mode;
+      setCfg({ target, mode }, { restart: true }).then(() => render());
+    });
     on('#cc-mode', 'onchange', (e) => setCfg({ mode: e.target.value }, { restart: true }));
-    on('#cc-model', 'onchange', (e) => setCfg({ model: e.target.value }, { restart: true }).then(paintStatus));
+    on('#cc-model', 'onchange', (e) => setCfg({ model: e.target.value, modelPinned: true }, { restart: true }).then(paintStatus));
     on('#cc-who', 'onchange', (e) => { const w = e.target.value; cfg().who = w; $('#cc-whowhen-wrap')?.toggleAttribute('hidden', w === 'off'); saveStudio?.(); });
     on('#cc-whowhen', 'onchange', (e) => { cfg().whoWhen = e.target.value; saveStudio?.(); });
     on('#cc-prompt', 'onchange', (e) => setCfg({ prompt: e.target.value.trim() }, { restart: true }));
@@ -578,7 +637,7 @@ export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, s
       d.addEventListener('toggle', () => {
         const ids = [...p.querySelectorAll('details.cc-acc[open]')].map((x) => x.dataset.sec);
         try {
-          localStorage.setItem('cd.cc.open', JSON.stringify(ids));
+          localStorage.setItem('cd.cc.open.v2', JSON.stringify(ids));
         } catch {}
         openSecs.splice(0, openSecs.length, ...ids);
       })
@@ -622,6 +681,41 @@ export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, s
     on('#cc-upper', 'onchange', (e) => setCfg({ upper: e.target.checked }).then(paintPreview));
   }
 
+  // ---------- modelos baixados ----------
+  async function renderModels(root = $('#panel-models')) {
+    if (!root) return;
+    const fmt = (n) => (!n ? 'não baixado' : n >= 1048576 ? `${(n / 1048576).toFixed(0)} MB` : `${(n / 1024).toFixed(0)} KB`);
+    root.innerHTML = `<div class="cc-panel"><section class="cc-card"><h4>Modelos de legenda</h4><p class="hint">Os modelos ficam neste PC. Apague os que não usa para liberar espaço; a legenda baixa de novo quando precisar.</p><div class="row" style="justify-content:flex-end"><button class="btn sm ghost" id="cc-models-refresh">${icons.refresh || ''} Atualizar</button></div><div class="cc-models-list" id="cc-models-list"><p class="hint">Carregando…</p></div></section></div>`;
+    const list = root.querySelector('#cc-models-list');
+    const load = async () => {
+      try {
+        const r = await api('/caption/models');
+        const models = r.models || [];
+        list.innerHTML = models.map((m) => `<div class="cc-model-row" data-model-row="${esc(m.id)}"><div><strong>${esc(m.label)}</strong><small>${m.ready ? 'Baixado' : 'Não baixado'} · ${fmt(m.size)}${m.expectedMb ? ` de ~${m.expectedMb} MB` : ''}</small></div>${m.ready ? `<button class="btn sm danger" data-del-model="${esc(m.id)}" ${['running', 'starting', 'downloading'].includes(status.status) && status.cfg?.model === m.id ? 'disabled title="Desligue a legenda antes de apagar"' : ''}>${icons.trash || ''} Apagar</button>` : '<span class="badge">—</span>'}</div>`).join('') || '<p class="hint">Nenhum modelo encontrado.</p>';
+        for (const b of list.querySelectorAll('[data-del-model]')) {
+          b.onclick = async () => {
+            const id = b.dataset.delModel;
+            const m = models.find((x) => x.id === id);
+            if (!m || !confirm(`Apagar o modelo “${m.label}”?\n\nEle será baixado de novo quando você ligar a legenda.`)) return;
+            b.disabled = true;
+            try {
+              await api('/caption/models/delete', { method: 'POST', body: { id } });
+              toast('Modelo apagado.');
+              await load();
+            } catch (e) {
+              toast(e.message, 'err');
+              b.disabled = false;
+            }
+          };
+        }
+      } catch (e) {
+        list.innerHTML = `<p class="hint">Não foi possível listar os modelos: ${esc(e.message)}</p>`;
+      }
+    };
+    root.querySelector('#cc-models-refresh').onclick = load;
+    load();
+  }
+
   // ---------- início ----------
   async function init() {
     const mixer = getMixer();
@@ -630,8 +724,12 @@ export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, s
     try {
       status = await api(`/caption?studio=${encodeURIComponent(studioId)}`);
     } catch {}
-    // a legenda estava ligada quando o estúdio fechou: liga de novo (o modelo já está no PC)
-    if (cfg().engine && status.available !== false) startEngine();
+    // Legenda nunca inicia sozinha ao abrir o estúdio: o reconhecedor pode consumir CPU/RAM.
+    // Mesmo que a última sessão tenha ficado ligada, exige uma ação explícita do operador.
+    if (cfg().engine) {
+      cfg().engine = false;
+      saveStudio?.();
+    }
   }
 
   // atalho: mostrar/esconder a legenda na tela durante a live
@@ -644,5 +742,5 @@ export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, s
     if (sw) sw.checked = c.show;
   }
 
-  return { init, render, toggleShow, isOn: () => cfg().engine };
+  return { init, render, renderModels, toggleShow, isOn: () => cfg().engine };
 }

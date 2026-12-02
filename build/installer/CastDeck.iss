@@ -1,4 +1,4 @@
-; CastDeck Local — instalador Windows (Inno Setup 6)
+﻿; CastDeck Local — instalador Windows (Inno Setup 6)
 ; Build: npm run build:installer
 ; O executável portátil continua sendo dist\CastDeck.exe.
 
@@ -22,17 +22,21 @@ AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}
 AppUpdatesURL={#MyAppURL}
-DefaultDirName={localappdata}\Programs\CastDeck
+DefaultDirName={autopf}\CastDeck
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
-PrivilegesRequired=lowest
+; Instalação por máquina em Program Files. O instalador eleva para gravar ali
+; e para criar as regras de Firewall; os dados do estúdio continuam por usuário
+; em %LOCALAPPDATA%\CastDeck.
+UsePreviousAppDir=no
+PrivilegesRequired=admin
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..\..\dist\installer
 OutputBaseFilename=CastDeck-Setup-{#MyAppVersion}
 SetupIconFile=..\assets\castdeck.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
-Compression=lzma2/ultra64
+Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
 CloseApplications=yes
@@ -52,7 +56,7 @@ Name: "brazilianportuguese"; MessagesFile: "compiler:Languages\BrazilianPortugue
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
-Name: "desktopicon"; Description: "Criar atalho na área de trabalho"; GroupDescription: "Atalhos:"; Flags: unchecked
+Name: "desktopicon"; Description: "Criar atalho na área de trabalho"; GroupDescription: "Atalhos:"; Flags: checkedonce
 Name: "startup"; Description: "Iniciar o CastDeck com o Windows"; GroupDescription: "Inicialização:"; Flags: unchecked
 Name: "launch"; Description: "Abrir o CastDeck agora"; GroupDescription: "Depois de instalar:"; Flags: checkedonce
 
@@ -73,7 +77,34 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 Name: "{userstartup}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: startup
 
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Description: "Abrir {#MyAppName}"; Flags: nowait postinstall skipifsilent; Tasks: launch
+; Libera as portas do estúdio no Firewall do Windows já na instalação (o
+; instalador está elevado). Sem isto o Windows pode bloquear convidados,
+; RTMP/SRT/RTSP e a página HTTPS na primeira execução.
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=CastDeck_HTTP"; Flags: runhidden waituntilterminated
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=CastDeck_HTTPS"; Flags: runhidden waituntilterminated
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=CastDeck_RTMP"; Flags: runhidden waituntilterminated
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=CastDeck_SRT"; Flags: runhidden waituntilterminated
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=CastDeck_RTSP"; Flags: runhidden waituntilterminated
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=CastDeck_HTTP dir=in action=allow protocol=TCP localport=3000 profile=private,domain"; Flags: runhidden waituntilterminated
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=CastDeck_HTTPS dir=in action=allow protocol=TCP localport=3443 profile=private,domain"; Flags: runhidden waituntilterminated
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=CastDeck_RTMP dir=in action=allow protocol=TCP localport=1935 profile=private,domain"; Flags: runhidden waituntilterminated
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=CastDeck_SRT dir=in action=allow protocol=UDP localport=8890 profile=private,domain"; Flags: runhidden waituntilterminated
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=CastDeck_RTSP dir=in action=allow protocol=TCP localport=19998 profile=private,domain"; Flags: runhidden waituntilterminated
+; O auto-update troca o CastDeck.exe em Program Files sem UAC. A pasta fica
+; gravável pelo usuário que instalou (os dados continuam por usuário).
+Filename: "{sys}\cmd.exe"; Parameters: "/c icacls ""{app}"" /grant ""%USERNAME%"":(OI)(CI)M /T >nul"; Flags: runhidden waituntilterminated
+Filename: "{app}\{#MyAppExeName}"; Description: "Abrir {#MyAppName}"; Flags: nowait postinstall skipifsilent runasoriginaluser; Tasks: launch
+
+[UninstallRun]
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=CastDeck_HTTP"; Flags: runhidden waituntilterminated; RunOnceId: "delHTTP"
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=CastDeck_HTTPS"; Flags: runhidden waituntilterminated; RunOnceId: "delHTTPS"
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=CastDeck_RTMP"; Flags: runhidden waituntilterminated; RunOnceId: "delRTMP"
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=CastDeck_SRT"; Flags: runhidden waituntilterminated; RunOnceId: "delSRT"
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=CastDeck_RTSP"; Flags: runhidden waituntilterminated; RunOnceId: "delRTSP"
+
+[InstallDelete]
+; Migração da instalação antiga por usuário: remove o grupo de atalhos antigo.
+Type: filesandordirs; Name: "{userprograms}\CastDeck Local"
 
 [UninstallDelete]
 ; A pasta de dados do usuário (%LOCALAPPDATA%\CastDeck) é preservada de propósito:
@@ -99,10 +130,26 @@ begin
     end;
 end;
 
+procedure MigrateOldPerUserInstall;
+var
+  OldDir, NewDir: String;
+begin
+  OldDir := ExpandConstant('{localappdata}\Programs\CastDeck');
+  NewDir := ExpandConstant('{app}');
+  // Atualização da instalação antiga por usuário para Program Files: remove
+  // somente a pasta de binários antiga; os dados ficam em %LOCALAPPDATA%\CastDeck.
+  if (CompareText(OldDir, NewDir) <> 0) and DirExists(OldDir) and FileExists(OldDir + '\CastDeck.exe') then
+    DelTree(OldDir, True, True, True);
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
-  if (CurStep = ssPostInstall) and (not NdiRuntimeLikelyInstalled) then
-    MsgBox('O CastDeck foi instalado. Para usar NDI, instale o NDI Tools/Runtime 6.3+.' + #13#10 +
-      'O restante do aplicativo funciona sem ele; o NDI fica desligado até você ativá-lo.',
-      mbInformation, MB_OK);
+  if CurStep = ssPostInstall then
+  begin
+    MigrateOldPerUserInstall;
+    if not NdiRuntimeLikelyInstalled then
+      MsgBox('O CastDeck foi instalado. Para usar NDI, instale o NDI Tools/Runtime 6.3+.' + #13#10 +
+        'O restante do aplicativo funciona sem ele; o NDI fica desligado até você ativá-lo.',
+        mbInformation, MB_OK);
+  end;
 end;

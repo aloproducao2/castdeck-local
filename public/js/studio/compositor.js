@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
-// Compositor de cena em canvas – o "programa" que vai ao ar.
+// Copyright (C) 2026 Miguel Kallemback / flue.live â€” CastDeck
+// Compositor de cena em canvas â€“ o "programa" que vai ao ar.
 // Layouts animados, tarjas de nome, banners (lower thirds), letreiro (ticker), logo, overlay e fundo.
 
 import { hexToRgb, rgb, mix, luminance, roundRectPath } from './gfx.js';
 import { drawBanner as drawBannerFx, drawSocial } from './overlays.js';
+import { drawGt, gtImage } from './gt-title.js';
 import { WidgetLayer } from './widgets-draw.js';
 import { ajustarOverlay } from './overlay-fit.js';
 export const LAYOUTS = [
@@ -14,30 +15,32 @@ export const LAYOUTS = [
   { id: 'sidebar', label: 'Lateral', icon: '<rect x="2" y="4" width="33" height="20" rx="2"/><rect x="37" y="4" width="9" height="6" rx="1"/><rect x="37" y="11" width="9" height="6" rx="1"/><rect x="37" y="18" width="9" height="6" rx="1"/>' },
   { id: 'pip', label: 'PiP', icon: '<rect x="2" y="2" width="44" height="24" rx="2" opacity=".55"/><rect x="32" y="16" width="12" height="8" rx="1.5"/>' },
   { id: 'split', label: 'Lado a lado', icon: '<rect x="2" y="5" width="21" height="18" rx="2"/><rect x="25" y="5" width="21" height="18" rx="2"/>' },
+  // Painel de notícias com quatro convidados em colunas verticais (estilo TV/jornal).
+  { id: 'four', label: '4 colunas', icon: '<rect x="2" y="2" width="10" height="24" rx="1.5"/><rect x="14" y="2" width="10" height="24" rx="1.5"/><rect x="26" y="2" width="10" height="24" rx="1.5"/><rect x="38" y="2" width="8" height="24" rx="1.5"/>' },
 ];
 
 export const DEFAULT_BRAND = {
   color: '#7c5cff',
   background: { type: 'image', value: '/assets/backgrounds/aurora.jpg' },
   logo: null, // dataURL
-  overlay: null, // legado: dataURL único (PNG transparente 16:9)
-  overlays: [], // vários PNGs/WebPs empilhados, na ordem
+  overlay: null, // legado: dataURL Ãºnico (PNG transparente 16:9)
+  overlays: [], // vÃ¡rios PNGs/WebPs empilhados, na ordem
   showNames: true,
-  // Auto play de vídeos ao entrar no PGM (Mesa) ou ao colocar no palco (Estúdio).
+  // Auto play de vÃ­deos ao entrar no PGM (Mesa) ou ao colocar no palco (EstÃºdio).
   autoPlayMedia: true,
   nameStyle: 'bubble', // bubble | block | minimal
   corner: 14,
   padding: 'normal', // tight | normal | wide
-  // Camadas de overlays em relação ao DSK: global, escolhido pelo operador.
-  // false = comentários/enquetes/banner atrás do DSK; true = acima do DSK 1/2.
+  // Camadas de overlays em relaÃ§Ã£o ao DSK: global, escolhido pelo operador.
+  // false = comentÃ¡rios/enquetes/banner atrÃ¡s do DSK; true = acima do DSK 1/2.
   overlayLayers: { aboveDsk: false },
-  // PIP (picture-in-picture) no canto: pensado para o intérprete de Libras. enabled + id = fonte mostrada.
+  // PIP (picture-in-picture) no canto: pensado para o intÃ©rprete de Libras. enabled + id = fonte mostrada.
   pip: { enabled: false, id: '', pos: 'br', size: 30, aspect: '3:4', border: true, muted: false, volume: 100 },
 };
 
 const num = (v, min, max, fallback) => (Number.isFinite(+v) ? Math.max(min, Math.min(max, +v)) : fallback);
 // Ajuste de enquadramento por fonte: fit cover/contain, zoom, pan e corte nas quatro bordas.
-// O objeto fica em s.adjust e é salvo em brand.sourceAdjust pelo estúdio.
+// O objeto fica em s.adjust e Ã© salvo em brand.sourceAdjust pelo estÃºdio.
 export function normalizeAdjust(a = {}) {
   const crop = a.crop || {};
   let l = num(crop.l, 0, 0.5, 0), r = num(crop.r, 0, 0.5, 0);
@@ -54,7 +57,7 @@ export function normalizeAdjust(a = {}) {
   };
 }
 
-// Desenha uma fonte já recortada/posicionada dentro de um tile. Compartilhado com o modal de ajustes.
+// Desenha uma fonte jÃ¡ recortada/posicionada dentro de um tile. Compartilhado com o modal de ajustes.
 export function drawFramed(ctx, img, x, y, w, h, sw, sh, adjust) {
   if (!sw || !sh || !w || !h) return;
   const a = normalizeAdjust(adjust);
@@ -77,7 +80,7 @@ export function drawFramed(ctx, img, x, y, w, h, sw, sh, adjust) {
 }
 
 
-// No vertical (720 px de largura) a interface é desenhada numa faixa 16:9 virtual ampliada, para GC e textos ficarem legíveis no celular
+// No vertical (720 px de largura) a interface Ã© desenhada numa faixa 16:9 virtual ampliada, para GC e textos ficarem legÃ­veis no celular
 const VERT_UI = 1.85;
 
 // ---------- algoritmos de layout ----------
@@ -131,8 +134,8 @@ export function computeLayout(layout, items, W, H, opts = {}) {
   const m = H * pad;
   const g = H * 0.018;
   const bottom = opts.reserveBottom || 0;
-  // banner no ar: distância do rodapé até o topo do banner (bannerBottom) ou do topo até a base dele (bannerTop).
-  // As imagens são reposicionadas para não ficarem embaixo dele.
+  // banner no ar: distÃ¢ncia do rodapÃ© atÃ© o topo do banner (bannerBottom) ou do topo atÃ© a base dele (bannerTop).
+  // As imagens sÃ£o reposicionadas para nÃ£o ficarem embaixo dele.
   const bb = opts.bannerBottom || 0;
   const bt = opts.bannerTop || 0;
   // enquete/QR no ar na lateral: coluna reservada (as imagens ficam do outro lado, sem ficar embaixo do widget)
@@ -142,19 +145,19 @@ export function computeLayout(layout, items, W, H, opts = {}) {
   const resT = bt ? Math.max(0, bt - m + g) : 0;
   const ax = Math.max(m, rl);
   const area = { x: ax, y: m + resT, w: Math.max(W * 0.3, W - ax - Math.max(m, rr)), h: Math.max(H * 0.3, H - 2 * m - resB - resT) };
-  // faixa livre para os layouts de tela cheia com várias pessoas (empilhado/destaque do vertical)
+  // faixa livre para os layouts de tela cheia com vÃ¡rias pessoas (empilhado/destaque do vertical)
   const band = { y: bt ? bt + g * 0.5 : 0, y1: bb ? H - bb - g * 0.5 : H - bottom };
   if (band.y1 - band.y < H * 0.4) Object.assign(band, { y: 0, y1: H - bottom });
   const rects = new Map();
   const ids = items.map((i) => i.id);
   if (!ids.length) return rects;
 
-  // o primeiro do palco é o item principal (a ordem é definida pelo usuário arrastando)
+  // o primeiro do palco Ã© o item principal (a ordem Ã© definida pelo usuÃ¡rio arrastando)
   const mainId = ids[0];
   const others = ids.filter((id) => id !== mainId);
   const full = { x: rl, y: 0, w: Math.max(W * 0.4, W - rl - rr), h: H - bottom, full: true };
 
-  // layout personalizado: o espaço n recebe o n-ésimo item do palco (excedentes ficam ocultos)
+  // layout personalizado: o espaÃ§o n recebe o n-Ã©simo item do palco (excedentes ficam ocultos)
   const custom = String(layout).startsWith('c-') ? (opts.custom || []).find((c) => c.id === layout) : null;
   if (custom) {
     const H2 = H - bottom;
@@ -242,6 +245,15 @@ export function computeLayout(layout, items, W, H, opts = {}) {
       }
       break;
     }
+    case 'four': {
+      // Quatro colunas ocupam toda a área útil; o vídeo é recortado em "cover"
+      // dentro de cada coluna, como um painel de jornal com quatro entrevistados.
+      const list = ids.slice(0, 4);
+      const gg = H * 0.007;
+      const cw = (area.w - gg * Math.max(0, list.length - 1)) / list.length;
+      list.forEach((id, i) => rects.set(id, { x: area.x + i * (cw + gg), y: area.y, w: cw, h: area.h }));
+      break;
+    }
     case 'pip': {
       rects.set(mainId, full);
       const tw = W * 0.22;
@@ -261,45 +273,60 @@ export function computeLayout(layout, items, W, H, opts = {}) {
 }
 
 // ---------- Compositor ----------
+const mkCanvas = (w, h) => {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  return c;
+};
 export class Compositor {
   constructor(canvas) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d', { alpha: false });
     this.sources = new Map(); // id -> { id, kind, label, el, camOff }
-    // Último quadro bom por fonte de mídia: durante um seek o <video> fica sem `readyState`,
+    // Ãšltimo quadro bom por fonte de mÃ­dia: durante um seek o <video> fica sem `readyState`,
     // e o desenho de iniciais piscava. Guardamos um frame recente para segurar a imagem.
     this._frameCache = new Map(); // id -> canvas
     this._frameCacheAt = new Map(); // id -> performance.now()
+    this._blurCache = new Map(); // low-res blurred background cache
+    this._textCache = new Map(); // truncated text cache
+    this._textWidthCache = new Map(); // measured text width cache
+    this._tagSpriteCache = new Map(); // rendered name tag sprite cache
+    this._bgCache = null; // static background image cached at output size
+    this.liteRender = false; // adaptive: drop cosmetic shadows when frame is over budget
+    this._slowFrames = 0;
+    this._fastFrames = 0;
     this.stage = []; // ids
     this.layout = 'grid';
     this.brand = { ...DEFAULT_BRAND };
     this.images = new Map(); // url -> HTMLImageElement
     this.bgGifs = new Map(); // url -> player de GIF animado (ImageDecoder)
-    this.bgVideos = new Map(); // sourceId -> HTMLVideoElement dedicado (mudo/loop) para fundo em vídeo
+    this.bgVideos = new Map(); // sourceId -> HTMLVideoElement dedicado (mudo/loop) para fundo em vÃ­deo
     this.anim = new Map(); // id -> { x,y,w,h,a }
     this.banner = null; // { title, subtitle, t0, hiding, t1 }
     this.ticker = null; // { text, offset }
     this.solo = null; // id exibido sozinho em tela cheia
-    // Mesa de corte: fonte no ar em tela cheia, acima do palco/solo (não precisa estar no palco)
+    // Mesa de corte: fonte no ar em tela cheia, acima do palco/solo (nÃ£o precisa estar no palco)
     this.take = null;
-    this.snap = false; // próximo quadro vai direto às posições finais (corte seco, sem animação)
-    this.cutSeq = 0; // muda a cada transição: as visões derivadas (retorno, vertical) também cortam seco
+    this.snap = false; // prÃ³ximo quadro vai direto Ã s posiÃ§Ãµes finais (corte seco, sem animaÃ§Ã£o)
+    this.cutSeq = 0; // muda a cada transiÃ§Ã£o: as visÃµes derivadas (retorno, vertical) tambÃ©m cortam seco
     this.fade = null; // { from: Compositor da cena anterior, t0, ms, manual, p } dissolve em andamento
     this.keepLayer = false; // guarda a camada de imagens de cada quadro (usado pela cena anterior durante o dissolve)
     this.ftb = null; // { on, t0, ms } fade to black (FTB) da mesa de corte
-    this.safe = false; // cena segura: cobre o programa com a marca (emergência, não altera o take)
-    this.replayWipe = null; // { t0, ms, kind } transição de replay desenhada no PGM (não só no console)
+    this.safe = false; // cena segura: cobre o programa com a marca (emergÃªncia, nÃ£o altera o take)
+    this.replayWipe = null; // { t0, ms, kind } transiÃ§Ã£o de replay desenhada no PGM (nÃ£o sÃ³ no console)
     this.varOverlay = null; // { on, lines, stamp } linhas/carimbo do VAR no PGM
-    this.cc = null; // legenda ao vivo { show, text, partial, t, style } (objeto compartilhado com o estúdio)
-    this.pip = null; // picture-in-picture (ex.: intérprete de Libras) { id, pos, size, aspect, border }
+    this.cc = null; // legenda ao vivo { show, text, partial, t, style } (objeto compartilhado com o estÃºdio)
+    this.pip = null; // picture-in-picture (ex.: intÃ©rprete de Libras) { id, pos, size, aspect, border }
     this.hover = null; // id destacado durante o arrasto
     this.social = { featured: null, feed: [], opts: { pos: 'bottom', feedOn: false, feedMax: 5, feedTtl: 20, avatars: true } }; // chat de redes sociais no ar
     this.socialImgs = new Map();
-    this._socialH = 0; // altura do social no quadro anterior (usada quando ele é desenhado acima do DSK)
+    this._socialH = 0; // altura do social no quadro anterior (usada quando ele Ã© desenhado acima do DSK)
     this.wg = new WidgetLayer(); // widgets no ar: QR, enquete, placar
+    this.widgetTarget = 'pgm'; // pgm | pvw: permite tela cheia sÃ³ na prÃ©via ou sÃ³ no programa
     this._order = [];
     this.last = performance.now();
-    // celulares e webviews móveis não suportam Gaussian blur pesado (shadowBlur em 1080p a 30fps)
+    // celulares e webviews mÃ³veis nÃ£o suportam Gaussian blur pesado (shadowBlur em 1080p a 30fps)
     this.lowPower = typeof navigator !== 'undefined' && (/Android|iPhone|iPad|iPod|Mobile|Silk|CastDeckAndroid/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent)));
     this.setSize(1280, 720);
   }
@@ -309,6 +336,7 @@ export class Compositor {
     this.canvas.height = h;
     this.W = w;
     this.H = h;
+    this._bgCache = null;
   }
 
   image(url) {
@@ -321,6 +349,27 @@ export class Compositor {
       this.images.set(url, img);
     }
     return img.complete && img.naturalWidth ? img : null;
+  }
+
+  // Static background: cover is calculated once per output size and then only
+  // one drawImage(canvas) happens per frame.
+  staticBackground(img) {
+    const key = img.currentSrc || img.src;
+    if (this._bgCache?.key === key && this._bgCache.canvas.width === this.W && this._bgCache.canvas.height === this.H) {
+      return this._bgCache.canvas;
+    }
+    const c = mkCanvas(this.W, this.H);
+    const g = c.getContext('2d', { alpha: false });
+    const sw = img.naturalWidth || img.width;
+    const sh = img.naturalHeight || img.height;
+    if (sw > 0 && sh > 0) {
+      const sc = Math.max(this.W / sw, this.H / sh);
+      const cw = Math.min(sw, this.W / sc);
+      const ch = Math.min(sh, this.H / sc);
+      g.drawImage(img, (sw - cw) / 2, (sh - ch) / 2, cw, ch, 0, 0, this.W, this.H);
+    }
+    this._bgCache = { key, canvas: c };
+    return c;
   }
 
   setBrand(brand) {
@@ -337,8 +386,8 @@ export class Compositor {
     }
   }
 
-  // GIF animado: o Chromium não avança o quadro ao desenhar um <img> de GIF em canvas.
-  // Decodificamos os quadros com ImageDecoder e desenhamos o quadro atual pelo relógio.
+  // GIF animado: o Chromium nÃ£o avanÃ§a o quadro ao desenhar um <img> de GIF em canvas.
+  // Decodificamos os quadros com ImageDecoder e desenhamos o quadro atual pelo relÃ³gio.
   bgGif(url) {
     if (!url) return null;
     if (!/\.gif(?:[?#]|$)/i.test(url) && !/^data:image\/gif/i.test(url)) return null;
@@ -384,7 +433,7 @@ export class Compositor {
       g.ready = true;
     } catch (e) {
       g.failed = true;
-      console.warn('[compositor] GIF de fundo não pôde ser animado:', e?.message || e);
+      console.warn('[compositor] GIF de fundo nÃ£o pÃ´de ser animado:', e?.message || e);
     } finally {
       try { dec?.close(); } catch {}
     }
@@ -398,7 +447,7 @@ export class Compositor {
     return g.frames[i] || null;
   }
 
-  // O vídeo de fundo usa um elemento próprio, mudo e em loop, para não interferir no player da playlist.
+  // O vÃ­deo de fundo usa um elemento prÃ³prio, mudo e em loop, para nÃ£o interferir no player da playlist.
   bgVideo(id) {
     const s = this.sources.get(id);
     const src = s?.url || s?.el?.currentSrc || s?.el?.src;
@@ -424,7 +473,7 @@ export class Compositor {
     const s = this.sources.get(id) || { id, kind: 'camera', label: '', el: null, camOff: false };
     const prevEl = s.el;
     Object.assign(s, patch);
-    // Trocou o elemento (outro vídeo na mesma fonte): o cache antigo não pode aparecer no seek.
+    // Trocou o elemento (outro vÃ­deo na mesma fonte): o cache antigo nÃ£o pode aparecer no seek.
     if (patch.el && patch.el !== prevEl) {
       this._frameCache.delete(id);
       this._frameCacheAt.delete(id);
@@ -446,6 +495,9 @@ export class Compositor {
     this.stage = this.stage.filter((x) => x !== id);
     this._frameCache.delete(id);
     this._frameCacheAt.delete(id);
+    for (const key of [...this._blurCache.keys()]) {
+      if (key.startsWith(`${id}|`) || key.startsWith(`pip:${id}|`) || key.startsWith(`v:${id}|`) || key.startsWith(`vcache:${id}|`)) this._blurCache.delete(key);
+    }
   }
 
   setStage(ids) {
@@ -453,9 +505,9 @@ export class Compositor {
   }
 
   // Troca de cena da mesa de corte. 'cut' = seco; 'mix' = dissolve de `ms`; 'manual' = dissolve guiado pela T-bar
-  // (setMix). Chame ANTES de trocar take/stage: a cena atual é copiada para um segundo compositor que continua
-  // renderizando ao vivo durante a transição (como no vMix: as duas fontes se movem, nada fica congelado).
-  // Logo, overlay, banners e widgets são desenhados depois, então não piscam (como as camadas DSK do vMix).
+  // (setMix). Chame ANTES de trocar take/stage: a cena atual Ã© copiada para um segundo compositor que continua
+  // renderizando ao vivo durante a transiÃ§Ã£o (como no vMix: as duas fontes se movem, nada fica congelado).
+  // Logo, overlay, banners e widgets sÃ£o desenhados depois, entÃ£o nÃ£o piscam (como as camadas DSK do vMix).
   transition(kind = 'cut', ms = 500) {
     this.snap = true;
     this.cutSeq++;
@@ -463,7 +515,7 @@ export class Compositor {
       this.fade = { from: this.fromView(), t0: performance.now(), ms: ms || 500, manual: kind === 'manual', p: 0 };
     } else this.fade = null;
   }
-  // T-bar: posição 0..1 do dissolve manual
+  // T-bar: posiÃ§Ã£o 0..1 do dissolve manual
   setMix(p) {
     if (this.fade) this.fade.p = Math.max(0, Math.min(1, p));
   }
@@ -485,7 +537,7 @@ export class Compositor {
     if (!f) return null;
     return f.manual ? f.p : Math.min(1, (now - f.t0) / f.ms);
   }
-  // cópia da cena atual que segue viva durante o dissolve (só a camada de imagens dela é usada)
+  // cÃ³pia da cena atual que segue viva durante o dissolve (sÃ³ a camada de imagens dela Ã© usada)
   fromView() {
     const fv = this._fv || (this._fv = new Compositor(document.createElement('canvas')));
     if (fv.W !== this.W || fv.H !== this.H) fv.setSize(this.W, this.H);
@@ -500,14 +552,14 @@ export class Compositor {
     fv.fade = null;
     fv.ftb = null;
     fv.vertical = this.vertical;
-    // mesmas posições e áreas reservadas: o 1º quadro do dissolve é idêntico ao programa (sem salto)
+    // mesmas posiÃ§Ãµes e Ã¡reas reservadas: o 1Âº quadro do dissolve Ã© idÃªntico ao programa (sem salto)
     fv.anim = new Map([...this.anim].map(([k, a]) => [k, { ...a }]));
     fv._bz = this._bz;
     fv._wz = this._wz;
     fv.last = this.last;
     return fv;
   }
-  // FTB: escurece o programa inteiro (gráficos inclusive) e volta
+  // FTB: escurece o programa inteiro (grÃ¡ficos inclusive) e volta
   setBlack(on, ms = 700) {
     const cur = this.blackLevel();
     this.ftb = { on: !!on, ms, t0: performance.now() - (on ? cur : 1 - cur) * ms };
@@ -521,13 +573,27 @@ export class Compositor {
 
   showBanner(b) {
     if (!b) return this.hideBanner();
+    if (b.style === 'gt' && b.gt) return this.showGt(b);
     this.banner = { ...b, t0: performance.now(), hiding: false };
+  }
+  showGt(g) {
+    if (!g?.document) return this.hideGt();
+    this.gt = { ...g, t0: performance.now(), hiding: false };
+    // GT e banner nativo ocupam o mesmo slot de GC.
+    this.banner = null;
+  }
+  hideGt() {
+    if (this.gt && !this.gt.hiding) {
+      this.gt.hiding = true;
+      this.gt.t1 = performance.now();
+    }
   }
   hideBanner() {
     if (this.banner && !this.banner.hiding) {
       this.banner.hiding = true;
       this.banner.t1 = performance.now();
     }
+    this.hideGt();
   }
   // ---- chat de redes sociais (Social Stream Ninja) ----
   setSocialOpts(o) {
@@ -551,7 +617,7 @@ export class Compositor {
   clearFeed() {
     this.social.feed = [];
   }
-  // imagens externas passam pelo proxy local (mesma origem) para não "contaminar" o canvas
+  // imagens externas passam pelo proxy local (mesma origem) para nÃ£o "contaminar" o canvas
   socialImage(url) {
     if (!url) return null;
     const src = /^(data:|blob:|\/)/.test(url) ? url : `/api/img-proxy?u=${encodeURIComponent(url)}`;
@@ -570,10 +636,10 @@ export class Compositor {
   setTicker(text, opts = {}) {
     if (!text) this.ticker = null;
     else if (!this.ticker) this.ticker = { text, offset: 0, label: opts.label || '', speed: opts.speed || 0.09 };
-    else Object.assign(this.ticker, { text, label: opts.label || '', speed: opts.speed || 0.09 }); // mantém a posição da rolagem
+    else Object.assign(this.ticker, { text, label: opts.label || '', speed: opts.speed || 0.09 }); // mantÃ©m a posiÃ§Ã£o da rolagem
   }
 
-  // PIP (picture-in-picture) no canto: pensado para o intérprete de Libras. Fica acima da cena, GCs,
+  // PIP (picture-in-picture) no canto: pensado para o intÃ©rprete de Libras. Fica acima da cena, GCs,
   // widgets, DSK e replay (abaixo apenas de Cena Segura/FTB), em qualquer canto, sem mexer na cena.
   setPip(spec) {
     if (!spec || !spec.id) { this.pip = null; return; }
@@ -595,22 +661,47 @@ export class Compositor {
     const isImg = el instanceof HTMLImageElement;
     const vw = isImg ? el.naturalWidth : el.videoWidth;
     const vh = isImg ? el.naturalHeight : el.videoHeight;
-    if (!(vw > 0 && vh > 0)) return;
     const { ctx, W, H } = this;
     const m = Math.round(Math.min(W, H) * 0.025);
     const ar = p.aspect === '16:9' ? 16 / 9 : p.aspect === '4:3' ? 4 / 3 : p.aspect === '1:1' ? 1 : 3 / 4;
+    // no 9:16 evita a faixa de interface dos apps (embaixo), a coluna de botÃµes (direita) e o letreiro
+    let uiBottom = this.vertical ? Math.round(H * 0.09) : 0;
+    if (this.vertical && this.ticker) uiBottom += Math.round(this.uh() * 0.062);
+    if (this.vertical && this._bz && !this._bz.top) uiBottom = Math.max(uiBottom, Math.round(H - this._bz.y0 + m));
+    const uiRight = this.vertical ? Math.round(W * 0.10) : 0;
+    // O PIP precisa caber inteiro na Ã¡rea segura, inclusive quando Ã© 16:9 no 9:16.
+    const availW = Math.max(40, W - 2 * m - uiRight);
+    const availH = Math.max(40, H - 2 * m - (p.pos.startsWith('b') ? uiBottom : 0));
     let h = Math.round((H * p.size) / 100);
     let w = Math.round(h * ar);
-    if (w > W - 2 * m) {
-      w = W - 2 * m;
-      h = Math.round(w / ar);
-    }
-    // no 9:16 evita a faixa de interface dos apps (embaixo) e a coluna de botões (direita)
-    const uiBottom = this.vertical ? Math.round(H * 0.09) : 0;
-    const uiRight = this.vertical ? Math.round(W * 0.10) : 0;
-    const x = p.pos.endsWith('l') ? m : W - m - w - uiRight;
-    const y = p.pos.startsWith('t') ? m : H - m - h - uiBottom;
+    if (w > availW) { w = availW; h = Math.round(w / ar); }
+    if (h > availH) { h = availH; w = Math.round(h * ar); }
+    if (h < 1 || w < 1) return;
+    const x = Math.max(m, Math.min(W - m - w, p.pos.endsWith('l') ? m : W - m - w - uiRight));
+    const y = Math.max(m, Math.min(H - m - h, p.pos.startsWith('t') ? m : H - m - h - uiBottom));
     const r = Math.round(Math.min(W, H) * 0.018);
+    if (!(vw > 0 && vh > 0)) {
+      // A fonte pode ainda estar carregando (ex.: mÃ­dia fora do palco). Mostra o PIP marcado
+      // em vez de sumir com ele; o quadro entra assim que o vÃ­deo tiver dimensÃµes.
+      ctx.save();
+      ctx.globalAlpha = 1;
+      roundRectPath(ctx, x, y, w, h, r);
+      ctx.fillStyle = 'rgba(8,8,14,.92)';
+      ctx.fill();
+      if (p.border) {
+        ctx.strokeStyle = 'rgba(255,255,255,.5)';
+        ctx.lineWidth = Math.max(1.5, Math.round(H * 0.003));
+        roundRectPath(ctx, x + ctx.lineWidth / 2, y + ctx.lineWidth / 2, w - ctx.lineWidth, h - ctx.lineWidth, r);
+        ctx.stroke();
+      }
+      ctx.fillStyle = 'rgba(255,255,255,.72)';
+      ctx.font = `600 ${Math.max(11, Math.round(Math.min(W, H) * 0.024))}px system-ui, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('PIP', x + w / 2, y + h / 2);
+      ctx.restore();
+      return;
+    }
     ctx.save();
     ctx.globalAlpha = 1;
     ctx.shadowColor = 'rgba(0,0,0,.55)';
@@ -621,17 +712,25 @@ export class Compositor {
     ctx.fill();
     ctx.shadowColor = 'transparent';
     ctx.clip();
-    // enquadramento da fonte também vale no PIP: ajuste manual (zoom/posição/corte/fit) e enquadramento
-    // automático (efeitos de vídeo) são respeitados, igual ao desenho do palco.
+    // enquadramento da fonte tambÃ©m vale no PIP: ajuste manual (zoom/posiÃ§Ã£o/corte/fit) e enquadramento
+    // automÃ¡tico (efeitos de vÃ­deo) sÃ£o respeitados, igual ao desenho do palco.
     const adjust = s.adjust ? normalizeAdjust(s.adjust) : null;
-    const contain = adjust ? adjust.fit === 'contain' : false;
+    // conteÃºdo wide (browser, tela, mÃ­dia) aparece inteiro no PIP, com fundo desfocado; cÃ¢mera pode preencher.
+    const wideContent = ['browser', 'screen', 'media', 'image'].includes(s.kind) && vw / vh > w / h * 1.05;
+    const contain = adjust ? adjust.fit === 'contain' : wideContent;
     const fx = !contain && this.vfx && s.kind === 'camera' && !isImg ? this.vfx.frame(s.id, el) : null;
+    const gFocus = !contain && s.kind === 'camera' ? this.vfx?.globalFocus?.(s.id, el, { vertical: this.vertical }) || null : null;
+    const focus = gFocus || fx?.focus || null;
     if (contain) {
-      ctx.fillStyle = '#000';
-      ctx.fillRect(x, y, w, h);
+      if (wideContent) {
+        this.blurredCover(el, x, y, w, h, vw, vh, `pip:${s.id}`);
+      } else {
+        ctx.fillStyle = '#000';
+        ctx.fillRect(x, y, w, h);
+      }
     }
-    if (fx) this.drawCover(fx.img, x, y, w, h, fx.w, fx.h, false, fx.focus, fx.focus ? null : adjust);
-    else this.drawCover(el, x, y, w, h, vw, vh, contain, null, adjust);
+    if (fx) this.drawCover(fx.img, x, y, w, h, fx.w, fx.h, false, focus, focus ? null : adjust);
+    else this.drawCover(el, x, y, w, h, vw, vh, contain, focus, adjust);
     ctx.restore();
     if (p.border) {
       ctx.save();
@@ -643,8 +742,8 @@ export class Compositor {
     }
   }
 
-  // Cena segura: suporta PNG transparente/cartela em disco, fundo próprio (projeto, gradiente ou cor sólida),
-  // encaixe (cover, contain, center), etiqueta (badge) e posição/cor dos textos.
+  // Cena segura: suporta PNG transparente/cartela em disco, fundo prÃ³prio (projeto, gradiente ou cor sÃ³lida),
+  // encaixe (cover, contain, center), etiqueta (badge) e posiÃ§Ã£o/cor dos textos.
   drawSafe() {
     const { ctx, W, H } = this;
     const brand = this.brand || {};
@@ -788,7 +887,8 @@ export class Compositor {
 
   // ---------- render ----------
   render() {
-    const now = performance.now();
+    const renderT0 = performance.now();
+    const now = renderT0;
     const dt = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
     const { ctx, W, H } = this;
@@ -808,7 +908,7 @@ export class Compositor {
     } else if (bgGifFrame) {
       this.drawCover(bgGifFrame, 0, 0, W, H, bgGifFrame.width, bgGifFrame.height);
     } else if (bgImg) {
-      this.drawCover(bgImg, 0, 0, W, H, bgImg.naturalWidth, bgImg.naturalHeight);
+      ctx.drawImage(this.staticBackground(bgImg), 0, 0);
     } else if (bg.type === 'color') {
       ctx.fillStyle = bg.value || '#111';
       ctx.fillRect(0, 0, W, H);
@@ -826,18 +926,18 @@ export class Compositor {
       ctx.fillRect(0, 0, W, H);
     }
 
-    // layout + animação (interpolação exponencial suave)
+    // layout + animaÃ§Ã£o (interpolaÃ§Ã£o exponencial suave)
     const takeItem = this.take ? this.sources.get(this.take) : null;
     const soloItem = takeItem || (this.solo && this.stage.includes(this.solo) ? this.sources.get(this.solo) : null);
     const items = soloItem ? [soloItem] : this.stage.map((id) => this.sources.get(id)).filter(Boolean);
-    // área do banner medida no quadro anterior (some assim que ele começa a sair, e as imagens voltam ao tamanho cheio)
+    // Ã¡rea do banner medida no quadro anterior (some assim que ele comeÃ§a a sair, e as imagens voltam ao tamanho cheio)
     const bz = this.banner && !this.banner.hiding ? this._bz : null;
     let bannerBottom = bz && !bz.top ? H - bz.y0 : 0;
-    // no vertical o letreiro fica acima da zona de interface dos apps: também não deve cobrir quem está empilhado
+    // no vertical o letreiro fica acima da zona de interface dos apps: tambÃ©m nÃ£o deve cobrir quem estÃ¡ empilhado
     if (this.vertical && tickerH) bannerBottom = Math.max(bannerBottom, H - (Math.round(H - uH - H * 0.17) + uH - tickerH));
     let bannerTop = bz && bz.top ? bz.y1 : 0;
-    // enquete/QR no ar (área medida no quadro anterior). Centro/vertical reservam faixa em cima/embaixo.
-    // Na lateral há duas opções — coluna ao lado ou faixa — e fica a que deixa as imagens maiores sem cobri-las.
+    // enquete/QR no ar (Ã¡rea medida no quadro anterior). Centro/vertical reservam faixa em cima/embaixo.
+    // Na lateral hÃ¡ duas opÃ§Ãµes â€” coluna ao lado ou faixa â€” e fica a que deixa as imagens maiores sem cobri-las.
     const wz = this._wz || [];
     const col = { reserveLeft: 0, reserveRight: 0, bannerTop, bannerBottom };
     const band = { reserveLeft: 0, reserveRight: 0, bannerTop, bannerBottom };
@@ -913,7 +1013,7 @@ export class Compositor {
         fv.wg = this.wg;
         fv.ticker = this.ticker ? { ...this.ticker } : null;
         fv.render();
-        const e = f.manual || f.linear ? p : p * p * (3 - 2 * p); // AUTO suaviza início e fim; T-bar segue a mão
+        const e = f.manual || f.linear ? p : p * p * (3 - 2 * p); // AUTO suaviza inÃ­cio e fim; T-bar segue a mÃ£o
         ctx.globalAlpha = 1 - e;
         ctx.drawImage(fv._layer, 0, 0, W, H);
         ctx.globalAlpha = 1;
@@ -928,18 +1028,26 @@ export class Compositor {
       L.getContext('2d').drawImage(this.canvas, 0, 0);
     }
 
-    // overlays de vídeo disparados pelo Pad (WebM com alpha ou MP4): acima do palco/transição, abaixo de artes da tela e GCs
+    // overlays de vÃ­deo disparados pelo Pad (WebM com alpha ou MP4): acima do palco/transiÃ§Ã£o, abaixo de artes da tela e GCs
     const padOvs = typeof this.getPadOverlays === 'function' ? this.getPadOverlays() : [];
     for (const ov of padOvs) {
       const vel = ov?.el;
       if (!vel || vel.readyState < 2 || !(vel.videoWidth > 0 && vel.videoHeight > 0)) continue;
-      const r = ajustarOverlay(vel.videoWidth, vel.videoHeight, W, H);
+      // No vertical (9:16), overlay horizontal usa fundo desfocado (cover) + vÃ­deo inteiro (contain),
+      // igual ao layout "Cheia": sem tarjas pretas e sem cortar o quadro do vÃ­deo.
+      if (this.vertical) {
+        const bg = ajustarOverlay(vel.videoWidth, vel.videoHeight, W, H, true);
+        if (!bg.cheio) {
+          this.blurredCover(vel, 0, 0, W, H, vel.videoWidth, vel.videoHeight, `pad:${ov.playId || ov.sampleId || ov.name || 'ov'}`, 0.55);
+        }
+      }
+      const r = ajustarOverlay(vel.videoWidth, vel.videoHeight, W, H, false);
       try {
         ctx.drawImage(vel, r.x, r.y, r.w, r.h);
       } catch {}
     }
 
-    // overlays da marca: vários PNGs/WebPs empilhados, na ordem; mantém o campo antigo por compatibilidade
+    // overlays da marca: vÃ¡rios PNGs/WebPs empilhados, na ordem; mantÃ©m o campo antigo por compatibilidade
     const ovs = [...(Array.isArray(brand.overlays) ? brand.overlays : [])];
     if (brand.overlay && !ovs.includes(brand.overlay)) ovs.unshift(brand.overlay);
     for (const src of ovs) {
@@ -950,7 +1058,7 @@ export class Compositor {
       ctx.drawImage(ov, r.x, r.y, r.w, r.h);
     }
 
-    // logo (posição e tamanho configuráveis)
+    // logo (posiÃ§Ã£o e tamanho configurÃ¡veis)
     const logo = this.image(brand.logo);
     if (logo) this.scoped((brand.logoPos || 'tr').startsWith('t'), () => {
       const H = this.H;
@@ -969,11 +1077,14 @@ export class Compositor {
     const front = !!brand.overlayLayers?.aboveDsk;
     const drawWidgets = () => {
       if (!this.wg.active) return;
-      if (this.vertical) {
-        // no 9:16 os widgets de baixo ficam na faixa inferior (acima da interface dos apps), não no meio da tela
-        this.scoped(true, () => this.wg.draw(this, color, now, (v) => v !== 'b'));
-        this.scoped(false, () => this.wg.draw(this, color, now, (v) => v === 'b'));
-      } else this.wg.draw(this, color, now);
+      if (this.vertical && !this.wg.fullActive(this.widgetTarget || 'pgm')) {
+        // No 9:16, widgets comuns usam a faixa 16:9 virtual; a mÃ­dia do pÃºblico
+        // (posV) Ã© desenhada depois, no canvas inteiro, centralizada e grande.
+        const mediaItem = (key, it) => it.posV && !it.hiding;
+        this.scoped(true, () => this.wg.draw(this, color, now, (v) => v !== 'b', this.widgetTarget || 'pgm', (key, it) => !mediaItem(key, it)));
+        this.scoped(false, () => this.wg.draw(this, color, now, (v) => v === 'b', this.widgetTarget || 'pgm', (key, it) => !mediaItem(key, it)));
+        this.wg.draw(this, color, now, null, this.widgetTarget || 'pgm', (key, it) => mediaItem(key, it));
+      } else this.wg.draw(this, color, now, null, this.widgetTarget || 'pgm');
     };
     const drawSocialAndBanner = () => {
       const socialH = this.scoped(this.social.opts.pos === 'top', () => drawSocial(this, color, now, tickerH)) || 0;
@@ -983,16 +1094,33 @@ export class Compositor {
       // continuam na faixa 16:9 segura do compositor.
       if (fullVertical) this.drawBanner(color, now, tickerH, socialH);
       else this.scoped(((b && b.pos) || 'bl')[0] === 't', () => this.drawBanner(color, now, tickerH, socialH));
+      // Título GT importado ocupa o mesmo slot de GC, mas é desenhado no canvas inteiro.
+      if (this.gt) {
+        const g = this.gt;
+        const elapsed = now - g.t0;
+        const out = g.hiding ? Math.min(1, Math.max(0, (now - (g.t1 || now)) / 500)) : 0;
+        try {
+          drawGt(this.ctx, g.document, g.values || {}, {
+            W, H, vertical: this.vertical, elapsed, phase: g.hiding ? 'out' : 'in',
+            page: Number.isInteger(g.page) ? g.page : -1, outProgress: out, now,
+          });
+        } catch (e) {
+          console.warn('[gt]', e);
+        }
+        if (g.hiding && out >= 1) this.gt = null;
+      }
       return socialH;
     };
     const drawCaptionsNow = (socialH) => {
-      // Legenda ao vivo: acima do GC/letreiro (desvia deles) e abaixo do DSK/FTB. Posição própria no 16:9 e no 9:16
-      // (grade 3×3: em cima/meio/embaixo × esquerda/centro/direita)
+      // Legenda ao vivo: acima do GC/letreiro (desvia deles) e abaixo do DSK/FTB. PosiÃ§Ã£o prÃ³pria no 16:9 e no 9:16
+      // (grade 3Ã—3: em cima/meio/embaixo Ã— esquerda/centro/direita)
       if (!this.cc?.show) return;
       const st = this.cc.style || {};
       const pp = (this.vertical ? st.posV : st.posH) || {};
       const pos = { y: pp.y || (st.pos === 'top' ? 't' : 'b'), x: pp.x || 'c' };
-      if (pos.y === 'm') this.drawCaptions(now, tickerH, socialH, pos);
+      // No vertical a legenda fica ancorada no rodapé seguro do 9:16 e NÃO sobe para desviar de GC/letreiro.
+      if (this.vertical && pos.y !== 'm') this.drawCaptions(now, tickerH, socialH, pos, { verticalFull: true });
+      else if (pos.y === 'm') this.drawCaptions(now, tickerH, socialH, pos);
       else this.scoped(pos.y === 't', () => this.drawCaptions(now, tickerH, socialH, pos));
     };
 
@@ -1002,14 +1130,14 @@ export class Compositor {
       this.scoped(false, () => this.drawTicker(color, dt, tickerH));
       drawCaptionsNow(this._socialH);
     } else {
-      // Acima do DSK: comentários e banner vão para depois das camadas DSK.
-      // O letreiro/legenda continuam atrás do DSK; usam a altura do social do quadro anterior.
+      // Acima do DSK: comentÃ¡rios e banner vÃ£o para depois das camadas DSK.
+      // O letreiro/legenda continuam atrÃ¡s do DSK; usam a altura do social do quadro anterior.
       this.scoped(false, () => this.drawTicker(color, dt, tickerH));
       drawCaptionsNow(this._socialH || 0);
     }
 
     // DSK 1 e 2 (downstream keyers): por cima de tudo que a cena desenha, independentes do corte/dissolve
-    // (a cena anterior do dissolve não tem dsk, então a camada não "pisca" durante a transição)
+    // (a cena anterior do dissolve nÃ£o tem dsk, entÃ£o a camada nÃ£o "pisca" durante a transiÃ§Ã£o)
     if (this.dsk) {
       try {
         this.dsk.draw(this, now);
@@ -1021,38 +1149,38 @@ export class Compositor {
     }
 
     if (front) {
-      // Grupo acima do DSK: social → banner.
+      // Grupo acima do DSK: social â†’ banner.
       this._socialH = drawSocialAndBanner();
       ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = 'source-over';
     }
 
-    // Gráficos de Interatividade (Enquetes, QR Codes, Sorteio, Mensagens e Placar): sempre acima de imagens, GCs, grafismo e DSK
+    // GrÃ¡ficos de Interatividade (Enquetes, QR Codes, Sorteio, Mensagens e Placar): sempre acima de imagens, GCs, grafismo e DSK
     drawWidgets();
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
 
-    // Linhas/carimbo do VAR também no PGM (o console envia coordenadas normalizadas)
+    // Linhas/carimbo do VAR tambÃ©m no PGM (o console envia coordenadas normalizadas)
     if (this.varOverlay?.on) this.drawVarOverlayPgm(now);
 
-    // Tag visual de transmissão "🔴 REPLAY" quando o replay está no ar (via take, solo ou playout)
+    // Tag visual de transmissÃ£o "ðŸ”´ REPLAY" quando o replay estÃ¡ no ar (via take, solo ou playout)
     if (this.solo === 'replay:out' || this.take === 'replay:out' || this.replayBug) {
       this.drawReplayBug(now);
     }
 
-    // Stinger de entrada/saída desenhado no próprio programa (antes era só CSS no console)
+    // Stinger de entrada/saÃ­da desenhado no prÃ³prio programa (antes era sÃ³ CSS no console)
     if (this.replayWipe) this.drawReplayWipe(now);
 
-    // PIP (intérprete de Libras): acima de cena/GC/DSK/widgets/replay, abaixo de Cena Segura/FTB
+    // PIP (intÃ©rprete de Libras): acima de cena/GC/DSK/widgets/replay, abaixo de Cena Segura/FTB
     if (this.pip) this.drawPip();
 
     // Cena segura por cima de tudo, inclusive DSK, GC e replay; o FTB continua por cima.
     if (this.safe) this.drawSafe();
 
-    // Aviso de plugin (chat-commands, luz…): acima de tudo menos FTB
+    // Aviso de plugin (chat-commands, luzâ€¦): acima de tudo menos FTB
     if (this.pluginOverlay?.ate > now) this.drawPluginOverlay(now);
 
-    // FTB por cima de tudo (no ar some até o letreiro, como no vMix/ATEM)
+    // FTB por cima de tudo (no ar some atÃ© o letreiro, como no vMix/ATEM)
     const bl = this.blackLevel(now);
     if (bl > 0) {
       ctx.globalAlpha = bl;
@@ -1060,23 +1188,35 @@ export class Compositor {
       ctx.fillRect(0, 0, W, H);
       ctx.globalAlpha = 1;
     } else if (this.ftb && !this.ftb.on) this.ftb = null;
+
+    // Adaptive light mode: if drawing stays over budget, drop cosmetic shadows.
+    const cost = performance.now() - renderT0;
+    if (cost > 28) {
+      this._slowFrames++;
+      this._fastFrames = 0;
+    } else if (cost < 16) {
+      this._fastFrames++;
+      this._slowFrames = 0;
+    }
+    if (!this.liteRender && this._slowFrames >= 30) this.liteRender = true;
+    else if (this.liteRender && this._fastFrames >= 180) this.liteRender = false;
   }
 
-  // altura da faixa de interface (a do próprio canvas, ou a faixa 16:9 ampliada no vertical)
+  // altura da faixa de interface (a do prÃ³prio canvas, ou a faixa 16:9 ampliada no vertical)
   uh() {
     return this.vertical ? Math.round(((this.W * 9) / 16) * VERT_UI) : this.H;
   }
 
-  // Aviso de plugin: caixa com título e texto no rodapé da área segura. Desenhado no canvas, então aparece na
-  // transmissão e na gravação (um iframe/dhtml não entraria no stream).
+  // Aviso de plugin: caixa com tÃ­tulo e texto no rodapÃ© da Ã¡rea segura. Desenhado no canvas, entÃ£o aparece na
+  // transmissÃ£o e na gravaÃ§Ã£o (um iframe/dhtml nÃ£o entraria no stream).
   setPluginOverlay(spec = {}, segundos = 6) {
     const s = Math.max(1, Math.min(60, Number(segundos) || 6));
-    const persistente = !!spec.persistente; // fica na tela até o plugin mandar esconder (ex.: cronômetro)
+    const persistente = !!spec.persistente; // fica na tela atÃ© o plugin mandar esconder (ex.: cronÃ´metro)
     this.pluginOverlay = {
       titulo: String(spec.titulo || '').slice(0, 80),
       texto: String(spec.texto || '').slice(0, 240),
       cor: /^#[0-9a-f]{3,8}$/i.test(String(spec.cor || '')) ? String(spec.cor) : '#7c5cff',
-      // 'caixa' (padrão, aviso central) ou 'banner' (lower third com nome e subtítulo)
+      // 'caixa' (padrÃ£o, aviso central) ou 'banner' (lower third com nome e subtÃ­tulo)
       estilo: spec.estilo === 'banner' ? 'banner' : 'caixa',
       persistente,
       ate: persistente ? Number.POSITIVE_INFINITY : performance.now() + s * 1000,
@@ -1146,8 +1286,8 @@ export class Compositor {
     ctx.restore();
   }
 
-  // Banner de plugin (lower third): nome em destaque + mensagem como subtítulo, alinhado à esquerda.
-  // Usado por plugins de chat (ex.: "Banner do chat") sem tocar no sistema de banners do estúdio.
+  // Banner de plugin (lower third): nome em destaque + mensagem como subtÃ­tulo, alinhado Ã  esquerda.
+  // Usado por plugins de chat (ex.: "Banner do chat") sem tocar no sistema de banners do estÃºdio.
   drawPluginBanner(now) {
     const o = this.pluginOverlay;
     if (!o) return;
@@ -1164,7 +1304,7 @@ export class Compositor {
     const fonteTitulo = Math.round(H * 0.036);
     const fonteTexto = Math.round(H * 0.028);
     const maxTexto = largura - padX * 2 - barra;
-    // quebra o subtítulo em até 2 linhas
+    // quebra o subtÃ­tulo em atÃ© 2 linhas
     ctx.font = `600 ${fonteTexto}px Inter, system-ui, sans-serif`;
     const linhas = [];
     let atual = '';
@@ -1210,31 +1350,31 @@ export class Compositor {
     ctx.restore();
   }
 
-  // Legenda ao vivo no vídeo, no estilo "roll-up" da TV: cada frase é quebrada em linhas UMA vez e as linhas novas
+  // Legenda ao vivo no vÃ­deo, no estilo "roll-up" da TV: cada frase Ã© quebrada em linhas UMA vez e as linhas novas
   // entram por baixo empurrando as antigas para cima. Antes o texto inteiro era requebrado a cada frase nova e todas
-  // as linhas mudavam de lugar (difícil de acompanhar). Sem fade: aparece e some de uma vez, como legenda de TV.
-  // Fundo por linha (cada linha com sua faixa), que não "pula" de largura como uma caixa única.
-  drawCaptions(now, tickerH, socialH, pos = { y: 'b', x: 'c' }) {
+  // as linhas mudavam de lugar (difÃ­cil de acompanhar). Sem fade: aparece e some de uma vez, como legenda de TV.
+  // Fundo por linha (cada linha com sua faixa), que nÃ£o "pula" de largura como uma caixa Ãºnica.
+  drawCaptions(now, tickerH, socialH, pos = { y: 'b', x: 'c' }, opts = {}) {
     const cc = this.cc;
     const st = cc.style || {};
     const items = [...(cc.items || (cc.text ? [{ id: 0, text: cc.text }] : []))];
     if (st.live && cc.partial) items.push({ id: 'p', text: cc.partial, partial: true });
     if (!items.length) return;
-    // tempo na tela: o suficiente para ler a última frase (mín. 4 s, ~70 ms por letra, máx. 10 s)
+    // tempo na tela: o suficiente para ler a Ãºltima frase (mÃ­n. 4 s, ~70 ms por letra, mÃ¡x. 10 s)
     const last = items[items.length - 1];
     const hold = Math.min(10000, Math.max(4000, (last.text || '').length * 70));
     if (now - (cc.t || 0) > hold) return;
     const { ctx, W } = this;
     const H = this.H;
     const top = pos.y === 't';
-    // tamanho pela faixa de interface (no 9:16 é a faixa 16:9 ampliada, igual ao GC), mesmo quando fica no meio
+    // tamanho pela faixa de interface (no 9:16 Ã© a faixa 16:9 ampliada, igual ao GC), mesmo quando fica no meio
     const fs = Math.round(this.uh() * ({ s: 0.042, m: 0.052, l: 0.066 }[st.size] || 0.052));
     const maxW = W * (pos.x === 'c' ? 0.84 : 0.62);
     const maxLines = Math.max(1, Math.min(3, st.lines || 2));
     const upper = !!st.upper;
     ctx.save();
     ctx.font = `${upper ? 800 : 700} ${fs}px Inter, "Segoe UI", sans-serif`;
-    // quebra de linha por frase, guardada em cache (cada visão tem tamanho próprio: PGM, vertical, retorno)
+    // quebra de linha por frase, guardada em cache (cada visÃ£o tem tamanho prÃ³prio: PGM, vertical, retorno)
     const wrapKey = `${fs}|${maxW}|${upper}`;
     if (this._ccWrapKey !== wrapKey) {
       this._ccWrapKey = wrapKey;
@@ -1272,12 +1412,15 @@ export class Compositor {
     const blockH = lines.length * lh;
     const blockW = Math.min(maxW, Math.max(...lines.map((x) => x.w)) + padX * 2);
     const m = H * 0.045;
-    // _bz (área do GC) vem em coordenadas absolutas do canvas; o vertical desenha numa faixa deslocada
+    // _bz (Ã¡rea do GC) vem em coordenadas absolutas do canvas; o vertical desenha numa faixa deslocada
     const ty = ctx.getTransform().f;
     const bz = this.banner && !this.banner.hiding ? this._bz : null;
     let y;
     if (pos.y === 'm') {
       y = (H - blockH) / 2;
+    } else if (opts.verticalFull) {
+      // 9:16: posição fixa no rodapé seguro; GC/letreiro não empurram a legenda para cima.
+      y = top ? Math.round(H * 0.07) : Math.round(H - H * 0.17 - m - blockH);
     } else if (top) {
       y = m + (bz && bz.top ? Math.max(0, bz.y1 - ty) : 0) + (this.social?.opts?.pos === 'top' ? socialH : 0);
     } else {
@@ -1286,15 +1429,17 @@ export class Compositor {
       y = bottom - blockH;
     }
     const mx = W * 0.04;
-    const bx = pos.x === 'l' ? mx : pos.x === 'r' ? W - mx - blockW : (W - blockW) / 2;
+    // Caixa de legenda com âncora fixa: o texto cresce sempre para a direita, sem recentralizar
+    // cada linha. No estilo fechado (closed caption), a primeira palavra não pode "andar" a cada parcial.
+    const anchorX = pos.x === 'l' ? mx : pos.x === 'r' ? W - mx - maxW : (W - maxW) / 2;
     const bgc = hexToRgb(/^#[0-9a-f]{6}$/i.test(st.bgColor || '') ? st.bgColor : '#000000');
     const bgA = st.bg ?? 0.72;
     const r = Math.round(fs * 0.18);
-    ctx.textAlign = pos.x === 'l' ? 'left' : pos.x === 'r' ? 'right' : 'center';
+    ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     lines.forEach((ln, i) => {
       const w = Math.min(maxW, ln.w + padX * 2);
-      const lx = pos.x === 'l' ? bx : pos.x === 'r' ? bx + blockW - w : (W - w) / 2;
+      const lx = anchorX;
       const ly = y + i * lh;
       if (bgA > 0) {
         ctx.fillStyle = `rgba(${bgc[0]},${bgc[1]},${bgc[2]},${bgA})`;
@@ -1309,18 +1454,18 @@ export class Compositor {
         ctx.shadowBlur = fs * 0.18;
         ctx.lineWidth = Math.max(2, fs * 0.08);
         ctx.strokeStyle = 'rgba(0,0,0,.8)';
-        ctx.strokeText(ln.l, pos.x === 'l' ? lx + padX : pos.x === 'r' ? lx + w - padX : W / 2, ly + lh / 2);
+        ctx.strokeText(ln.l, lx + padX, ly + lh / 2);
       }
       ctx.fillStyle = st.color || '#fff';
       ctx.globalAlpha = ln.partial ? 0.85 : 1;
-      ctx.fillText(ln.l, pos.x === 'l' ? lx + padX : pos.x === 'r' ? lx + w - padX : W / 2, ly + lh / 2);
+      ctx.fillText(ln.l, lx + padX, ly + lh / 2);
       ctx.globalAlpha = 1;
       ctx.shadowBlur = 0;
     });
     ctx.restore();
   }
 
-  // No modo vertical, textos/GC/letreiro são desenhados numa faixa 16:9 virtual (largura total),
+  // No modo vertical, textos/GC/letreiro sÃ£o desenhados numa faixa 16:9 virtual (largura total),
   // na parte de cima ou acima da zona de interface do TikTok/Instagram (embaixo).
   scoped(top, fn) {
     if (!this.vertical) return fn();
@@ -1337,7 +1482,7 @@ export class Compositor {
     }
   }
 
-  // item mais acima na posição (x, y) em pixels do canvas (para arrastar/trocar no programa)
+  // item mais acima na posiÃ§Ã£o (x, y) em pixels do canvas (para arrastar/trocar no programa)
   hit(x, y) {
     for (let i = this._order.length - 1; i >= 0; i--) {
       const id = this._order[i];
@@ -1361,11 +1506,12 @@ export class Compositor {
       ctx.drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
       return;
     }
-    // no vertical (9:16) abre um pouco o enquadramento para não cortar braços/ombros do intérprete
-    const sc = Math.max(w / sw, h / sh) * (focus?.z || 1) * (this.vertical ? 0.9 : 1);
+    // O crop precisa manter a proporÃ§Ã£o do destino. Um fator extra no vertical (ex.: 0.9)
+    // fazia cw/ch divergirem de w/h e esticava a imagem 16:9 dentro do 9:16.
+    const sc = Math.max(w / sw, h / sh) * (focus?.z || 1);
     const cw = Math.min(sw, w / sc);
     const ch = Math.min(sh, h / sc);
-    // foco (enquadramento automático): centraliza o recorte no ponto pedido, sem sair da imagem
+    // foco (enquadramento automÃ¡tico): centraliza o recorte no ponto pedido, sem sair da imagem
     const fx = focus ? focus.x * sw : sw / 2;
     const fy = focus ? focus.y * sh : sh / 2;
     const sx = Math.max(0, Math.min(sw - cw, fx - cw / 2));
@@ -1373,10 +1519,117 @@ export class Compositor {
     ctx.drawImage(img, sx, sy, cw, ch, x, y, w, h);
   }
 
-  // Guarda o último quadro bom de uma mídia (vídeo/replay) para segurar a imagem durante seeks.
+  // Blur background cache: apply the expensive filter once, at low resolution,
+  // and reuse it for a few frames instead of filtering the full canvas every frame.
+  blurredCover(el, x, y, w, h, sw, sh, key = '', brightness = 0.42) {
+    if (!el || !(sw > 0 && sh > 0) || !(w > 0 && h > 0)) return;
+    const maxDim = 640;
+    const k = Math.min(1, maxDim / Math.max(w, h));
+    const q = 8;
+    const cw = Math.max(q, Math.round((w * k) / q) * q);
+    const ch = Math.max(q, Math.round((h * k) / q) * q);
+    const cacheKey = `${key}|${cw}x${ch}`;
+    let c = this._blurCache.get(cacheKey);
+    const now = performance.now();
+    if (!c || c.canvas.width !== cw || c.canvas.height !== ch || c.el !== el) {
+      c = { canvas: mkCanvas(cw, ch), el, at: -Infinity };
+      this._blurCache.set(cacheKey, c);
+    }
+    if (now - c.at > 120) {
+      const b = c.canvas.getContext('2d', { alpha: false });
+      b.globalAlpha = 1;
+      b.fillStyle = '#000';
+      b.fillRect(0, 0, cw, ch);
+      const sc = Math.max(cw / sw, ch / sh);
+      const cropW = cw / sc;
+      const cropH = ch / sc;
+      const sx = Math.max(0, (sw - cropW) / 2);
+      const sy = Math.max(0, (sh - cropH) / 2);
+      b.filter = `blur(${Math.max(2, 26 * k)}px) brightness(${brightness}) saturate(.9)`;
+      try { b.drawImage(el, sx, sy, cropW, cropH, 0, 0, cw, ch); } catch { }
+      b.filter = 'none';
+      c.at = now;
+    }
+    this.ctx.drawImage(c.canvas, x, y, w, h);
+  }
+
+  fitText(text, maxW, font) {
+    const raw = String(text || '');
+    const key = `${font}|${Math.max(1, Math.round(maxW / 4))}|${raw}`;
+    let out = this._textCache.get(key);
+    if (out !== undefined) return out;
+    const ctx = this.ctx;
+    const prevFont = ctx.font;
+    ctx.font = font;
+    out = raw;
+    let guard = 0;
+    while (ctx.measureText(out + '...').width > maxW && out.length > 3 && guard++ < 80) out = out.slice(0, -2) + '...';
+    ctx.font = prevFont;
+    if (this._textCache.size > 600) this._textCache.delete(this._textCache.keys().next().value);
+    this._textCache.set(key, out);
+    return out;
+  }
+
+  textWidth(text, font) {
+    const key = `${font}|${text}`;
+    let w = this._textWidthCache.get(key);
+    if (w !== undefined) return w;
+    const ctx = this.ctx;
+    const prevFont = ctx.font;
+    ctx.font = font;
+    w = ctx.measureText(text).width || 1;
+    ctx.font = prevFont;
+    if (this._textWidthCache.size > 600) this._textWidthCache.delete(this._textWidthCache.keys().next().value);
+    this._textWidthCache.set(key, w);
+    return w;
+  }
+
+  // Name tag bitmap: draw text/rounded background once and reuse the sprite.
+  nameTagSprite(text, fs, style, color, lite) {
+    const fg = luminance(color) > 0.6 ? '#111' : '#fff';
+    const key = `${style}|${Math.round(fs * 10)}|${text}|${color}|${lite ? 1 : 0}`;
+    let s = this._tagSpriteCache.get(key);
+    if (s) return s;
+    const padX = fs * 0.7;
+    const padY = fs * 0.42;
+    const bh = fs + padY * 2;
+    const measure = Math.max(1, this.textWidth(text, `600 ${fs}px Inter, sans-serif`));
+    const bw = style === 'minimal' ? measure : measure + padX * 2;
+    const scale = 2;
+    const canvas = mkCanvas(Math.max(2, Math.ceil(bw * scale)), Math.max(2, Math.ceil(bh * scale)));
+    const g = canvas.getContext('2d');
+    g.scale(scale, scale);
+    g.textBaseline = 'middle';
+    g.textAlign = 'left';
+    g.font = `600 ${fs}px Inter, sans-serif`;
+    if (style === 'minimal') {
+      if (!lite) {
+        g.shadowColor = 'rgba(0,0,0,.8)';
+        g.shadowBlur = fs * 0.5;
+      }
+      g.fillStyle = '#fff';
+      g.fillText(text, 0, bh / 2);
+    } else {
+      roundRectPath(g, 0, 0, bw, bh, style === 'block' ? fs * 0.12 : bh / 2);
+      g.fillStyle = rgb(color, 0.92);
+      g.fill();
+      g.fillStyle = fg;
+      g.fillText(text, padX, bh / 2 + fs * 0.03);
+    }
+    s = { canvas, bw, bh };
+    if (this._tagSpriteCache.size > 400) this._tagSpriteCache.delete(this._tagSpriteCache.keys().next().value);
+    this._tagSpriteCache.set(key, s);
+    return s;
+  }
+
+  // Guarda o Ãºltimo quadro bom de uma mÃ­dia (vÃ­deo/replay) para segurar a imagem durante seeks.
   cacheFrame(id, el, vw, vh) {
     const now = performance.now();
-    if (now - (this._frameCacheAt.get(id) || 0) < 120) return;
+    // Paused video does not change; the last good frame is enough for seeks.
+    if (el.paused && this._frameCache.has(id)) return;
+    // Update the fallback frame slowly during playback; it is only needed if a
+    // seek empties the surface. Re-rendering it every 120 ms competed with video.
+    if (now - (this._frameCacheAt.get(id) || 0) < 400) return;
     const scale = Math.min(1, 960 / vw, 540 / vh);
     const w = Math.max(1, Math.round(vw * scale));
     const h = Math.max(1, Math.round(vh * scale));
@@ -1401,7 +1654,7 @@ export class Compositor {
     const r = a.full ? 0 : (brand.corner ?? 14) * (H / 720);
     ctx.save();
     ctx.globalAlpha = Math.max(0, Math.min(1, a.a));
-    if (!a.full && !this.lowPower) {
+    if (!a.full && !this.lowPower && !this.liteRender) {
       ctx.shadowColor = 'rgba(0,0,0,.45)';
       ctx.shadowBlur = H * 0.03;
       ctx.shadowOffsetY = H * 0.008;
@@ -1419,26 +1672,40 @@ export class Compositor {
     const ready = el && vw > 0 && (isImg || el.readyState >= 2);
     const seeking = !isImg && !!el?.seeking;
     const adjust = s.adjust ? normalizeAdjust(s.adjust) : null;
-    const contain = adjust ? adjust.fit === 'contain' : s.kind === 'screen' || s.kind === 'media' || s.kind === 'image';
+    // No vertical "Tela cheia", encaixa o quadro inteiro (com fundo desfocado) em vez de cortar
+    // as laterais de um vÃ­deo 16:9. Ajuste manual de corte continua mandando quando existe.
+    const fillVerticalFit = this.vertical && this.layout === 'vfill';
+    const contain = adjust ? adjust.fit === 'contain' : fillVerticalFit || s.kind === 'screen' || s.kind === 'media' || s.kind === 'image' || s.kind === 'browser';
     const hasCache = s.kind === 'media' && !s.camOff && this._frameCache.has(s.id);
-    // Durante o seek, segura o último quadro bom mesmo que o readyState ainda esteja 2 (superfície pode estar vazia).
+    // Durante o seek, segura o Ãºltimo quadro bom mesmo que o readyState ainda esteja 2 (superfÃ­cie pode estar vazia).
     if (ready && !s.camOff && !(seeking && hasCache)) {
-      // Guarda o quadro bom continuamente (a 120 ms) para o seek não cair no avatar de iniciais.
+      // Guarda o quadro bom continuamente (a 120 ms) para o seek nÃ£o cair no avatar de iniciais.
       if (s.kind === 'media' && !isImg) this.cacheFrame(s.id, el, vw, vh);
       if (contain) {
-        ctx.fillStyle = '#000';
-        ctx.fillRect(a.x, a.y, a.w, a.h);
+        if (this.vertical && !isImg && vw / vh > a.w / a.h * 1.05) {
+          // 16:9 dentro de 9:16: preenche com o prÃ³prio quadro desfocado e mostra a pÃ¡gina inteira
+          this.blurredCover(el, a.x, a.y, a.w, a.h, vw, vh, `v:${s.id}`);
+        } else {
+          ctx.fillStyle = '#000';
+          ctx.fillRect(a.x, a.y, a.w, a.h);
+        }
       }
       const fx = !contain && this.vfx && s.kind === 'camera' && !isImg ? this.vfx.frame(s.id, el) : null;
-      // Com enquadramento automático ativo, o foco/zoom assume o corte; sem foco, mantém o ajuste manual.
-      if (fx) this.drawCover(fx.img, a.x, a.y, a.w, a.h, fx.w, fx.h, false, fx.focus, fx.focus ? null : adjust);
-      else this.drawCover(el, a.x, a.y, a.w, a.h, vw, vh, contain, null, adjust);
+      const gFocus = !contain && s.kind === 'camera' ? this.vfx?.globalFocus?.(s.id, el, { vertical: this.vertical }) || null : null;
+      const focus = gFocus || fx?.focus || null;
+      // Com enquadramento automÃ¡tico ativo, o foco/zoom assume o corte; sem foco, mantÃ©m o ajuste manual.
+      if (fx) this.drawCover(fx.img, a.x, a.y, a.w, a.h, fx.w, fx.h, false, focus, focus ? null : adjust);
+      else this.drawCover(el, a.x, a.y, a.w, a.h, vw, vh, contain, focus, adjust);
     } else if (hasCache) {
-      // Seek/rebuffer: mostra o último quadro bom em vez do desenho de iniciais.
+      // Seek/rebuffer: mostra o Ãºltimo quadro bom em vez do desenho de iniciais.
       const c = this._frameCache.get(s.id);
       if (contain) {
-        ctx.fillStyle = '#000';
-        ctx.fillRect(a.x, a.y, a.w, a.h);
+        if (this.vertical && c.width / c.height > a.w / a.h * 1.05) {
+          this.blurredCover(c, a.x, a.y, a.w, a.h, c.width, c.height, `vcache:${s.id}`);
+        } else {
+          ctx.fillStyle = '#000';
+          ctx.fillRect(a.x, a.y, a.w, a.h);
+        }
       }
       this.drawCover(c, a.x, a.y, a.w, a.h, c.width, c.height, contain, null, adjust);
     } else if (s.kind === 'media' && s.camOff && el) {
@@ -1468,7 +1735,7 @@ export class Compositor {
     if (nameOn && s.label && s.kind !== 'image' && a.a > 0.3) this.drawNameTag(s.label, a, color);
   }
 
-  // Mídia só de áudio: barras animadas + título + progresso (leve, sem analisador; pulsa só enquanto toca).
+  // MÃ­dia sÃ³ de Ã¡udio: barras animadas + tÃ­tulo + progresso (leve, sem analisador; pulsa sÃ³ enquanto toca).
   drawAudioViz(s, a, color) {
     const { ctx } = this;
     const el = s.el;
@@ -1499,8 +1766,8 @@ export class Compositor {
     ctx.fillStyle = 'rgba(255,255,255,.95)';
     ctx.font = `700 ${fs}px Inter, sans-serif`;
     let title = String(s.label || '').replace(/^[^\p{L}\p{N}]+/u, '');
-    while (ctx.measureText(title).width > a.w * 0.85 && title.length > 3) title = title.slice(0, -2) + '…';
-    ctx.fillText('♪ ' + title, a.x + a.w / 2, a.y + a.h * 0.2);
+    while (ctx.measureText(title).width > a.w * 0.85 && title.length > 3) title = title.slice(0, -2) + 'â€¦';
+    ctx.fillText('â™ª ' + title, a.x + a.w / 2, a.y + a.h * 0.2);
     if (el.duration > 0) {
       const px = a.x + a.w * 0.2, pw = a.w * 0.6, py = a.y + a.h * 0.88;
       ctx.fillStyle = 'rgba(255,255,255,.2)';
@@ -1519,47 +1786,34 @@ export class Compositor {
     const padY = fs * 0.42;
     ctx.save();
     ctx.globalAlpha = Math.min(1, a.a);
-    ctx.font = `600 ${fs}px Inter, sans-serif`;
-    ctx.textBaseline = 'middle';
-    ctx.textAlign = 'left';
+    const font = `600 ${fs}px Inter, sans-serif`;
     const maxW = a.w * 0.8;
-    let text = label;
-    while (ctx.measureText(text).width > maxW && text.length > 3) text = text.slice(0, -2) + '…';
-    const tw = ctx.measureText(text).width;
+    const text = this.fitText(label, maxW, font);
+    const tw = this.textWidth(text, font);
     const bw = tw + padX * 2;
     const bh = fs + padY * 2;
+    ctx.font = font;
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
     const off = fs * 0.6;
     const x = a.x + off;
-    const lowTile = this.vertical && a.y + a.h >= H - 2; // em 9:16 o nome de quem ocupa o rodapé vai para o topo (embaixo ficam GC e a interface do app)
+    const lowTile = this.vertical && a.y + a.h >= H - 2; // em 9:16 o nome de quem ocupa o rodapÃ© vai para o topo (embaixo ficam GC e a interface do app)
     let y = lowTile ? a.y + H * 0.075 : a.y + a.h - off - bh;
-    // a tarja não fica embaixo do banner: sobe para cima dele (ou vai para o topo da imagem)
+    // a tarja nÃ£o fica embaixo do banner: sobe para cima dele (ou vai para o topo da imagem)
     const bz = this.banner && !this.banner.hiding ? this._bz : null;
     const hitsBanner = (yy) => bz && x < bz.x1 && x + bw > bz.x0 && yy < bz.y1 + off * 0.5 && yy + bh > bz.y0 - off * 0.5;
     if (hitsBanner(y)) {
       const cands = bz.top ? [bz.y1 + off, a.y + a.h - off - bh] : [bz.y0 - off - bh, a.y + off];
       y = cands.find((yy) => yy >= a.y && yy + bh <= a.y + a.h && !hitsBanner(yy)) ?? y;
     }
-    const fg = luminance(color) > 0.6 ? '#111' : '#fff';
-    if (style === 'minimal') {
-      if (!this.lowPower) {
-        ctx.shadowColor = 'rgba(0,0,0,.8)';
-        ctx.shadowBlur = fs * 0.5;
-      }
-      ctx.fillStyle = '#fff';
-      ctx.fillText(text, x, y + bh / 2);
-    } else {
-      roundRectPath(ctx, x, y, bw, bh, style === 'block' ? fs * 0.12 : bh / 2);
-      ctx.fillStyle = rgb(color, 0.92);
-      ctx.fill();
-      ctx.fillStyle = fg;
-      ctx.fillText(text, x + padX, y + bh / 2 + fs * 0.03);
-    }
+    const sprite = this.nameTagSprite(text, fs, style, color, this.lowPower || this.liteRender);
+    ctx.drawImage(sprite.canvas, x, y, sprite.bw, sprite.bh);
     ctx.restore();
   }
 
   drawReplayBug(now) {
     const ctx = this.ctx;
-    const text = 'REPLAY'; // sem velocidade: o selo identifica o replay, não o rate
+    const text = 'REPLAY'; // sem velocidade: o selo identifica o replay, nÃ£o o rate
 
     ctx.save();
     const vertical = !!this.vertical;
@@ -1589,7 +1843,7 @@ export class Compositor {
     ctx.shadowColor = 'transparent';
     ctx.shadowBlur = 0;
 
-    // Ícone: seta circular de replay + triângulo de play, em branco.
+    // Ãcone: seta circular de replay + triÃ¢ngulo de play, em branco.
     const cx = x + padX + icon / 2;
     const cy = y + totalH / 2;
     const r = icon / 2;
@@ -1626,7 +1880,7 @@ export class Compositor {
     ctx.restore();
   }
 
-  // Stinger de replay no PGM: painéis entram/saem cobrindo a tela, com o selo no centro.
+  // Stinger de replay no PGM: painÃ©is entram/saem cobrindo a tela, com o selo no centro.
   triggerReplayWipe(kind = 'in') {
     this.replayWipe = { t0: performance.now(), ms: 520, kind };
   }
@@ -1642,7 +1896,7 @@ export class Compositor {
     const ctx = this.ctx;
     const W = this.W;
     const H = this.H;
-    // 0 → cobre → 0 (fecha no primeiro meio, abre no segundo)
+    // 0 â†’ cobre â†’ 0 (fecha no primeiro meio, abre no segundo)
     const cover = p < 0.5 ? p * 2 : (1 - p) * 2;
     const eased = cover * cover * (3 - 2 * cover);
     const panelH = (H / 2) * eased;
@@ -1656,7 +1910,7 @@ export class Compositor {
     ctx.fillRect(0, 0, W, panelH);
     ctx.fillRect(0, H - panelH, W, panelH);
 
-    // Faixa vermelha fina na borda dos painéis
+    // Faixa vermelha fina na borda dos painÃ©is
     ctx.fillStyle = 'rgba(239, 68, 68, 0.9)';
     ctx.fillRect(0, panelH - Math.max(1, H * 0.003), W, Math.max(1, H * 0.003));
     ctx.fillRect(0, H - panelH, W, Math.max(1, H * 0.003));
@@ -1701,7 +1955,7 @@ export class Compositor {
     const ctx = this.ctx;
     const W = this.W;
     const H = this.H;
-    // Lupa: copia a região do próprio canvas (antes de desenhar as linhas) e amplia em círculo.
+    // Lupa: copia a regiÃ£o do prÃ³prio canvas (antes de desenhar as linhas) e amplia em cÃ­rculo.
     if (v.lens) {
       const lx = Math.max(0, Math.min(1, Number(v.lens.x) || 0.5)) * W;
       const ly = Math.max(0, Math.min(1, Number(v.lens.y) || 0.5)) * H;
@@ -1799,8 +2053,8 @@ export class Compositor {
   fit(text, maxW) {
     const { ctx } = this;
     if (ctx.measureText(text).width <= maxW) return text;
-    while (text.length > 3 && ctx.measureText(text + '…').width > maxW) text = text.slice(0, -1);
-    return text + '…';
+    while (text.length > 3 && ctx.measureText(text + 'â€¦').width > maxW) text = text.slice(0, -1);
+    return text + 'â€¦';
   }
 
   drawTicker(color, dt, th) {
@@ -1814,18 +2068,20 @@ export class Compositor {
     ctx.fillStyle = rgb(mix(color, [255, 255, 255], 0.3));
     ctx.fillRect(0, y, W, Math.max(2, th * 0.06));
     const fs = th * 0.48;
-    ctx.font = `600 ${fs}px Inter, sans-serif`;
+    const tickerFont = `600 ${fs}px Inter, sans-serif`;
+    ctx.font = tickerFont;
     ctx.fillStyle = luminance(color) > 0.6 ? '#111' : '#fff';
     ctx.textBaseline = 'middle';
     const unit = t.text + '      •      ';
-    const uw = ctx.measureText(unit).width || 1;
+    const uw = this.textWidth(unit, tickerFont) || 1;
     t.offset = (t.offset + dt * W * (t.speed || 0.09)) % uw;
     for (let x = -t.offset; x < W; x += uw) ctx.fillText(unit, x, y + th / 2 + fs * 0.05);
     // selo fixo à esquerda (ex.: NOTÍCIAS)
     if (t.label) {
       const lab = t.label.toUpperCase();
-      ctx.font = `800 ${fs * 0.82}px Inter, sans-serif`;
-      const lw = ctx.measureText(lab).width + th * 0.9;
+      const labelFont = `800 ${fs * 0.82}px Inter, sans-serif`;
+      ctx.font = labelFont;
+      const lw = this.textWidth(lab, labelFont) + th * 0.9;
       ctx.fillStyle = rgb(mix(color, [0, 0, 0], 0.55));
       ctx.fillRect(0, y, lw, th);
       ctx.fillStyle = '#fff';
@@ -1835,9 +2091,9 @@ export class Compositor {
   }
 }
 
-// Mantém o dissolve nas saídas derivadas (retorno do convidado e vertical). Elas têm tamanho
-// próprio, então cada uma copia a cena anterior para o seu `fromView()` e sincroniza o progresso
-// com o fade do PGM. Sem isso, o PGM dissolve mas a saída derivada corta seco.
+// MantÃ©m o dissolve nas saÃ­das derivadas (retorno do convidado e vertical). Elas tÃªm tamanho
+// prÃ³prio, entÃ£o cada uma copia a cena anterior para o seu `fromView()` e sincroniza o progresso
+// com o fade do PGM. Sem isso, o PGM dissolve mas a saÃ­da derivada corta seco.
 function syncDerivedTransition(v, main, owner) {
   const mf = main.fade;
   if (owner.cutSeq !== main.cutSeq) {
@@ -1863,10 +2119,10 @@ function syncDerivedTransition(v, main, owner) {
   }
 }
 
-// Retorno de vídeo por convidado: espelha o quadro final do PGM, já composto.
+// Retorno de vÃ­deo por convidado: espelha o quadro final do PGM, jÃ¡ composto.
 // Antes cada convidado tinha um Compositor completo e recompunha a cena inteira a 30 fps.
-// Agora o retorno é um drawImage do canvas do programa para 960×540: mesmo conteúdo (DSK,
-// GC, banner, transição), muito menos CPU e pronto para acompanhar 30 ou 60 fps do preset.
+// Agora o retorno Ã© um drawImage do canvas do programa para 960Ã—540: mesmo conteÃºdo (DSK,
+// GC, banner, transiÃ§Ã£o), muito menos CPU e pronto para acompanhar 30 ou 60 fps do preset.
 export class GuestView {
   constructor(main, guestId, { width = 960, height = 540, fps = 60 } = {}) {
     this.main = main;
@@ -1874,7 +2130,7 @@ export class GuestView {
     this.width = width;
     this.height = height;
     this.fps = Math.max(30, Number(fps) || 30);
-    // O ticker pode entregar 60 fps; uma folga pequena evita perder o quadro por oscilação do timer.
+    // O ticker pode entregar 60 fps; uma folga pequena evita perder o quadro por oscilaÃ§Ã£o do timer.
     this.minGap = 1000 / this.fps - 4;
     this.lastT = 0;
     this.canvas = document.createElement('canvas');
@@ -1908,10 +2164,10 @@ export class GuestView {
   }
 }
 
-// Saída vertical 9:16 (Instagram, TikTok, Reels, Shorts): segunda cena com layout próprio,
+// SaÃ­da vertical 9:16 (Instagram, TikTok, Reels, Shorts): segunda cena com layout prÃ³prio,
 // renderizada em paralelo ao programa horizontal, com as mesmas fontes, marca, GC e letreiro.
 export const VERTICAL_LAYOUTS = [
-  ['auto', 'Automático'],
+  ['auto', 'AutomÃ¡tico'],
   ['vfill', 'Tela cheia'],
   ['vstack', 'Empilhado'],
   ['vlead', 'Destaque'],
@@ -1955,14 +2211,14 @@ export class VerticalView {
     v.wg = m.wg;
     v.solo = m.solo;
     v.take = m.take;
-    v.ftb = m.ftb; // FTB vale para as duas saídas (horizontal e vertical)
-    v.safe = m.safe; // cena segura também cobre a saída vertical
+    v.ftb = m.ftb; // FTB vale para as duas saÃ­das (horizontal e vertical)
+    v.safe = m.safe; // cena segura tambÃ©m cobre a saÃ­da vertical
     v.safeDefaults = m.safeDefaults;
-    v.dsk = m.dsk; // DSKs marcados "também no vertical" (com posição/corte próprios, ver dsk.js)
-    v.cc = m.cc; // legenda ao vivo: mesma camada no retorno, no vertical e na prévia
-    v.pip = m.pip; // PIP (Libras) também na saída vertical, com o mesmo canto/config
+    v.dsk = m.dsk; // DSKs marcados "tambÃ©m no vertical" (com posiÃ§Ã£o/corte prÃ³prios, ver dsk.js)
+    v.cc = m.cc; // legenda ao vivo: mesma camada no retorno, no vertical e na prÃ©via
+    v.pip = m.pip; // PIP (Libras) tambÃ©m na saÃ­da vertical, com o mesmo canto/config
     v.stage = m.stage;
-    // vídeos disparados no Pad também vão para o vertical (salvo itens marcados para não ir)
+    // vÃ­deos disparados no Pad tambÃ©m vÃ£o para o vertical (salvo itens marcados para nÃ£o ir)
     v.getPadOverlays = typeof m.getPadOverlays === 'function' ? () => m.getPadOverlays().filter((o) => o && o.vertical !== false) : null;
     v.ticker = m.ticker ? { ...m.ticker, offset: this.tickOffset } : null;
     v.render();
@@ -1974,8 +2230,8 @@ export class VerticalView {
   }
 }
 
-// Monitor de PRÉVIA da mesa de corte: mesma marca/GC do programa, com a cena escolhida para entrar no ar.
-// A prévia acompanha o fps do PGM (30/60) — não é mais um monitor de 15 fps.
+// Monitor de PRÃ‰VIA da mesa de corte: mesma marca/GC do programa, com a cena escolhida para entrar no ar.
+// A prÃ©via acompanha o fps do PGM (30/60) â€” nÃ£o Ã© mais um monitor de 15 fps.
 export class PreviewView {
   constructor(main, canvas, { width = 640, height = 360, fps = 60 } = {}) {
     this.main = main;
@@ -1983,8 +2239,9 @@ export class PreviewView {
     this.minGap = 1000 / this.fps - 4;
     this.lastT = 0;
     this.tickOffset = 0;
-    this.scene = { take: null, stage: null, layout: null }; // take = fonte em tela cheia; senão o palco
+    this.scene = { take: null, stage: null, layout: null }; // take = fonte em tela cheia; senÃ£o o palco
     this.view = new Compositor(canvas);
+    this.view.widgetTarget = 'pvw';
     this.view.setSize(width, height);
     this.view.sources = main.sources;
     this.view.images = main.images;
@@ -2015,8 +2272,8 @@ export class PreviewView {
     v.solo = scene.take ? null : m.solo;
     v.take = scene.take;
     v.stage = scene.stage || m.stage;
-    v.dsk = m.dsk; // como no ATEM: DSK no ar aparece também na prévia
-    v.cc = m.cc; // legenda ao vivo: mesma camada no retorno, no vertical e na prévia
+    v.dsk = m.dsk; // como no ATEM: DSK no ar aparece tambÃ©m na prÃ©via
+    v.cc = m.cc; // legenda ao vivo: mesma camada no retorno, no vertical e na prÃ©via
     v.ticker = m.ticker ? { ...m.ticker, offset: this.tickOffset } : null;
     v.render();
     if (v.ticker) this.tickOffset = v.ticker.offset;

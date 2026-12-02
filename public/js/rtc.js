@@ -194,10 +194,28 @@ export class Peer extends EventTarget {
         let lost = 0;
         let pkts = 0;
         let sentLimited = null;
+        let codecOut = '';
+        let codecIn = '';
+        let widthOut = 0;
+        let heightOut = 0;
+        let fpsOut = 0;
+        let widthIn = 0;
+        let heightIn = 0;
+        let fpsIn = 0;
+        const codecs = new Map();
+        const rows = [];
         stats.forEach((r) => {
+          rows.push(r);
+          if (r.type === 'codec' && r.mimeType) codecs.set(r.id, r.mimeType);
+        });
+        for (const r of rows) {
           if (r.type === 'candidate-pair' && r.state === 'succeeded' && r.nominated && r.currentRoundTripTime != null) rtt = r.currentRoundTripTime * 1000;
           if (r.type === 'outbound-rtp' && r.kind === 'video') {
             sent += r.bytesSent || 0;
+            if (r.codecId && codecs.has(r.codecId)) codecOut = codecs.get(r.codecId);
+            widthOut = r.frameWidth || widthOut;
+            heightOut = r.frameHeight || heightOut;
+            fpsOut = r.framesPerSecond || fpsOut;
             if (r.qualityLimitationReason && r.qualityLimitationReason !== 'none') sentLimited = r.qualityLimitationReason;
           }
           if (r.type === 'outbound-rtp' && r.kind === 'audio') sent += r.bytesSent || 0;
@@ -205,8 +223,14 @@ export class Peer extends EventTarget {
             recv += r.bytesReceived || 0;
             lost += r.packetsLost || 0;
             pkts += (r.packetsReceived || 0) + (r.packetsLost || 0);
+            if (r.kind === 'video') {
+              if (r.codecId && codecs.has(r.codecId)) codecIn = codecs.get(r.codecId);
+              widthIn = r.frameWidth || widthIn;
+              heightIn = r.frameHeight || heightIn;
+              fpsIn = r.framesPerSecond || fpsIn;
+            }
           }
-        });
+        }
         const now = performance.now();
         let sendKbps = 0;
         let recvKbps = 0;
@@ -220,7 +244,22 @@ export class Peer extends EventTarget {
         }
         prev = { t: now, sent, recv, lost, pkts };
         const quality = rtt == null ? 3 : lossPct > 8 || rtt > 500 ? 0 : lossPct > 3 || rtt > 250 ? 1 : lossPct > 1 || rtt > 120 ? 2 : 3;
-        cb({ rtt, lossPct, sendKbps, recvKbps, quality, limited: sentLimited });
+        cb({
+          rtt,
+          lossPct,
+          sendKbps,
+          recvKbps,
+          quality,
+          limited: sentLimited,
+          codecOut,
+          codecIn,
+          widthOut,
+          heightOut,
+          fpsOut,
+          widthIn,
+          heightIn,
+          fpsIn,
+        });
       } catch {}
     }, every);
   }

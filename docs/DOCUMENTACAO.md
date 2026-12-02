@@ -6,7 +6,7 @@
 
 | | |
 | --- | --- |
-| **Projeto** | CastDeck Local (`castdeck-local` v1.4.4, 2026-11-07) |
+| **Projeto** | CastDeck Local (`castdeck-local` v2.0.46, 2026-11-28) |
 | **Licença** | AGPL-3.0 (código aberto) + licença comercial |
 | **Autoria / desenvolvimento** | **Miguel Kallemback** (desenvolvedor e idealizador) |
 | **Desenvolvimento assistido por IA** | Claude (Anthropic), Gemini / Antigravity (Google DeepMind) e DeepSeek |
@@ -15,8 +15,23 @@
 
 ---
 
+## Novidades da versão 2.0.46
+
+> **Atualização automática, WhatsApp com mídia, PTZ VISCA, imagem aprimorada e instalador Windows revisado.**
+
+- **Atualização automática:** ao abrir o painel (e a cada 6 h), o CastDeck verifica, baixa, confere o SHA-256 e instala a nova versão sozinho, reabrindo em seguida. Se houver transmissão ou gravação, espera e tenta de novo. O comportamento pode ser desligado no painel.
+- **Instalador Windows 2.0.46:** instala em `C:\Program Files\CastDeck`, pede elevação uma vez, cria regras de Firewall e migra a instalação antiga preservando os dados em `%LOCALAPPDATA%\CastDeck`. O app continua rodando como usuário normal.
+- **WhatsApp local:** imagens, vídeos e figurinhas (inclusive animadas e com áudio) aparecem no horizontal e no 9:16, com áudio do vídeo no PGM quando aprovado; há controles para ativar/desativar cada tipo de recebimento, proteção contra exibir telefone/LID e correção do flicker da lista.
+- **PTZ VISCA:** cadastro de várias câmeras, joystick de arrasto, zoom, foco, presets e correção do eixo vertical. O PTZ automático por rostos está planejado; o controle manual atual já usa a mesma base.
+- **Câmeras Automáticas digitais:** uma fonte vira vários enquadramentos com acompanhamento de rosto, multiviewer e enquadramento manual.
+- **Imagem:** novo efeito **Melhorar imagem** (luz, contraste, cor, redução de ruído e nitidez) e correção do crop vertical para preencher o 9:16 sem esticar.
+- **Conteúdo e produção:** widgets de relógio/clima/previsão, Playout/Pad redesenhados, intercom com nomes/grupos/solo, entrada DeckLink/SDI com áudio e demais melhorias acumuladas desde a 1.4.x.
+
+---
+
 ## Sumário
 
+- [Novidades da versão 2.0.46](#novidades-da-versão-2046)
 1. [Visão e premissa](#1-visão-e-premissa)
 2. [Comparativo com plataformas na nuvem](#2-comparativo-com-plataformas-na-nuvem)
 3. [Funcionalidades](#3-funcionalidades)
@@ -188,6 +203,21 @@ Ele só liga quando o console é aberto: fechado, não consome encoder nem memó
 | **HID genérico** | WebHID (Shuttle, X-Keys, Stream Deck em modo HID) | Botão vira "press"; roda/byte variável vira jog (delta) |
 
 O painel **CTRL** tem **Aprender**, presets (MIDI genérico, nanoKONTROL2, gamepad), remoção de binding e persistência em `localStorage`. Ações: play/pause, passo ±1 quadro, jog, fader, 10/25/50/75/100%, TAKE, TAKE com stinger, voltar ao vivo, IN/OUT, salvar lance, mirror, VAR, 1/4 câmeras, replay 5/10/15/30 s e CAM 1–4.
+
+### WhatsApp local (desktop)
+
+- Bridge local via WhatsApp Web/Baileys; nada vai ao ar sem o operador aprovar.
+- Recebe **texto, áudio, imagem, vídeo e figurinhas**, incluindo WebP animado e figurinhas em vídeo com áudio.
+- Mídia é exibida num cartão no horizontal e em tela 9:16 no vertical, com legenda, nome e progresso do vídeo; o áudio do vídeo pode entrar no PGM.
+- O painel permite **ativar/desativar** áudio, imagem, vídeo e figurinha. Nomes vazios, telefones e LIDs não são exibidos.
+- A lista de mensagens é atualizada de forma incremental para não piscar durante uma sequência de figurinhas.
+
+### PTZ VISCA e imagem
+
+- **PTZ manual:** cadastro de várias câmeras VISCA sobre TCP/IP (porta 52381), joystick de arrasto, zoom, foco, presets, Home e correção de inversão vertical.
+- **Câmeras Automáticas:** a fonte vira várias saídas digitais com detecção de rosto, estilos de movimento, multiviewer e enquadramento manual — sem mover o hardware.
+- **Melhorar imagem:** efeito por fonte com luz, contraste, saturação, redução de ruído e nitidez; indicado para pouca luz e imagem “lavada”. Roda localmente e vale para PGM, vertical e retorno.
+- O **PTZ automático físico** (usar os mesmos rostos para mover a câmera) está documentado em `docs/ai/PTZ-AUTOMATICO.md` e será implementado em fase posterior; o controle manual VISCA atual é a base.
 
 ### Overlays (DSK 1 e 2)
 
@@ -701,7 +731,7 @@ Depuração do WebView: `adb forward tcp:9222 localabstract:webview_devtools_rem
 
 ### Usuário final (PC)
 
-1. Execute `CastDeck.exe` (portátil) ou o **instalador** `CastDeck-Setup-1.4.4.exe` no Windows — FFmpeg e cloudflared já vêm embutidos. O instalador cria atalhos, início automático opcional e desinstalador, sem apagar `%LOCALAPPDATA%\CastDeck`.
+1. **Windows (recomendado):** execute o **instalador** `CastDeck-Setup-2.0.46.exe` (ou a versão mais recente exibida em Downloads). Ele pede elevação uma vez, instala em `C:\Program Files\CastDeck`, cria atalhos e regras de Firewall, e preserva seus dados em `%LOCALAPPDATA%\CastDeck`. O portátil `CastDeck.exe` continua disponível para quem não quer instalar. FFmpeg e cloudflared já vêm embutidos.
 2. Crie um estúdio no painel.
 3. **Convidar** → copie o link `https://….trycloudflare.com/join/…` e envie.
 4. Cadastre destinos (YouTube, Facebook, Twitch, RTMP) e clique em **Transmitir**.
@@ -755,17 +785,14 @@ npm run release -- --notes "novidade 1;novidade 2"   # versão nova + todos os b
   - `npm run version:next` avança para a próxima versão ainda não publicada (aceita `minor` ou `major` como argumento).
 - Cada build registra em `dist/build-info.json` com qual versão o arquivo foi gerado. O `landpage:publish` recusa binários de outra versão e versões já publicadas.
 
-### Atualizações automáticas (v1.3.26+)
+### Atualizações automáticas (2.0.46+)
 
-- **Fonte:** `https://cast.flue.live/releases.json` (gerado pelo `npm run release`, com `size` e `sha256` de cada artefato). A plataforma de cada instalação vem de `updateTarget` em `/api/system` (`windows-x64`, `linux-x64[-appimage]`, `macos-arm64`, `android-arm64`…).
-- **Verificação** (`public/js/updates.js`): ao abrir o painel e a cada 6 h (`localStorage cd-upd-auto`), ou manual em Painel → Sistema. Banner no topo com notas; "Depois" pula aquela versão (`cd-upd-skip`).
-- **Instalação dentro do app** — rotas locais: `GET /api/update/status`, `POST /api/update/download`, `POST /api/update/install` (recusa com 409 se houver transmissão/gravação).
-  - O servidor busca o `releases.json`, baixa por `/dl/<ver>/<arquivo>` (conta no contador do site), confere o SHA-256 e guarda em `<dados>/update/`.
-  - **Windows** (`server/updater.js`): o lançador passa `CASTDECK_EXE`; um `.cmd` oculto (caminhos via variáveis de ambiente, para aceitar acentos) espera o `CastDeck.exe` liberar, faz `move /y` e reabre. O servidor encerra com código 0 e o lançador fecha a janela.
-  - **Linux**: substitui `APPIMAGE`/`process.execPath` por rename atômico e reabre via `sh -c "sleep 3; exec"` com `NO_OPEN=1`; a janela aberta recarrega sozinha quando o servidor volta.
-  - **macOS**: sem troca automática (binário não assinado) → abre o download no navegador.
-  - **Android** (`Updater.java` + `UpdateProvider.java`): baixa o APK para `cache/update`, confere o SHA-256 e abre o instalador por `content://com.castdeck.studio.update/…` (`REQUEST_INSTALL_PACKAGES`; se faltar a permissão de fontes desconhecidas, abre essa tela antes).
-- **Atenção:** o Android só aceita a atualização se o APK novo for assinado com a **mesma chave** do instalado. Hoje é a chave de depuração deste PC — guarde-a ou migre para uma chave própria antes de distribuir em larga escala.
+- **Fonte:** `https://cast.flue.live/releases.json` (gerado pelo `npm run release`, com `size` e `sha256` de cada artefato). A plataforma de cada instalação vem de `updateTarget` em `/api/system`.
+- **Fluxo automático:** ao abrir o painel e a cada 6 h, se a opção **automática** estiver ligada (padrão), o app baixa a nova versão, confere o SHA-256, instala e reabre sozinho. O botão **Depois** adia aquela versão; o checkbox permite desligar o comportamento.
+- **Segurança de operação:** a instalação é recusada enquanto houver transmissão/gravação; o app tenta de novo depois.
+- **Windows:** o instalador concede ao usuário que instalou permissão de atualização na pasta do app, então o updater troca o executável sem UAC a cada versão. Quem está em versões **anteriores à 2.0.46** precisa instalar a 2.0.46 uma vez manualmente; a partir dela as próximas versões são automáticas.
+- **Linux/macOS/Android:** o mecanismo de atualização da plataforma continua disponível; no Android é necessário permitir a instalação do APK.
+- **Rotas locais:** `GET /api/update/status`, `POST /api/update/download`, `POST /api/update/install`.
 
 ---
 

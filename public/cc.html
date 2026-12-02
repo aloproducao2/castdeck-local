@@ -35,12 +35,13 @@
     /* ---------- modo Overlay (OBS/vMix) ---------- */
     body.overlay { background: transparent; overflow: hidden; }
     body.overlay .wrap { display: none; }
-    .ov { display: none; position: fixed; left: 0; right: 0; bottom: 4.5vh; text-align: center; padding: 0 8vw; }
+    /* Mesma âncora do compositor: o texto começa sempre no mesmo x e cresce para a direita. */
+    .ov { display: none; position: fixed; left: 8vw; right: 8vw; bottom: 4.5vh; text-align: left; padding: 0; }
     body.overlay .ov { display: block; }
     body.overlay.top .ov { top: 4.5vh; bottom: auto; }
     body.overlay.mid .ov { top: 50%; bottom: auto; transform: translateY(-50%); }
-    body.overlay.left .ov { left: 4vw; right: auto; text-align: left; padding: 0; max-width: 62vw; }
-    body.overlay.right .ov { left: auto; right: 4vw; text-align: right; padding: 0; max-width: 62vw; }
+    body.overlay.left .ov { left: 4vw; right: auto; width: 62vw; text-align: left; }
+    body.overlay.right .ov { left: auto; right: 4vw; width: 62vw; text-align: left; }
     .ov span { display: inline; font: 700 var(--cc-fs, 5.2vh)/1.35 Inter, system-ui, sans-serif; color: var(--cc-color, #fff); background: var(--cc-bg, rgba(0,0,0,.72)); box-decoration-break: clone; -webkit-box-decoration-break: clone; padding: .12em .45em; border-radius: .25em; }
     .ov.hide span { visibility: hidden; }
     body.upper .line, body.upper .ov span { text-transform: uppercase; }
@@ -63,4 +64,3 @@
   <script type="module" src="/js/cc.js"></script>
 </body>
 </html>
-

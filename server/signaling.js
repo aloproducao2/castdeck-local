@@ -56,12 +56,14 @@ const cleanState = (s = {}) => {
   if (typeof s.cam === 'boolean') out.cam = s.cam;
   if (typeof s.intercom === 'boolean') out.intercom = s.intercom;
   if (s.intercomRole === 'camera' || s.intercomRole === 'reporter') out.intercomRole = s.intercomRole;
+  if (typeof s.intercomGroup === 'string') out.intercomGroup = clean(s.intercomGroup, 40);
   if (s.camCaps && typeof s.camCaps === 'object') out.camCaps = cleanCamCaps(s.camCaps);
   if (s.camCtl && typeof s.camCtl === 'object') out.camCtl = cleanCamCtl(s.camCtl);
   if (Array.isArray(s.camVideoDevices)) out.camVideoDevices = cleanDevices(s.camVideoDevices);
   if (Array.isArray(s.camAudioDevices)) out.camAudioDevices = cleanDevices(s.camAudioDevices);
   if (typeof s.camVideoId === 'string') out.camVideoId = clean(s.camVideoId, 120);
   if (typeof s.camAudioId === 'string') out.camAudioId = clean(s.camAudioId, 120);
+  if (['auto', 'quality', 'balanced', 'bandwidth', 'stability'].includes(s.callQuality)) out.callQuality = s.callQuality;
   return out;
 };
 
@@ -310,6 +312,27 @@ export class SignalingHub {
     if (c.role === 'remote' && msg.type !== 'remote-cmd' && msg.type !== 'remote-view' && msg.type !== 'remote-audio' && msg.type !== 'chat' && msg.type !== 'signal') return;
 
     switch (msg.type) {
+      case 'api-actions': {
+        // O host publica a lista viva de atalhos/ações para a API e para a página
+        // do Companion. Só o host pode escrever; não vai para convidados.
+        if (c.role !== 'host') return;
+        const list = Array.isArray(msg.actions) ? msg.actions.slice(0, 500) : [];
+        r.apiActions = {
+          atualizadoEm: Date.now(),
+          itens: list
+            .filter((a) => a && a.id)
+            .map((a) => ({
+              id: String(a.id).slice(0, 160),
+              cat: String(a.cat || '').slice(0, 40),
+              label: String(a.label || '').slice(0, 120),
+              hint: String(a.hint || '').slice(0, 160),
+              key: String(a.key || '').slice(0, 40),
+              active: !!a.active,
+              disabled: !!a.disabled,
+            })),
+        };
+        break;
+      }
       case 'remote-audio': {
         c.audio = !!msg.on;
         if (r.host) this.send(r.host, { type: 'remote-audio', from: c.id, on: c.audio });
@@ -495,6 +518,9 @@ export class SignalingHub {
       outKey: wantsHost ? this.outKey(roomId) : undefined,
       live: r.live,
       cohost: !!c.cohost,
+      // perfil escolhido pelo host: o convidado aplica antes de criar o peer,
+      // para a preferência de codec valer já na primeira negociação.
+      callQuality: wantsHost ? undefined : (r.host?.state?.callQuality || 'auto'),
     });
     if (c.cohost && r.cohostState) this.send(c, { type: 'cohost-state', state: r.cohostState });
     if (wantsRemote && r.remoteState) this.send(c, { type: 'remote-state', state: r.remoteState });

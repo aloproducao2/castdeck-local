@@ -38,8 +38,10 @@ import { WhatsAppService } from './whatsapp.js';
 import { Ytdlp } from './ytdlp.js';
 import { DskHost } from './dsk.js';
 import { CefBrowserHost } from './cef.js';
-import { NdiOutputServer, NdiSourceServer } from './ndi.js';
+import { CaptureServer } from './capture.js';
+import { NdiOutputServer, NdiSourceServer, NdiTestSender } from './ndi.js';
 import { onvifProbe, onvifCommand, onvifDiscover } from './onvif.js';
+import { viscaProbe, viscaCommand } from './ptz-visca.js';
 import { MultiRecorder } from './multirec.js';
 import { SocialScraper } from './social-scraper.js';
 import { ReplayStore } from './replay.js';
@@ -54,6 +56,11 @@ import net from 'node:net';
 import os from 'node:os';
 
 async function main() {
+// Mantém o servidor vivo e registra a causa em vez de o app fechar silenciosamente
+// quando um pipeline de mídia (NDI/FFmpeg) lança uma exceção assíncrona.
+process.on('unhandledRejection', (e) => console.error('[unhandledRejection]', e?.stack || e));
+process.on('uncaughtException', (e) => console.error('[uncaughtException]', e?.stack || e));
+
 
   const packaged = !!process.pkg;
   const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -171,6 +178,7 @@ async function main() {
   const msgHub = new MsgHub();
   const raffleHub = new RaffleHub();
   const ndiSource = new NdiSourceServer({ root: ROOT, ffmpegPath: ffmpegInfo.path, ingest, binDir: BIN });
+  const ndiTest = new NdiTestSender({ root: ROOT, binDir: BIN });
   const whatsapp = new WhatsAppService({ dataDir: DATA });
   await whatsapp.init();
   // Conexões OAuth (tudo local): cofre cifrado em data/secrets.enc + adaptadores das plataformas.
@@ -429,7 +437,7 @@ async function main() {
       delay: typeof cc.delay === 'number' ? cc.delay : 0.6,
       wordMs: typeof cc.wordMs === 'number' ? cc.wordMs : 170,
     };
-    res.set('Cache-Control', 'no-store').json({ name: s.name, color: s.brand?.color || null, langs: caption.cfg?.studioId === id ? (caption.cfg.mode === 'both' ? [caption.cfg.lang, 'en'] : [caption.cfg.mode === 'en' ? 'en' : caption.cfg.lang]) : [], style });
+    res.set('Cache-Control', 'no-store').json({ name: s.name, color: s.brand?.color || null, langs: caption.langList(id), style });
   });
 
   // API administrativa (somente localhost – contém chaves de transmissão)
@@ -560,6 +568,38 @@ async function main() {
     res.json({ ok: true });
   });
   const ndiLocalOnly = (req, res, next) => (isLocalReq(req) ? next() : res.status(403).json({ error: 'NDI é exclusivo deste PC.' }));
+  const captureLocalOnly = (req, res, next) => (isLocalReq(req) ? next() : res.status(403).json({ error: 'Captura local exclusiva deste PC.' }));
+  const capture = new CaptureServer({ ffmpegPath: () => ffmpegInfo.path || 'ffmpeg', probePath: path.join(BIN, 'castdeck-decklink-probe.exe') });
+  api.get('/capture/devices', captureLocalOnly, (req, res) => {
+    try {
+      const refresh = req.query.refresh === '1';
+      const info = capture.listDevices({ refresh });
+      const dev = String(req.query.device || '').trim();
+      const modes = dev ? capture.listModes(dev, { refresh }) : undefined;
+      res.set('Cache-Control', 'no-store').json({ ...info, ...(modes ? { modes } : {}) });
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+  api.post('/capture/probe', captureLocalOnly, async (req, res) => {
+    try {
+      const device = String(req.body?.device || '').trim();
+      if (!device) return res.status(400).json({ error: 'Dispositivo ausente.' });
+      const mode = String(req.body?.mode || 'auto').trim();
+      const quality = String(req.body?.quality || '1080').trim();
+      const out = await capture.resolveActiveMode(device, mode, quality, { forceProbe: true });
+      res.json({ ok: true, ...out });
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+  api.get('/ndi/test-source', ndiLocalOnly, (req, res) => res.set('Cache-Control', 'no-store').json(ndiTest.status()));
+  api.post('/ndi/test-source', ndiLocalOnly, (req, res) => {
+    try { res.json(ndiTest.start({ name: req.body?.name, seconds: req.body?.seconds })); }
+    catch (e) { res.status(500).json({ error: e.message }); }
+  });
+  api.delete('/ndi/test-source', ndiLocalOnly, (req, res) => res.json(ndiTest.stop()));
+
   api.get('/ndi/status', ndiLocalOnly, (req, res) => {
     ndiOutput.ffmpegPath = ffmpegInfo.path || 'ffmpeg';
     res.set('Cache-Control', 'no-store').json({ enabled: ndiEnabled(), ...ndiOutput.status(), source: ndiSource.status() });
@@ -579,7 +619,7 @@ async function main() {
     try {
       ndiSource.ffmpegPath = ffmpegInfo.path || 'ffmpeg';
       const sources = await ndiSource.listSources();
-      res.set('Cache-Control', 'no-store').json({ enabled: true, sources, active: ndiSource.active() });
+      res.set('Cache-Control', 'no-store').json({ enabled: true, sources, active: ndiSource.active(), error: ndiSource.status().error || '', startError: ndiSource.status().startError || '' });
     } catch (e) {
       res.status(500).json({ error: e.message });
     }
@@ -589,16 +629,19 @@ async function main() {
     try {
       const name = String(req.body?.name || '').trim();
       const url = String(req.body?.url || '').trim();
+      const profile = String(req.body?.profile || 'balanced').trim();
       if (!name) return res.status(400).json({ error: 'Nome da fonte NDI ausente.' });
       ndiSource.ffmpegPath = ffmpegInfo.path || 'ffmpeg';
-      const src = await ndiSource.start(name, url);
+      ndiSource.lastStartError = '';
+      const src = await ndiSource.start(name, url, profile);
       res.json(src);
     } catch (e) {
-      res.status(500).json({ error: e.message });
+      ndiSource.lastStartError = e.message;
+      res.status(500).json({ error: e.message, startError: e.message });
     }
   });
-  api.delete('/ndi/sources/:key', ndiLocalOnly, (req, res) => {
-    const ok = ndiSource.stop(req.params.key);
+  api.delete('/ndi/sources/:key', ndiLocalOnly, async (req, res) => {
+    const ok = await ndiSource.stop(req.params.key);
     res.status(ok ? 200 : 404).json({ ok });
   });
   api.get('/ndi/ptz/:key', ndiLocalOnly, (req, res) => {
@@ -618,6 +661,20 @@ async function main() {
       res.json({ cameras: await onvifDiscover({ timeout: 2500 }) });
     } catch (e) {
       res.status(500).json({ error: e.message || 'Falha na descoberta ONVIF' });
+    }
+  });
+  api.post('/ptz/visca/test', ndiLocalOnly, async (req, res) => {
+    try {
+      res.json(await viscaProbe(req.body || {}));
+    } catch (e) {
+      res.status(502).json({ error: e.message || 'Falha VISCA' });
+    }
+  });
+  api.post('/ptz/visca/command', ndiLocalOnly, async (req, res) => {
+    try {
+      res.json(await viscaCommand(req.body || {}));
+    } catch (e) {
+      res.status(502).json({ error: e.message || 'Falha VISCA' });
     }
   });
   api.post('/ptz/onvif/test', ndiLocalOnly, async (req, res) => {
@@ -1468,22 +1525,38 @@ async function main() {
   // ---------- entradas RTMP/SRT (drones e câmeras) ----------
   api.get('/ingest', (req, res) => res.json(ingest.info()));
   api.post('/ingest/enable', async (req, res) => {
-    if (req.body?.on && !ingest.available()) return res.status(501).json({ error: 'Esta versão não traz o MediaMTX.' });
-    res.json(await ingest.setEnabled(!!req.body?.on));
+    try {
+      res.json(await ingest.setEnabled(!!req.body?.on));
+    } catch (e) {
+      res.status(500).json({ error: e.message || 'Falha ao ligar as entradas.' });
+    }
   });
   api.post('/ingest/sources', (req, res) => {
     try {
-      res.status(201).json(ingest.addSource(req.body?.name));
+      const src = ingest.addSource(String(req.body?.name || ''));
+      res.json(src);
     } catch (e) {
-      res.status(400).json({ error: e.message });
+      res.status(400).json({ error: e.message || 'Falha ao criar entrada.' });
     }
   });
   api.put('/ingest/sources/:key', (req, res) => {
-    const s = ingest.renameSource(req.params.key, req.body?.name);
-    s ? res.json(s) : res.status(404).json({ error: 'Entrada não encontrada.' });
+    try {
+      const src = ingest.renameSource(String(req.params.key || ''), String(req.body?.name || ''));
+      if (!src) return res.status(404).json({ error: 'Entrada não encontrada.' });
+      res.json(src);
+    } catch (e) {
+      res.status(400).json({ error: e.message || 'Falha ao renomear entrada.' });
+    }
   });
-  api.delete('/ingest/sources/:key', (req, res) => res.json({ ok: ingest.removeSource(req.params.key) }));
-  // WHEP: o estúdio manda a oferta SDP e recebe a resposta do MediaMTX (que só escuta em 127.0.0.1)
+  api.delete('/ingest/sources/:key', async (req, res) => {
+    try {
+      const ok = await ingest.removeSource(String(req.params.key || ''));
+      if (!ok) return res.status(404).json({ error: 'Entrada não encontrada.' });
+      res.json({ ok: true });
+    } catch (e) {
+      res.status(500).json({ error: e.message || 'Falha ao remover entrada.' });
+    }
+  });
   api.post('/ingest/whep/:key', express.text({ type: ['application/sdp', 'text/plain'], limit: '256kb' }), async (req, res) => {
     try {
       const r = await ingest.whep(req.params.key, String(req.body || ''));
@@ -1538,12 +1611,46 @@ async function main() {
   );
   // WhatsApp local (Baileys/WhatsApp Web, experimental): só neste PC; a live não depende dele.
   api.get('/whatsapp/status', (req, res) => res.set('Cache-Control', 'no-store').json(whatsapp.info()));
+  api.get('/whatsapp/settings', (req, res) => res.set('Cache-Control', 'no-store').json(whatsapp.settings));
+  api.put('/whatsapp/settings', async (req, res) => {
+    try { res.json(await whatsapp.setSettings(req.body || {})); }
+    catch (e) { res.status(400).json({ error: e.message || 'Falha ao salvar as preferências do WhatsApp.' }); }
+  });
   api.get('/whatsapp/media/:id', async (req, res) => {
     const m = whatsapp.media(String(req.params.id || ''));
     if (!m) return res.status(404).json({ error: 'Mídia não encontrada' });
     try {
-      const buf = await fs.readFile(m.file);
-      res.set('Cache-Control', 'no-store').type(m.mime).send(buf);
+      const st = await fs.stat(m.file);
+      const total = st.size;
+      res.set('Cache-Control', 'no-store');
+      res.set('Content-Type', m.mime || 'application/octet-stream');
+      res.set('Accept-Ranges', 'bytes');
+      const range = String(req.headers.range || '');
+      const hit = /^bytes=(\d*)-(\d*)$/.exec(range);
+      if (hit) {
+        let start = hit[1] === '' ? null : Number(hit[1]);
+        let end = hit[2] === '' ? null : Number(hit[2]);
+        if (start === null && end !== null) {
+          start = Math.max(0, total - end);
+          end = total - 1;
+        } else {
+          start = start === null ? 0 : Math.max(0, Math.min(total - 1, start));
+          end = end === null ? total - 1 : Math.max(start, Math.min(total - 1, end));
+        }
+        if (start >= total) {
+          res.status(416).set('Content-Range', `bytes */${total}`).end();
+          return;
+        }
+        res.status(206);
+        res.set('Content-Range', `bytes ${start}-${end}/${total}`);
+        res.set('Content-Length', String(end - start + 1));
+        if (req.method === 'HEAD') return res.end();
+        fsSync.createReadStream(m.file, { start, end }).pipe(res);
+        return;
+      }
+      res.set('Content-Length', String(total));
+      if (req.method === 'HEAD') return res.end();
+      fsSync.createReadStream(m.file).pipe(res);
     } catch {
       res.status(404).json({ error: 'Mídia não encontrada' });
     }
@@ -2086,7 +2193,10 @@ async function main() {
   const wssSocial = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
   // áudio da legenda: PCM 16 kHz mono em blocos pequenos (~100 ms = 3,2 KB); sem deflate
   const wssCaption = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024, perMessageDeflate: false });
+  // link público da legenda: WebSocket atravessa melhor Cloudflare do que SSE
+  const wssCcViewer = new WebSocketServer({ noServer: true, maxPayload: 1024 });
   const wssNdi = new WebSocketServer({ noServer: true, maxPayload: 32 * 1024 * 1024, perMessageDeflate: false });
+  const wssCapture = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 * 1024, perMessageDeflate: false });
   const wssMultiRec = new WebSocketServer({ noServer: true, maxPayload: 32 * 1024 * 1024, perMessageDeflate: false });
 
   function attachUpgrade(server) {
@@ -2101,8 +2211,27 @@ async function main() {
         wssDsk.handleUpgrade(req, socket, head, (ws) => dsk.handleClient(ws));
       } else if (pathname === '/cef' && local) {
         wssCef.handleUpgrade(req, socket, head, (ws) => cef.attach(ws));
+      } else if (pathname === '/capture-ws' && local) {
+        const u = new URL(req.url, 'http://x');
+        wssCapture.handleUpgrade(req, socket, head, (ws) =>
+          capture.attach(ws, {
+            device: u.searchParams.get('device') || '',
+            mode: u.searchParams.get('mode') || 'auto',
+            quality: u.searchParams.get('quality') || '1080',
+          }),
+        );
       } else if (pathname === '/social-stream' && local) {
         wssSocial.handleUpgrade(req, socket, head, (ws) => socialScraper.handleClient(ws));
+      } else if (pathname === '/ccws') {
+        const u = new URL(req.url, 'http://x');
+        const id = String(u.searchParams.get('studio') || '');
+        const s = store.getStudio(id);
+        if (!s || (!local && String(u.searchParams.get('k') || '') !== String(store.studioCcKey(id)))) {
+          try { socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n'); } catch {}
+          socket.destroy();
+          return;
+        }
+        wssCcViewer.handleUpgrade(req, socket, head, (ws) => caption.addViewerSocket(ws, id));
       } else if (pathname === '/caption' && local) {
         wssCaption.handleUpgrade(req, socket, head, (ws) => caption.handleStudio(ws));
       } else if (pathname === '/multirec' && local) {
@@ -2250,6 +2379,7 @@ async function main() {
     tunnel.stop();
     try { ndiOutput.stopAll(); } catch { }
     try { ndiSource.stopAll(); } catch { }
+    try { capture.stopAll(); } catch { }
     // MediaMTX e conversões rodam como processos filhos: sem isso ficariam órfãos segurando as portas 1935/8890
     try { ingest.stop(); } catch { }
     // o navegador sem janela do DSK também é filho: fecha junto
@@ -2269,6 +2399,7 @@ async function main() {
   process.on('exit', () => {
     store.flushSync();
     try { dsk.stop(); } catch { }
+    try { capture.stopAll(); } catch { }
     try { socialScraper.stop(); } catch { }
     try { caption.kill(true); } catch { }
   });

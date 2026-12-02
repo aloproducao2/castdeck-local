@@ -136,7 +136,7 @@ function updateConnUi() {
   if (sub) {
     if (!hostOnline) sub.textContent = 'Estúdio offline — aguardando…';
     else if (!pad) sub.textContent = `${studioName || 'Conectado'} · carregando Pad…`;
-    else sub.textContent = `${studioName || 'Estúdio'} · ${(pad.samples || []).length} efeitos`;
+    else sub.textContent = `Controle externo · ${studioName || 'Estúdio'} · ${(pad.samples || []).length} efeitos`;
   }
 }
 
@@ -263,6 +263,8 @@ function paintClocksAndBar() {
     volume: 0.4,
     muted: false,
   };
+  const ambTag = $('.pad-amb-tag');
+  if (ambTag) ambTag.textContent = amb.trackCount ? `🎵 Trilha (${amb.trackCount})` : '🎵 Trilha';
   const ambName = $('#pr-amb-name');
   if (ambName) ambName.textContent = amb.name || (amb.trackCount ? 'Trilha parada' : 'Sem faixa na Trilha');
   const ambTime = $('#pr-amb-time');
@@ -281,6 +283,15 @@ function paintClocksAndBar() {
     ambMute.classList.toggle('danger', !!amb.muted);
     ambMute.innerHTML = amb.muted ? icons.volumeOff : icons.volume;
     ambMute.setAttribute('aria-pressed', String(!!amb.muted));
+  }
+  const ambSeek = $('#pr-amb-seek');
+  const ambSeekVal = $('#pr-amb-seek-val');
+  const ambDur = Number(amb.duration) || 0;
+  const ambPos = Number(amb.currentTime) || 0;
+  const ambSeekPct = ambDur > 0 ? Math.max(0, Math.min(1, ambPos / ambDur)) : 0;
+  if (ambSeek && document.activeElement !== ambSeek && performance.now() > ambSeekLockUntil) {
+    ambSeek.value = String(Math.round(ambSeekPct * 1000));
+    if (ambSeekVal) ambSeekVal.textContent = fmtDur(ambPos);
   }
   const ambVol = $('#pr-amb-vol');
   const ambVolVal = $('#pr-amb-vol-val');
@@ -566,6 +577,15 @@ function sendVolumeThrottled(pct, immediate = false) {
   else pendingVolTimer = setTimeout(flush, 45 - elapsed);
 }
 
+let ambSeekLockUntil = 0;
+let ambSeekTimer = 0;
+function sendAmbientSeek(value, immediate = false) {
+  const v = Math.max(0, Math.min(1000, Number(value) || 0));
+  const send = () => sig.send({ type: 'remote-cmd', cmd: { op: 'music-seek', value: v } });
+  if (immediate) { clearTimeout(ambSeekTimer); ambSeekTimer = 0; send(); return; }
+  if (!ambSeekTimer) ambSeekTimer = setTimeout(() => { ambSeekTimer = 0; send(); }, 90);
+}
+
 function sendAmbientVolumeThrottled(pct, immediate = false) {
   const v = Math.max(0, Math.min(100, Math.round(Number(pct) || 0))) / 100;
   const volVal = $('#pr-amb-vol-val');
@@ -611,6 +631,16 @@ function bindEvents() {
   const ambVol = $('#pr-amb-vol');
   ambVol?.addEventListener('pointerdown', () => { ambVolLockUntil = performance.now() + 600; });
   ambVol?.addEventListener('touchstart', () => { ambVolLockUntil = performance.now() + 600; }, { passive: true });
+  const ambSeekEl = $('#pr-amb-seek');
+  const ambSeekValEl = $('#pr-amb-seek-val');
+  ambSeekEl?.addEventListener('pointerdown', () => { ambSeekLockUntil = performance.now() + 800; });
+  ambSeekEl?.addEventListener('input', (e) => {
+    ambSeekLockUntil = performance.now() + 800;
+    const dur = Number(pad?.ambient?.duration) || 0;
+    if (ambSeekValEl) ambSeekValEl.textContent = fmtDur((Number(e.target.value) / 1000) * dur);
+    sendAmbientSeek(e.target.value, false);
+  });
+  ambSeekEl?.addEventListener('change', (e) => { ambSeekLockUntil = performance.now() + 400; sendAmbientSeek(e.target.value, true); });
   ambVol?.addEventListener('input', (e) => sendAmbientVolumeThrottled(e.target.value, false));
   ambVol?.addEventListener('change', (e) => sendAmbientVolumeThrottled(e.target.value, true));
 

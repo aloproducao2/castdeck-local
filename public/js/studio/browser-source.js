@@ -15,6 +15,12 @@ export function createBrowserSources({ S, comp, mixer, api, addVideoSource, remo
 
   const keyOf = (id) => `br-${String(id).replace(/[^\w.-]/g, '').slice(0, 32)}`;
   const findKey = (key) => items.get(key) || null;
+  function isYouTube(url) {
+    try {
+      const h = new URL(String(url || '')).hostname.toLowerCase();
+      return h === 'youtube.com' || h.endsWith('.youtube.com') || h === 'youtu.be' || h.endsWith('.youtu.be');
+    } catch { return false; }
+  }
   const preset = () => S.system?.presets?.[S.preset] || { width: 1280, height: 720, fps: 30 };
   const locale = () => window.CDi18n?.locale || ({ pt: 'pt-BR', en: 'en-US', es: 'es-ES', fr: 'fr-FR', de: 'de-DE' }[localStorage.getItem('castdeck.lang')] || 'pt-BR');
 
@@ -160,11 +166,13 @@ export function createBrowserSources({ S, comp, mixer, api, addVideoSource, remo
       const dest = ctx.createMediaStreamDestination();
       gain.connect(dest);
       item.audio = { gain, dest, next: 0 };
-      mixer.addStream(`${item.id}:audio`, dest.stream, {
+      const ch = mixer.addStream(`${item.id}:audio`, dest.stream, {
         ownerId: 'host',
         stageKey: item.id,
         monitor: true,
       });
+      // padrão CastDeck: todo áudio de página web vai para o PGM (pode ser desligado no botão PGM do canal)
+      if (ch) { try { mixer.setRoute(ch.id, { program: true, monitor: true }); } catch {} }
     }
     const pcm = new Int16Array(bytes.buffer, bytes.byteOffset, bytes.byteLength >> 1);
     const n = pcm.length >> 1;
@@ -210,13 +218,14 @@ export function createBrowserSources({ S, comp, mixer, api, addVideoSource, remo
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     const stream = canvas.captureStream(0);
     const track = stream.getVideoTracks()[0];
+    const yt = isYouTube(url);
     const item = {
       id: `browser:${bid}`,
       key,
       bid,
       label: String(label || 'Browser').slice(0, 80),
       url,
-      adblock: adblock !== false,
+      adblock: yt ? false : adblock !== false,
       canvas,
       ctx,
       stream,
@@ -315,6 +324,13 @@ export function createBrowserSources({ S, comp, mixer, api, addVideoSource, remo
               btn.textContent = 'Adicionar Browser';
             }
           };
+          const syncYtAdblock = () => {
+            const yt = isYouTube(url.value);
+            if (yt) { adblock.checked = false; adblock.disabled = true; adblock.parentElement.title = 'Desativado no YouTube para o vídeo não ser bloqueado.'; }
+            else { adblock.disabled = false; adblock.parentElement.removeAttribute('title'); }
+          };
+          url.addEventListener('input', syncYtAdblock);
+          syncYtAdblock();
           m.querySelector('[data-add]').onclick = go;
           url.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
         },
@@ -386,6 +402,7 @@ export function createBrowserSources({ S, comp, mixer, api, addVideoSource, remo
         : { url: u, width: item.canvas.width, height: item.canvas.height, jpeg: true, fps: p.fps, quality: 72, adblock: item.adblock, force: true },
     });
     item.url = u;
+    if (isYouTube(u)) item.adblock = false;
     item.pending = null;
     persist();
     return true;
@@ -410,7 +427,7 @@ export function createBrowserSources({ S, comp, mixer, api, addVideoSource, remo
     modal(
       `<div class="browser-interact">
         <h3>${esc(item.label)}</h3>
-        <p class="sub">Clique na prévia e digite ou navegue direto (setas, Backspace, Delete, Enter, Ctrl+V); se preferir, use o campo abaixo para enviar frases inteiras.</p>
+        <p class="sub">Clique na prévia para interagir, use o <b>scroll do mouse</b> para rolar a página e digite/navegue direto (setas, Backspace, Delete, Enter, Ctrl+V); se preferir, use o campo abaixo para enviar frases inteiras.</p>
         <div class="browser-interact-bar">
           <input class="input" id="bi-url" value="${esc(item.url)}" spellcheck="false" aria-label="URL da página">
           <button class="btn sm primary" id="bi-go">Ir</button>

@@ -50,9 +50,14 @@ export function duckSourceOf(S, src) {
 }
 
 export function isDuckChannel(S, src) {
+  const chKey = String(src?.stageKey || src?.id || '');
+  // O Pad é operação manual do operador: nem o canal nem nada vindo dele entra no áudio inteligente.
+  if (/^pad(:|$)/.test(chKey)) return false;
   const s = duckSourceOf(S, src);
   if (s) return DUCK_KINDS.has(s.kind);
-  return /^browser:/.test(String(src?.stageKey || src?.id || ''));
+  const key = String(src?.stageKey || src?.id || '');
+  // Trilha sonora ambiente (canal music:ambient, stageKey music) e canais antigos de Browser sem fonte.
+  return /^browser:/.test(key) || key === 'music' || key === 'music:ambient' || key.startsWith('music:');
 }
 
 export function createAutoVoice({ S, comp, mixer, switcher, $, toast, setSolo, openTab, ritmoApi }) {
@@ -99,7 +104,7 @@ export function createAutoVoice({ S, comp, mixer, switcher, $, toast, setSolo, o
     col.insertAdjacentHTML(
       'beforeend',
       `<span class="deck-lbl">Diretor Auto-Voz</span><div class="deck-dir-body"><button class="sw-voice" id="sw-voice" aria-pressed="false" title="${t('DIRETOR AUTO: corta sozinho para quem fala, para vídeos/telas com som e (Show) para quem se mexe. No modo normal, destaca em tela cheia quem fala. Um corte manual pausa por 10 s')}"><i class="sw-voice-dot"></i>${t('DIRETOR AUTO')}<small id="sw-voice-st">${t('desligado')}</small></button>
-      <button class="btn sm dir-ico" id="sw-duck" aria-pressed="false" title="${t('Áudio inteligente: quando alguém fala, música, vídeos, telas, Browser e abas abaixam sozinhos; pessoas têm prioridade')}">♪↓</button>
+      <button class="btn sm dir-ico" id="sw-duck" aria-pressed="false" title="${t('Áudio inteligente: quando alguém fala, trilha sonora, vídeos, telas, Browser e abas abaixam sozinhos; pessoas têm prioridade')}">♪↓</button>
       <button class="btn sm icon dir-ico" id="dir-open" title="${t('Painel do Diretor')}">⚙</button></div>`,
     );
     $('#sw-voice').onclick = () => setOn(!on);
@@ -140,11 +145,11 @@ export function createAutoVoice({ S, comp, mixer, switcher, $, toast, setSolo, o
           </div>
         </details>
 
-        <details class="gc-acc dir-acc" data-dsec="duck" ${secOpen('duck', true) ? 'open' : ''}>
+        <details class="gc-acc dir-acc" data-dsec="duck" ${secOpen('duck', false) ? 'open' : ''}>
           <summary>${t('Áudio inteligente')}</summary>
           <div class="gc-acc-body">
             <section class="dp-sec dp-duck">
-              <label class="check dp-row"><span><b>${t('Ativar áudio inteligente')}</b><small>${t('Quem fala abaixa música, vídeos, telas, Browser e abas; pessoas têm prioridade')}</small></span><span class="switch"><input type="checkbox" id="dp-duck"><span></span></span></label>
+              <label class="check dp-row"><span><b>${t('Ativar áudio inteligente')}</b><small>${t('Quem fala abaixa trilha sonora, vídeos, telas, Browser e abas; pessoas têm prioridade')}</small></span><span class="switch"><input type="checkbox" id="dp-duck"><span></span></span></label>
               <div class="dp-lbl">${t('Quanto abaixar')}</div>
               ${seg('dp-duck-lvl', 'dl', [['soft', 'Leve −12 dB', 'Música ainda audível'], ['mid', 'Média −20 dB', 'Equilibrado'], ['hard', 'Forte −30 dB', 'Quase some']])}
               <div class="dp-lbl">${t('Demora para voltar')}</div>
@@ -237,7 +242,7 @@ export function createAutoVoice({ S, comp, mixer, switcher, $, toast, setSolo, o
   function setDuck(v) {
     duckOn = !!v;
     save();
-    if (duckOn) toast?.(t('Áudio inteligente ligado: música, vídeos, telas, Browser e abas abaixam quando alguém fala. Pessoas têm prioridade.'), 'ok');
+    if (duckOn) toast?.(t('Áudio inteligente ligado: trilha sonora, vídeos, telas, Browser e abas abaixam quando alguém fala. Pessoas têm prioridade.'), 'ok');
     paint();
   }
 
@@ -273,7 +278,7 @@ export function createAutoVoice({ S, comp, mixer, switcher, $, toast, setSolo, o
     const md = $('#dp-mode');
     if (md) md.textContent = S.switcher ? t('Mesa de corte: corta para quem fala') : t('Modo normal: quem fala vai para tela cheia');
     const ds = $('#dp-duck-st');
-    if (ds) ds.textContent = !duckOn ? '' : duckState ? `${t('Reduzindo música, vídeos, telas, Browser e abas')} (${DUCK_DB[duckLvl]} dB)` : t('Aguardando fala');
+    if (ds) ds.textContent = !duckOn ? '' : duckState ? `${t('Reduzindo trilha sonora, vídeos, telas, Browser e abas')} (${DUCK_DB[duckLvl]} dB)` : t('Aguardando fala');
   }
 
   // ===== Áudio inteligente (ducking): voz de pessoas abaixa mídia, telas e abas pelo ganho 'pre' do mixer =====
@@ -574,7 +579,7 @@ export function createAutoVoice({ S, comp, mixer, switcher, $, toast, setSolo, o
       }
     }
     const swDuck = $('#sw-duck');
-    if (swDuck) swDuck.title = t('Áudio inteligente: quando alguém fala, música, vídeos, telas, Browser e abas abaixam sozinhos; pessoas têm prioridade');
+    if (swDuck) swDuck.title = t('Áudio inteligente: quando alguém fala, trilha sonora, vídeos, telas, Browser e abas abaixam sozinhos; pessoas têm prioridade');
     const dirOpen = $('#dir-open');
     if (dirOpen) dirOpen.title = t('Painel do Diretor');
     paint();

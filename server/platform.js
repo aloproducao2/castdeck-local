@@ -126,12 +126,18 @@ export function openAppWindow(url) {
   const fallback = () => openBrowser(url);
   // aberto pelo CastDeck.exe: mesma janela/perfil que o lançador usa (CD_BROWSER / CD_PROFILE)
   if (process.env.CD_BROWSER) {
-    const args = [`--app=${url}`, '--no-first-run', '--no-default-browser-check'];
+    const args = [`--app=${url}`, '--no-first-run', '--no-default-browser-check',
+      '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
+      '--disable-backgrounding-occluded-windows', '--disable-background-media-suspend',
+      '--disable-features=CalculateNativeWinOcclusion,IntensiveWakeUpThrottling'];
     if (process.env.CD_PROFILE) args.push(`--user-data-dir=${process.env.CD_PROFILE}`);
     return detached(process.env.CD_BROWSER, args, fallback);
   }
   if (IS_WIN) {
-    const p = detached('cmd', ['/c', 'start', '', 'msedge', `--app=${url}`], fallback);
+    const p = detached('cmd', ['/c', 'start', '', 'msedge', `--app=${url}`,
+      '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
+      '--disable-backgrounding-occluded-windows', '--disable-background-media-suspend',
+      '--disable-features=CalculateNativeWinOcclusion,IntensiveWakeUpThrottling'], fallback);
     return p;
   }
   const tryNext = (list) => {
@@ -149,7 +155,10 @@ export function openAppWindow(url) {
     p.unref();
   };
   const appProfile = path.join(os.tmpdir(), 'castdeck-app-window');
-  const appFlags = [`--app=${url}`, `--user-data-dir=${appProfile}`, '--no-first-run', '--no-default-browser-check'];
+  const appFlags = [`--app=${url}`, `--user-data-dir=${appProfile}`, '--no-first-run', '--no-default-browser-check',
+    '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
+    '--disable-backgrounding-occluded-windows', '--disable-background-media-suspend',
+    '--disable-features=CalculateNativeWinOcclusion,IntensiveWakeUpThrottling'];
   if (IS_MAC) {
     const apps = ['Google Chrome', 'Microsoft Edge', 'Chromium', 'Brave Browser', 'Vivaldi'];
     return tryNext(apps.map((a) => ({ cmd: 'open', args: ['-na', a, '--args', ...appFlags] })));
@@ -294,4 +303,3 @@ public static class TopHelper {
   p.unref();
   return true;
 }
-

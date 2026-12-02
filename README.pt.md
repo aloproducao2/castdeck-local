@@ -28,6 +28,12 @@ multistream sem depender de uma assinatura na nuvem.
 
 ![CastDeck Local — estúdio com convidados e mesa de corte](https://cast.flue.live/assets/img/estudio-grade.png)
 
+## Veja em ação
+
+[![Assista à demonstração do CastDeck](https://cast.flue.live/assets/img/video-comercial-pt.jpg)](https://cast.flue.live/assets/video/castdeck-comercial-pt.mp4)
+
+*Um tour rápido pelo estúdio, convidados no navegador, layouts e multistream.*
+
 ## Por que o CastDeck
 
 O CastDeck nasceu de uma ideia simples: **a videochamada é o coração da live**, mas o estúdio não precisa
@@ -149,7 +155,4 @@ incorporar o código em produto fechado. Componentes de terceiros mantêm suas l
 
 ## Status
 
-Versão **1.8.25** — **menos quarentena do antivírus no Windows**: o servidor local agora tem nome e pasta honestos (`app/<versão>/castdeck-server.exe`), o lançador não mata mais processos por nome de imagem, builds antigas são limpas e um LEIA-ME explica os arquivos. O executável carrega a identidade CastDeck/flue.live, o pipeline de assinatura de código está pronto (PFX ou Azure) e cada versão traz um relatório de falso positivo.
-[releases](https://github.com/aloproducao2/castdeck-local/releases).
-
-Feito por **Miguel Kallemback / flue.live**, de brasileiros para o mundo. 🌎
+**Versão 2.0.91** — transmissão local-first com convidados no navegador, layout de jornal em quatro colunas, atalhos personalizáveis OBS/vMix, API/Companion, legendas ao vivo e NDI. Binários na página de [releases](https://github.com/aloproducao2/castdeck-local/releases).

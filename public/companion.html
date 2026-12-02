@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CastDeck · Companion / API</title>
+<style>
+  :root { --bg:#08080f; --panel:#10101b; --panel2:#151524; --line:#292941; --text:#eeeefa; --muted:#9b9bb4; --accent:#7c5cff; --ok:#3ddc97; --warn:#fbbf24; --err:#fb7185; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:radial-gradient(900px 500px at 80% -10%, #241b4d 0, transparent 60%), var(--bg); color:var(--text); font:14px/1.45 Inter, "Segoe UI", sans-serif; }
+  a { color:#b9a6ff; }
+  code, pre { font-family: ui-monospace, Consolas, monospace; }
+  .wrap { max-width:1180px; margin:0 auto; padding:24px 18px 70px; }
+  header { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:16px; }
+  .logo { width:42px; height:42px; border-radius:12px; display:grid; place-items:center; background:linear-gradient(135deg,#7c5cff,#39228b); font-weight:900; }
+  h1 { font-size:23px; margin:0; }
+  .sub { color:var(--muted); margin:0; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:16px; margin:12px 0; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(260px,1fr)); gap:12px; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .grow { flex:1; min-width:0; }
+  label { display:block; color:var(--muted); font-size:11px; margin-bottom:4px; }
+  input, select { width:100%; background:var(--panel2); color:var(--text); border:1px solid var(--line); border-radius:9px; padding:9px 10px; font:inherit; }
+  button { background:#201d35; color:var(--text); border:1px solid var(--line); border-radius:9px; padding:8px 11px; font:inherit; cursor:pointer; }
+  button:hover { border-color:var(--accent); }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:700; }
+  button.ok { background:#143526; border-color:#245c42; color:var(--ok); }
+  pre { background:#090911; border:1px solid var(--line); border-radius:10px; padding:12px; overflow:auto; font-size:12px; max-height:280px; }
+  .hint { color:var(--muted); font-size:11px; }
+  .ok { color:var(--ok); } .warn { color:var(--warn); } .err { color:var(--err); }
+  .pill { display:inline-flex; align-items:center; gap:5px; padding:3px 8px; border-radius:999px; background:var(--panel2); border:1px solid var(--line); font-size:11px; }
+  .dot { width:7px; height:7px; border-radius:50%; background:var(--err); display:inline-block; }
+  .dot.on { background:var(--ok); }
+  .actions { display:grid; gap:6px; max-height:520px; overflow:auto; padding-right:4px; }
+  .action { display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:8px; align-items:center; padding:8px 10px; border:1px solid var(--line); border-radius:9px; background:var(--panel2); }
+  .action b { display:block; font-size:12px; }
+  .action small { display:block; color:var(--muted); font-size:10px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .action code { color:#b9a6ff; font-size:10px; }
+  .tabs { display:flex; gap:4px; margin:12px 0; }
+  .tabs button { flex:1; }
+  .tabs button.on { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .hidden { display:none !important; }
+  .steps li { margin:5px 0; }
+  .kbd { border:1px solid var(--line); border-bottom-width:2px; border-radius:5px; padding:1px 5px; background:#1a1929; font:11px ui-monospace, monospace; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="logo">CD</div>
+    <div class="grow">
+      <h1>CastDeck · Companion / API</h1>
+      <p class="sub">Controle o estúdio por HTTP e conecte ao Bitfocus Companion, Stream Deck, Node-RED ou scripts.</p>
+    </div>
+    <span class="pill" id="conn"><i class="dot"></i><span>Conectando…</span></span>
+  </header>
+
+  <div id="auth" class="card hidden">
+    <b>Chave da API</b>
+    <p class="hint">De outro computador é preciso informar a chave. Abra <code>http://localhost:3000/api/v1</code> no PC do estúdio e copie a chave, ou use a URL com <code>?k=...</code>.</p>
+    <div class="row"><input id="key" class="grow" placeholder="cdk_..."><button class="primary" id="save-key">Usar chave</button></div>
+  </div>
+
+  <div class="card">
+    <div class="grid">
+      <div><label>Estúdio</label><select id="studio"></select></div>
+      <div><label>Base da API</label><code id="base">—</code></div>
+      <div><label>Endpoint de ação</label><code id="endpoint">—</code></div>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <button class="primary" id="reload">Atualizar ações</button>
+      <button id="copy-curl">Copiar cURL</button>
+      <button id="download">Baixar ações (JSON)</button>
+      <span class="hint grow" id="status"></span>
+    </div>
+  </div>
+
+  <div class="tabs">
+    <button data-tab="actions" class="on">Ações</button>
+    <button data-tab="setup">Configurar no Companion</button>
+    <button data-tab="api">Endpoints</button>
+  </div>
+
+  <section id="tab-actions" class="card">
+    <div class="row" style="margin-bottom:10px">
+      <input class="grow" id="search" placeholder="Buscar ação, câmera, GC, cena, layout…">
+      <span class="hint" id="count"></span>
+    </div>
+    <p class="hint" id="actions-hint"></p>
+    <div id="actions" class="actions"></div>
+  </section>
+
+  <section id="tab-setup" class="card hidden">
+    <h3 style="margin-top:0">Bitfocus Companion · Generic HTTP</h3>
+    <ol class="steps">
+      <li>No Companion, crie um botão e escolha o módulo <b>Generic HTTP</b>.</li>
+      <li>Método <b>POST</b>, URL igual ao <b>Endpoint de ação</b> acima.</li>
+      <li>Header <code>Content-Type: application/json</code>. De outro PC, header <code>Authorization: Bearer SUA_CHAVE</code>.</li>
+      <li>Body: <code>{"tipo":"shortcut.run","id":"ID_DA_ACAO"}</code>.</li>
+      <li>Use a variável de ação no ID ou crie um botão por ação.</li>
+    </ol>
+    <label>Exemplo de body</label>
+    <pre id="body-sample">{"tipo":"shortcut.run","id":"pgm.cut"}</pre>
+    <div class="row"><button id="copy-body">Copiar body</button><button id="copy-key">Copiar chave</button><span class="hint">A chave só é exibida no PC local ou via URL <code>?k=</code>.</span></div>
+    <p class="hint" style="margin-top:12px">Para o Companion usar o CastDeck em outro PC, libere a porta 3000 na rede local e coloque o IP do PC do estúdio na URL. A chave é obrigatória fora de localhost.</p>
+  </section>
+
+  <section id="tab-api" class="card hidden">
+    <h3 style="margin-top:0">API v1</h3>
+    <pre>GET  /api/v1
+GET  /api/v1/status
+GET  /api/v1/studios
+GET  /api/v1/studios/:id
+GET  /api/v1/studios/:id/actions
+POST /api/v1/studios/:id/action
+GET  /api/v1/events        (SSE, ao vivo)
+GET  /api/v1/openapi.json</pre>
+    <p class="hint">A lista de ações é publicada pelo estúdio aberto. Sem estúdio aberto, o endpoint retorna a lista vazia com orientação. A API aceita requisições locais sem chave; de outro PC use <code>Authorization: Bearer ...</code> ou <code>X-CastDeck-Key</code>.</p>
+    <div class="row"><a href="/api/v1/openapi.json" target="_blank"><button>Ver OpenAPI</button></a><a href="/api.html" target="_blank"><button>Documentação da API</button></a></div>
+  </section>
+
+  <p class="hint">Dica: personalize as teclas no CastDeck em <b>? → Atalhos</b> (ou no botão “Personalizar teclas”) para os atalhos ficarem iguais aos do OBS/vMix.</p>
+</div>
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const q = new URLSearchParams(location.search);
+let key = q.get('k') || localStorage.getItem('castdeck.apiKey') || '';
+let base = location.origin;
+let studios = [];
+let current = q.get('studio') || '';
+let actions = [];
+let hostOpen = false;
+
+async function call(path, opts = {}) {
+  const headers = { ...(opts.headers || {}) };
+  if (key) headers.Authorization = 'Bearer ' + key;
+  const r = await fetch('/api/v1' + path, { ...opts, headers });
+  const data = await r.json().catch(() => ({}));
+  if (r.status === 401) { $('#auth').classList.remove('hidden'); throw new Error('chave necessária'); }
+  if (!r.ok) throw new Error(data.erro || data.error || ('HTTP ' + r.status));
+  return data;
+}
+function setConn(ok, text) {
+  const c = $('#conn'); c.querySelector('.dot').className = 'dot' + (ok ? ' on' : '');
+  c.querySelector('span').textContent = text;
+}
+async function load() {
+  try {
+    const info = await call('');
+    base = info.endpoints?.api?.replace(/\/api\/v1\/?$/, '') || location.origin;
+    setConn(true, 'API conectada' + (info.versao ? ' · v' + info.versao : ''));
+    if (info.chave && !key) { key = info.chave; localStorage.setItem('castdeck.apiKey', key); }
+    const s = await call('/studios');
+    studios = s.estudios || s.studios || [];
+    if (!current || !studios.some((x) => x.id === current)) current = studios.find((x) => x.aberto)?.id || studios[0]?.id || '';
+    $('#studio').innerHTML = studios.map((x) => `<option value="${esc(x.id)}" ${x.id === current ? 'selected' : ''}>${esc(x.nome || x.name || x.id)}${x.aberto ? ' · aberto' : ''}</option>`).join('');
+    await loadActions();
+  } catch (e) {
+    setConn(false, e.message === 'chave necessária' ? 'Informe a chave' : 'API indisponível');
+    $('#status').textContent = e.message;
+    $('#status').className = 'hint err';
+  }
+}
+async function loadActions() {
+  if (!current) return;
+  $('#endpoint').textContent = base + '/api/v1/studios/' + current + '/action';
+  const r = await call('/studios/' + encodeURIComponent(current) + '/actions');
+  actions = r.acoes || [];
+  hostOpen = !!r.aberto;
+  $('#actions-hint').innerHTML = hostOpen
+    ? (actions.length ? 'Selecione uma ação para testar ou copiar o body.' : 'O estúdio está aberto, mas ainda não publicou os atalhos. Aguarde alguns segundos e clique em Atualizar.')
+    : 'Abra o estúdio no CastDeck para publicar a lista de ações.';
+  paintActions();
+}
+function paintActions() {
+  const term = $('#search').value.trim().toLowerCase();
+  const list = actions.filter((a) => !term || [a.id, a.label, a.hint, a.cat].join(' ').toLowerCase().includes(term));
+  $('#count').textContent = list.length + ' de ' + actions.length;
+  $('#actions').innerHTML = list.length ? list.map((a) => `<div class="action">
+    <div><b>${esc(a.label || a.id)}</b><small><code>${esc(a.id)}</code>${a.hint ? ' · ' + esc(a.hint) : ''}</small></div>
+    <button data-test="${esc(a.id)}">Testar</button>
+    <button data-copy-id="${esc(a.id)}">Copiar body</button>
+  </div>`).join('') : '<p class="hint">Nenhuma ação encontrada.</p>';
+  document.querySelectorAll('[data-test]').forEach((b) => b.onclick = () => send(b.dataset.test, b));
+  document.querySelectorAll('[data-copy-id]').forEach((b) => b.onclick = () => copy(JSON.stringify({ tipo: 'shortcut.run', id: b.dataset.copyId })));
+}
+async function send(id, btn) {
+  if (!id) return;
+  const old = btn.textContent; btn.textContent = '…'; btn.disabled = true;
+  try {
+    await call('/studios/' + encodeURIComponent(current) + '/action', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tipo: 'shortcut.run', id }) });
+    btn.textContent = 'OK'; btn.className = 'ok';
+  } catch (e) { btn.textContent = 'Erro'; btn.title = e.message; }
+  setTimeout(() => { btn.textContent = old; btn.disabled = false; btn.className = ''; }, 1200);
+}
+async function copy(text) {
+  try { await navigator.clipboard.writeText(text); $('#status').textContent = 'Copiado.'; $('#status').className = 'hint ok'; }
+  catch { window.prompt('Copie:', text); }
+}
+$('#save-key').onclick = () => {
+  key = $('#key').value.trim();
+  localStorage.setItem('castdeck.apiKey', key);
+  $('#auth').classList.add('hidden');
+  load();
+};
+$('#studio').onchange = (e) => { current = e.target.value; loadActions().catch((err) => { $('#status').textContent = err.message; }); };
+$('#reload').onclick = () => loadActions().catch((e) => { $('#status').textContent = e.message; $('#status').className = 'hint err'; });
+$('#search').oninput = paintActions;
+$('#copy-curl').onclick = () => copy(`curl -X POST "${base}/api/v1/studios/${current}/action" -H "Content-Type: application/json" -d '{"tipo":"shortcut.run","id":"pgm.cut"}'`);
+$('#copy-body').onclick = () => copy($('#body-sample').textContent);
+$('#copy-key').onclick = () => copy(key);
+$('#download').onclick = () => {
+  const data = { api: base + '/api/v1', studio: current, endpoint: base + '/api/v1/studios/' + current + '/action', authorizacao: key ? 'Bearer ' + key : 'localhost', acoes: actions.map((a) => ({ id: a.id, nome: a.label, categoria: a.cat, tecla: a.key || null, body: { tipo: 'shortcut.run', id: a.id } })) };
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })); a.download = 'castdeck-companion.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+};
+document.querySelectorAll('[data-tab]').forEach((b) => b.onclick = () => {
+  document.querySelectorAll('[data-tab]').forEach((x) => x.classList.toggle('on', x === b));
+  for (const t of ['actions', 'setup', 'api']) $('#tab-' + t).classList.toggle('hidden', t !== b.dataset.tab);
+});
+if (!key) $('#auth').classList.remove('hidden');
+load();
+</script>
+</body>
+</html>

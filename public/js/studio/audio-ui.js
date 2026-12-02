@@ -33,14 +33,17 @@ export function createAudioPanel({
   attachDeviceAudioToScreen,
   detachScreenAudio,
   startScreen,
+  addAudioInput,
+  capturePcAudio,
+  removeAudioSource,
   container = '#panel-audio',
   isPopout = false,
 }) {
   const meters = new Map(); // id -> estado de balística (pico, retenção, clip)
   let lastText = 0;
   // Accordion: estado por usuário; primeira visita mostra só o essencial (Master + Canais).
-  const SEC_KEY = 'castdeck.audiosec.v1';
-  const DEFAULT_SEC = { master: true, channels: true, buses: false, mon: false };
+  const SEC_KEY = 'castdeck.audiosec.v2';
+  const DEFAULT_SEC = { master: true, channels: false, buses: false, mon: false };
   let secOpen = (() => {
     try {
       const raw = JSON.parse(localStorage.getItem(SEC_KEY) || 'null');
@@ -67,6 +70,8 @@ export function createAudioPanel({
       return 'horizontal';
     }
   })();
+  // Ao abrir já no modo mesa, todas as seções aparecem abertas uma vez.
+  if (audioView === 'vertical') for (const id of Object.keys(DEFAULT_SEC)) setSecOpen(id, true);
   function applyAudioView(view, { save = true } = {}) {
     audioView = view === 'vertical' ? 'vertical' : 'horizontal';
     const root = getRoot();
@@ -78,6 +83,14 @@ export function createAudioPanel({
       btn.textContent = vertical ? 'Mesa horizontal' : 'Mesa vertical';
       btn.title = vertical ? 'Voltar aos controles horizontais' : 'Colocar os controles na vertical, como uma mesa';
       btn.setAttribute('aria-pressed', String(vertical));
+    }
+    // Mesa vertical e uma superficie de operacao: abre as secoes para o
+    // operador ver canais, master, buses e retorno de uma vez.
+    if (audioView === 'vertical' && root) {
+      for (const id of Object.keys(DEFAULT_SEC)) {
+        setSecOpen(id, true);
+        applySecUi(root, id);
+      }
     }
     root?.querySelectorAll('.fader-rail input[type=range]').forEach((r) => {
       r.setAttribute('aria-orientation', audioView === 'vertical' ? 'vertical' : 'horizontal');
@@ -95,6 +108,10 @@ export function createAudioPanel({
 
   function rowsFor() {
     const rows = [{ id: 'host:mic', name: `${S.local.name}`, tag: 'MIC' }];
+    // Entradas de áudio adicionadas na mesa (placa de som, mesa externa, cabo virtual, áudio do PC)
+    for (const a of S.local.audioSources || []) {
+      if (mixer.sources.has(a.id)) rows.push({ id: a.id, name: a.name, tag: a.tag || 'ENTRADA', aux: true });
+    }
     if (mixer.sources.has('music:ambient')) rows.push({ id: 'music:ambient', name: 'Trilha', tag: 'TRILHA', ambient: true });
     if (mixer.sources.has('pad:sfx')) rows.push({ id: 'pad:sfx', name: 'Pad / Efeitos', tag: 'PAD', ambient: true });
     for (const s of S.sources.values()) {
@@ -167,9 +184,12 @@ export function createAudioPanel({
       </div>`;
     };
     const isFloating = !!p.closest?.('.fw') || !!p.closest?.('.fw-popout-root') || p.classList.contains('fw-panel') || !!window.__castdeck?.floatWins?.has?.('audio');
+    const auxSources = (S.local.audioSources || []).filter((a) => mixer.sources.has(a.id));
+    const canPcAudio = !!(navigator.mediaDevices?.getDisplayMedia);
     p.innerHTML = `
       <div class="ax ${audioView === 'vertical' ? 'ax-vertical' : ''}">
         <div class="ax-top-bar" style="display:flex;justify-content:flex-end;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px">
+          <span class="ax-console-title">MESA DE ÁUDIO<small>BROADCAST</small></span>
           <button class="ax-popout-btn" id="ax-btn-view" aria-pressed="${audioView === 'vertical'}" title="${audioView === 'vertical' ? 'Voltar aos controles horizontais' : 'Colocar os controles na vertical, como uma mesa'}">${audioView === 'vertical' ? 'Mesa horizontal' : 'Mesa vertical'}</button>
           ${
             !isPopout && !isFloating
@@ -182,6 +202,15 @@ export function createAudioPanel({
                 </button>`
               : ''
           }
+        </div>
+        <div class="ax-add-audio">
+          <span class="ax-lbl">Adicionar fonte</span>
+          <select class="input sm" id="ax-add-dev" title="Escolha uma entrada de áudio (placa, mesa, cabo virtual)">
+            <option value="">Entrada padrão</option>
+          </select>
+          <button class="ax-mini" id="ax-add-input" title="Criar um canal de áudio para esta entrada">+ Entrada</button>
+          ${canPcAudio ? `<button class="ax-mini ${S.local.pcAudio ? 'on' : ''}" id="ax-add-pc" title="Captura o áudio de saída do computador (marque “Compartilhar áudio do sistema”)">${S.local.pcAudio ? 'Parar áudio do PC' : 'Áudio do PC'}</button>` : ''}
+          ${auxSources.length ? `<div class="ax-aux-list">${auxSources.map((a) => `<span class="ax-aux-chip"><b>${esc(a.name)}</b><button data-remove-aux="${esc(a.id)}" title="Remover esta entrada">×</button></span>`).join('')}</div>` : ''}
         </div>
         <div class="ax-acc-tools">
           <button class="ax-mini" id="ax-expand-all" title="Abrir todas as seções">Expandir tudo</button>
@@ -223,17 +252,22 @@ export function createAudioPanel({
               const routeLabel = s?.route
                 ? (s.route.program && s.route.monitor ? 'PGM+FONE' : s.route.program ? 'PGM' : s.route.monitor ? 'FONE' : 'MUDO')
                 : '';
+              const canForcePgm = r.aux || r.tag === 'BROWSER' || r.tag === 'MÍDIA';
+              const pgmOn = s ? (s.route ? !!s.route.program : mixer.onStage.has(s.stageKey)) : false;
 
               return `<section class="ch ${muted ? 'muted' : ''} ${!hasSound ? 'ch-no-audio ch-waiting-audio' : ''} ${nrOn ? 'nr-on' : ''} ${onAir ? 'on-air' : ''} ${solo ? 'solo-on' : ''}" data-ch="${esc(r.id)}">
               <div class="ch-top">
                 <span class="ch-tag">${r.tag}</span><span class="ch-name" title="${esc(r.name)}">${esc(r.name)}</span>
                 ${onAir ? '<span class="ch-air" title="Este canal está no ar (palco/take/DSK)">NO AR</span>' : ''}
                 ${routeLabel ? `<span class="ch-route" title="Rota de áudio fixa (independe do palco)">${routeLabel}</span>` : ''}
-                ${isAmbient ? `<button class="ch-mon ${s?.route?.monitor === false ? 'off' : 'on'}" data-mon title="Ouvir a trilha no fone do host (não muda o programa)" aria-pressed="${s?.route?.monitor !== false}">${s?.route?.monitor === false ? 'FONE OFF' : 'FONE'}</button>` : ''}
                 ${hasSound ? '<span class="badge ok" style="font-size:10px;padding:2px 6px">Áudio ativo</span>' : '<span class="badge warn" style="font-size:10px;padding:2px 6px">Aguardando áudio</span>'}
-                ${!isAmbient && typeof mixer.ccOf === 'function' ? `<button class="ch-cc ${mixer.ccOf(r.id) ? 'on' : ''} ${mixer.captionOn ? '' : 'idle'}" data-cc title="${mixer.captionOn ? 'Legenda: enviar este áudio para a legenda ao vivo (clique liga/desliga; duplo clique = só este canal)' : 'Legenda: escolha se este áudio vai para a legenda. Ligue a legenda na aba Legendas do painel.'}" aria-pressed="${mixer.ccOf(r.id)}">CC</button>` : ''}
-                <button class="ch-solo ${solo ? 'on' : ''}" data-solo title="Solo no fone: ouve este canal sem mudar o programa (funciona até mudo)">S</button>
-                <button class="ch-mute ${muted ? 'on' : ''}" data-mute title="${r.id === 'host:mic' ? 'Liga/desliga seu microfone' : 'Silenciar este canal no programa e no retorno'}">M</button>
+                <div class="ch-actions">
+                  ${!isAmbient && typeof mixer.ccOf === 'function' ? `<button class="ch-cc ${mixer.ccOf(r.id) ? 'on' : ''} ${mixer.captionOn ? '' : 'idle'}" data-cc title="${mixer.captionOn ? 'Legenda: enviar este áudio para a legenda ao vivo (clique liga/desliga; duplo clique = só este canal)' : 'Legenda: escolha se este áudio vai para a legenda. Ligue a legenda na aba Legendas do painel.'}" aria-pressed="${mixer.ccOf(r.id)}">CC</button>` : '<span class="ch-slot" aria-hidden="true"></span>'}
+                  ${canForcePgm ? `<button class="ch-pgm ${pgmOn ? 'on' : ''}" data-pgm title="Forçar este canal no PGM (mesmo fora do palco). Clique de novo para desligar.">PGM</button>` : '<span class="ch-slot" aria-hidden="true"></span>'}
+                  ${isAmbient ? `<button class="ch-mon ${s?.route?.monitor === false ? 'off' : 'on'}" data-mon title="Ouvir a trilha no fone do host (não muda o programa)" aria-pressed="${s?.route?.monitor !== false}">${s?.route?.monitor === false ? 'FONE OFF' : 'FONE'}</button>` : '<span class="ch-slot" aria-hidden="true"></span>'}
+                  <button class="ch-solo ${solo ? 'on' : ''}" data-solo title="Solo no fone: ouve este canal sem mudar o programa (funciona até mudo)">S</button>
+                  <button class="ch-mute ${muted ? 'on' : ''}" data-mute title="${r.id === 'host:mic' ? 'Liga/desliga seu microfone' : 'Silenciar este canal no programa e no retorno'}">M</button>
+                </div>
               </div>
               ${vuHtml(r.id)}
               ${faderHtml(r.id, vol, isAmbient ? 100 : 200)}
@@ -435,6 +469,15 @@ export function createAudioPanel({
           syncMute(ch, id);
         };
       }
+      const pgmBtn = $('[data-pgm]', ch);
+      if (pgmBtn) {
+        pgmBtn.onclick = () => {
+          if (!s) return;
+          const effective = s.route ? !!s.route.program : mixer.onStage.has(s.stageKey);
+          mixer.setRoute(id, { program: !effective, monitor: s.route?.monitor ?? null });
+          pgmBtn.classList.toggle('on', !effective);
+        };
+      }
       const soloBtn = $('[data-solo]', ch);
       if (soloBtn) {
         soloBtn.onclick = () => {
@@ -506,6 +549,23 @@ export function createAudioPanel({
     const btnSys = $('#btn-screen-sysaudio', p);
     if (btnSys && captureScreenAudioLoopback) {
       btnSys.onclick = () => captureScreenAudioLoopback();
+    }
+    const addDev = $('#ax-add-dev', p);
+    if (addDev) {
+      listDevices().then(({ mics }) => {
+        addDev.innerHTML = '<option value="">Entrada padrão</option>' + mics.map((d) => `<option value="${esc(d.deviceId)}">${esc(d.label || 'Entrada de áudio')}</option>`).join('');
+      }).catch(() => {});
+    }
+    const addInputBtn = $('#ax-add-input', p);
+    if (addInputBtn && addAudioInput) {
+      addInputBtn.onclick = () => addAudioInput(addDev?.value || '');
+    }
+    const addPcBtn = $('#ax-add-pc', p);
+    if (addPcBtn && capturePcAudio) {
+      addPcBtn.onclick = () => capturePcAudio();
+    }
+    for (const b of p.querySelectorAll('[data-remove-aux]')) {
+      if (removeAudioSource) b.onclick = () => removeAudioSource(b.dataset.removeAux);
     }
     const btnSwitch = $('#btn-screen-switch-full', p);
     if (btnSwitch && startScreen) {
@@ -734,6 +794,8 @@ export function createAudioPanel({
           }
           const routeEl = $('.ch-route', ch);
           if (routeEl && s?.route) routeEl.textContent = s.route.program ? (s.route.monitor ? 'PGM+FONE' : 'PGM') : (s.route.monitor ? 'FONE' : 'MUDO');
+          const pgmBtn2 = $('[data-pgm]', ch);
+          if (pgmBtn2) pgmBtn2.classList.toggle('on', s ? (s.route ? !!s.route.program : mixer.onStage.has(s.stageKey)) : false);
           const cc = $('[data-cc]', ch);
           if (cc) cc.classList.toggle('idle', !mixer.captionOn);
           for (const btn of $$('[data-send]', ch)) btn.classList.toggle('on', !!s && mixer.getSend(id, btn.dataset.send));

@@ -304,18 +304,19 @@ function init() {
 function startMasterClock() {
   const masterEl = $('#bc-master-tc');
   let pgmTick = 0;
-  function tick() {
+  // 10 Hz é suficiente para o relógio e evita um rAF de 60 fps escrevendo DOM o tempo todo.
+  const tick = () => {
     const now = new Date();
     const h = String(now.getHours()).padStart(2, '0');
     const m = String(now.getMinutes()).padStart(2, '0');
     const s = String(now.getSeconds()).padStart(2, '0');
     const f = String(Math.floor((now.getMilliseconds() / 1000) * 30)).padStart(2, '0');
     if (masterEl) masterEl.textContent = `${h}:${m}:${s}:${f}`;
-    // ~10 Hz: acompanha o replay no ar (tempo/scrub/botão) sem escrever DOM a 60 fps.
-    if (pgmOnAir() && pgmTick++ % 6 === 0) updatePgmTransportUI();
-    requestAnimationFrame(tick);
-  }
-  requestAnimationFrame(tick);
+    // O transporte do replay no ar acompanha a 5 Hz (metade do relógio), sem writes desnecessários.
+    if (pgmOnAir() && pgmTick++ % 2 === 0) updatePgmTransportUI();
+  };
+  tick();
+  setInterval(tick, 100);
 }
 
 function toggleBufferMode() {

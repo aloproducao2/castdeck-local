@@ -45,4 +45,3 @@ class CaptionTap extends AudioWorkletProcessor {
   }
 }
 registerProcessor('castdeck-caption-tap', CaptionTap);
-

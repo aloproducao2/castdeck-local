@@ -61,9 +61,9 @@ try {
 
   const btn = await ev(`(() => { const b = document.querySelector('#plugins-download'); return b ? { href: b.getAttribute('href'), texto: b.textContent.trim(), download: b.hasAttribute('download') } : null; })()`);
   const escapeRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const padraoDownload = new RegExp('(dl|downloads)/' + escapeRe(versaoPublicada) + '/CastDeck-' + escapeRe(versaoPublicada) + '-windows-x64\\.exe$');
+  const padraoDownload = new RegExp('(dl|downloads)/' + escapeRe(versaoPublicada) + '/(CastDeck-' + escapeRe(versaoPublicada) + '-windows-x64\\.exe|CastDeck-Setup-' + escapeRe(versaoPublicada) + '\\.exe)$');
   ok('botão de download inteligente (como a home)', !!btn && padraoDownload.test(btn.href) && btn.download, JSON.stringify(btn));
-  ok('botão mostra plataforma e versão', /Baixar para Windows/i.test(btn.texto) && btn.texto.includes('v' + versaoPublicada), btn.texto);
+  ok('botão mostra plataforma e versão', /(Baixar para Windows|Instalador Windows)/i.test(btn.texto) && btn.texto.includes('v' + versaoPublicada), btn.texto);
 
   const prompts = await ev(`(() => {
     const cards = [...document.querySelectorAll('.prompt-card')];

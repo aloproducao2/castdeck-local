@@ -66,6 +66,20 @@ try {
   ok('WebCodecs playout ativo', dbg1?.wcActive === true, JSON.stringify(dbg1));
   ok('canvas virou a fonte do compositor', dbg1?.sourceIsCanvas === true, JSON.stringify(dbg1));
   ok('playhead avançou', Number(dbg1?.time) > 0.2, dbg1?.time);
+  ok('0.5x real (sem acelerar)', Number(dbg1?.time) > 0.8 && Number(dbg1?.time) < 1.8, dbg1?.time);
+  const smooth = await replay.ev(`(async () => {
+    const eng = window.opener.__castdeck.replayEngine;
+    let prev = eng.getPlayoutState().time;
+    const diffs = [];
+    for (let i = 0; i < 10; i++) {
+      await new Promise((r) => setTimeout(r, 250));
+      const now = eng.getPlayoutState().time;
+      diffs.push(+(now - prev).toFixed(3));
+      prev = now;
+    }
+    return { diffs, forward: diffs.filter((d) => d > 0.03).length, back: diffs.filter((d) => d < 0).length };
+  })()`);
+  ok('playout 0.5x sem engasgo/volta', smooth?.back === 0 && smooth?.forward >= 8, JSON.stringify(smooth));
 
   // pixels do PGM (compositor) não podem estar pretos
   const lum = await studio.ev(`(() => {

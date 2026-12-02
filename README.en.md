@@ -29,7 +29,11 @@ and multistream without a cloud subscription.
 
 ## See it in action
 
-<video src="https://github.com/user-attachments/assets/b7db5d60-72e6-4a13-bbbf-fca8cdd5bc64" controls preload="metadata" playsinline width="100%"></video>
+<video src="https://github.com/user-attachments/assets/60ddc8cf-cddd-42a3-84a4-f43deb439850" controls preload="metadata" playsinline width="100%"></video>
+
+> If the player does not start, click play or open the MP4 below.
+
+[![▶ Watch the demo](https://cast.flue.live/assets/img/video-comercial-en.jpg)](https://cast.flue.live/assets/video/castdeck-comercial-en.mp4)
 
 *A short English tour of the studio, browser guests, layouts and multistream.*
 

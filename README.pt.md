@@ -30,7 +30,11 @@ multistream sem depender de uma assinatura na nuvem.
 
 ## Veja em ação
 
-<video src="https://github.com/user-attachments/assets/15794de9-de23-48fe-942d-9168f1bc0b4a" controls preload="metadata" playsinline width="100%"></video>
+<video src="https://github.com/user-attachments/assets/7455ce9a-0296-40bb-a820-5017151b8f1f" controls preload="metadata" playsinline width="100%"></video>
+
+> Se o player não iniciar, aperte play ou abra o MP4 abaixo.
+
+[![▶ Assistir à demonstração](https://cast.flue.live/assets/img/video-comercial-pt.jpg)](https://cast.flue.live/assets/video/castdeck-comercial-pt.mp4)
 
 *Um tour rápido pelo estúdio, convidados no navegador, layouts e multistream.*
 

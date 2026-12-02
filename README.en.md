@@ -29,9 +29,11 @@ and multistream without a cloud subscription.
 
 ## See it in action
 
-[![Watch the CastDeck English demo](https://cast.flue.live/assets/img/video-comercial-en.jpg)](https://cast.flue.live/assets/video/castdeck-comercial-en.mp4)
+<video src="https://github.com/user-attachments/assets/7aaf590c-ef85-4471-9f2d-db6076e28862" controls preload="metadata" playsinline width="100%"></video>
 
 *A short English tour of the studio, browser guests, layouts and multistream.*
+
+[Download/open the MP4 video](https://cast.flue.live/assets/video/castdeck-comercial-en.mp4)
 
 ## Why CastDeck
 

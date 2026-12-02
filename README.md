@@ -31,7 +31,7 @@ and multistream without a cloud subscription.
 
 ## See it in action
 
-<video src="https://github.com/user-attachments/assets/7aaf590c-ef85-4471-9f2d-db6076e28862" controls preload="metadata" playsinline width="100%"></video>
+<video src="https://github.com/user-attachments/assets/643ebaec-401f-4e20-a8e9-e8047044aa57" controls preload="metadata" playsinline width="100%"></video>
 
 *A short English tour of the studio, browser guests, layouts and multistream.*
 

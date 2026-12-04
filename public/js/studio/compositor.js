@@ -882,7 +882,6 @@ export class Compositor {
       }
     }
     drawText();
-    ctx.restore();
   }
 
   // ---------- render ----------
@@ -1372,10 +1371,13 @@ export class Compositor {
     const maxW = W * (pos.x === 'c' ? 0.84 : 0.62);
     const maxLines = Math.max(1, Math.min(3, st.lines || 2));
     const upper = !!st.upper;
+    const anim = st.anim || 'none';
+    const fontCss = st.fontCss || 'Inter, "Segoe UI", sans-serif';
+    const weight = anim === 'tiktok' || anim === 'pop' || st.font === 'impact' || st.font === 'arial' ? 900 : upper ? 800 : 700;
     ctx.save();
-    ctx.font = `${upper ? 800 : 700} ${fs}px Inter, "Segoe UI", sans-serif`;
+    ctx.font = `${weight} ${fs}px ${fontCss}`;
     // quebra de linha por frase, guardada em cache (cada visÃ£o tem tamanho prÃ³prio: PGM, vertical, retorno)
-    const wrapKey = `${fs}|${maxW}|${upper}`;
+    const wrapKey = `${fs}|${maxW}|${upper}|${fontCss}`;
     if (this._ccWrapKey !== wrapKey) {
       this._ccWrapKey = wrapKey;
       this._ccWrap = new Map();
@@ -1435,6 +1437,19 @@ export class Compositor {
     const bgc = hexToRgb(/^#[0-9a-f]{6}$/i.test(st.bgColor || '') ? st.bgColor : '#000000');
     const bgA = st.bg ?? 0.72;
     const r = Math.round(fs * 0.18);
+    if (anim !== 'none') {
+      try {
+        this.drawCaptionStyled(ctx, { st, lines, x: anchorX, y, lh, fs, maxW, padX, r, bgc, bgA, now, t0: cc.t, blockH });
+        ctx.restore();
+        return;
+      } catch (e) {
+        // Um estilo novo nunca pode derrubar o programa: volta ao desenho padrão.
+        console.warn('[legenda] estilo animado falhou; usando padrão:', e?.message || e);
+        ctx.restore();
+        ctx.save();
+        ctx.font = `${upper ? 800 : 700} ${fs}px ${fontCss}`;
+      }
+    }
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     lines.forEach((ln, i) => {
@@ -1461,6 +1476,101 @@ export class Compositor {
       ctx.fillText(ln.l, lx + padX, ly + lh / 2);
       ctx.globalAlpha = 1;
       ctx.shadowBlur = 0;
+    });
+    ctx.restore();
+  }
+
+  // Estilos animados de legenda (presets estilo OpusClip). O caminho padrão continua
+  // sendo o desenho de linha acima; este método só entra quando há animação escolhida.
+  drawCaptionStyled(ctx, { st, lines, x, y, lh, fs, maxW, padX, r, bgc, bgA, now, t0, blockH }) {
+    const easeOut = (v) => 1 - Math.pow(1 - Math.max(0, Math.min(1, v)), 3);
+    const anim = st.anim || 'none';
+    const age = Math.max(0, now - (t0 || now));
+    const enter = Math.min(1, age / 240);
+    const accent = st.accent || '#ffe14d';
+    const color = st.color || '#fff';
+    const total = lines.reduce((n, ln) => n + (ln.l ? ln.l.split(/\s+/).filter(Boolean).length : 0), 0) || 1;
+    const karaoke = Math.min(total, Math.ceil((age / Math.max(400, total * Math.max(80, Number(st.wordMs) || 170))) * total));
+    let scale = 1;
+    let alpha = 1;
+    if (anim === 'pop') {
+      scale = 0.88 + 0.12 * easeOut(enter);
+      alpha = 0.35 + 0.65 * enter;
+    }
+    if (anim === 'slide') alpha = 0.35 + 0.65 * enter;
+    ctx.save();
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    if (anim === 'pop') {
+      const cx = x + maxW / 2;
+      const cy = y + blockH / 2;
+      ctx.translate(cx, cy);
+      ctx.scale(scale, scale);
+      ctx.translate(-cx, -cy);
+    }
+    ctx.globalAlpha = alpha;
+    let seen = 0;
+    lines.forEach((ln, i) => {
+      const words = String(ln.l || '').split(/\s+/).filter(Boolean);
+      const count = words.length;
+      const lineOffset = anim === 'slide' ? (1 - easeOut(enter)) * fs * 0.45 : 0;
+      const bounce = anim === 'bounce' ? Math.sin(Math.min(1, enter) * Math.PI * 2) * fs * 0.08 : 0;
+      const ly = y + i * lh + lineOffset + bounce;
+      const w = Math.min(maxW, ln.w + padX * 2);
+      if (anim !== 'tiktok' && bgA > 0) {
+        ctx.save();
+        ctx.globalAlpha = alpha * (ln.partial ? 0.85 : 1);
+        ctx.fillStyle = `rgba(${bgc[0]},${bgc[1]},${bgc[2]},${bgA})`;
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(x, ly, w, lh, r);
+        else ctx.rect(x, ly, w, lh);
+        ctx.fill();
+        ctx.restore();
+      }
+      let wx = x + padX;
+      const space = ctx.measureText(' ').width;
+      words.forEach((word, wi) => {
+        const ww = Math.max(1, ctx.measureText(word).width);
+        const globalIndex = seen + wi;
+        let wordColor = color;
+        if (anim === 'karaoke' && globalIndex < karaoke) wordColor = accent;
+        if (anim === 'tiktok' && globalIndex < karaoke) wordColor = accent;
+        ctx.save();
+        if (anim === 'tiktok') {
+          const pillW = ww + fs * 0.34;
+          const pillH = fs * 1.06;
+          const py = ly + (lh - pillH) / 2;
+          ctx.fillStyle = 'rgba(5,8,16,.9)';
+          ctx.beginPath();
+          if (ctx.roundRect) ctx.roundRect(wx - fs * 0.08, py, pillW, pillH, fs * 0.12);
+          else ctx.rect(wx - fs * 0.08, py, pillW, pillH);
+          ctx.fill();
+          ctx.strokeStyle = accent;
+          ctx.globalAlpha = alpha * 0.7;
+          ctx.lineWidth = Math.max(1, fs * 0.04);
+          ctx.stroke();
+          ctx.globalAlpha = alpha;
+        }
+        const wordAge = Math.max(0, age - globalIndex * 45);
+        const wordEnter = Math.min(1, wordAge / 180);
+        if (anim === 'pop' || anim === 'tiktok') {
+          const sc = 0.82 + 0.18 * easeOut(wordEnter);
+          ctx.translate(wx + ww / 2, ly + lh / 2);
+          ctx.scale(sc, sc);
+          ctx.translate(-(wx + ww / 2), -(ly + lh / 2));
+          ctx.globalAlpha = alpha * (0.35 + 0.65 * easeOut(wordEnter));
+        }
+        if (anim === 'bounce') ctx.translate(0, Math.sin(age * 0.008 + wi * 0.7) * fs * 0.025 * (1 - enter));
+        if (anim === 'neon') {
+          ctx.shadowColor = accent;
+          ctx.shadowBlur = fs * (0.25 + 0.12 * Math.sin(now / 220));
+        }
+        ctx.fillStyle = wordColor;
+        ctx.fillText(word, wx, ly + lh / 2 + fs * 0.04);
+        ctx.restore();
+        wx += ww + space;
+      });
+      seen += count;
     });
     ctx.restore();
   }

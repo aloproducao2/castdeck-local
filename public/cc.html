@@ -42,7 +42,16 @@
     body.overlay.mid .ov { top: 50%; bottom: auto; transform: translateY(-50%); }
     body.overlay.left .ov { left: 4vw; right: auto; width: 62vw; text-align: left; }
     body.overlay.right .ov { left: auto; right: 4vw; width: 62vw; text-align: left; }
-    .ov span { display: inline; font: 700 var(--cc-fs, 5.2vh)/1.35 Inter, system-ui, sans-serif; color: var(--cc-color, #fff); background: var(--cc-bg, rgba(0,0,0,.72)); box-decoration-break: clone; -webkit-box-decoration-break: clone; padding: .12em .45em; border-radius: .25em; }
+    .ov span { display: inline; font-family: var(--cc-font, Inter, system-ui, sans-serif); font-weight: 800; font-size: var(--cc-fs, 5.2vh); line-height: 1.35; color: var(--cc-color, #fff); background: var(--cc-bg, rgba(0,0,0,.72)); box-decoration-break: clone; -webkit-box-decoration-break: clone; padding: .12em .45em; border-radius: .25em; }
+    body[data-cc-anim="pop"] .ov span { animation: ovPop .24s cubic-bezier(.2,1.4,.4,1) both; }
+    body[data-cc-anim="slide"] .ov span { animation: ovSlide .28s ease-out both; }
+    body[data-cc-anim="bounce"] .ov span { animation: ovBounce .5s ease-in-out alternate infinite; }
+    body[data-cc-anim="neon"] .ov span { text-shadow: 0 0 4px var(--cc-accent, #22d3ee), 0 0 16px var(--cc-accent, #22d3ee); }
+    body[data-cc-anim="karaoke"] .ov span { color: var(--cc-accent, #ffe14d); }
+    body[data-cc-anim="tiktok"] .ov span { background: rgba(5,8,16,.9); border: .04em solid var(--cc-accent, #ff2d55); }
+    @keyframes ovPop { from { transform: scale(.84); opacity: .3; } to { transform: scale(1); opacity: 1; } }
+    @keyframes ovSlide { from { transform: translateY(.35em); opacity: .2; } to { transform: translateY(0); opacity: 1; } }
+    @keyframes ovBounce { from { transform: translateY(.08em); } to { transform: translateY(-.08em); } }
     .ov.hide span { visibility: hidden; }
     body.upper .line, body.upper .ov span { text-transform: uppercase; }
   </style>

@@ -74,6 +74,7 @@ export class CaptionService {
     this.deps = deps;
     this.dir = path.join(dataDir, 'models');
     this.proc = null;
+    this.gen = 0; // geração do worker; eventos de worker antigo são ignorados
     this.nemo = null;
     this.nemoText = '';
     this.cfg = null; // { studioId, model, lang, mode, prompt }
@@ -86,6 +87,9 @@ export class CaptionService {
     this.translatedLangs = new Set(); // destinos efetivamente traduzidos
     this.lastLang = ''; // continuidade para frases curtas ambíguas (PT/ES)
     this.trCache = new Map(); // traduções curtas já feitas
+    this.trQueue = Promise.resolve(); // mantém a ordem das traduções (não perde/embaralha frases)
+    this.partialTr = { text: '', shownText: '', timer: null, seq: 0, busy: false };
+    this.lastFinalAt = 0;
     this.speaker = null; // { id, name, at } — dica de quem fala, enviada pelo estúdio (opcional)
     this.studios = new Set(); // WebSockets dos estúdios (recebem o texto)
     this.viewers = new Set(); // SSE do link público: { res, studioId, lang }
@@ -351,19 +355,31 @@ export class CaptionService {
       prompt: '',
     };
     if (next.target && next.mode === 'orig') next.mode = 'both';
+    if (!next.target && next.mode !== 'orig') next.mode = 'orig';
+    const trDelay = Number(cfg.translationDelay);
+    next.translationDelayMs = Math.max(0, Math.min(1500, Number.isFinite(trDelay) ? Math.round(trDelay * 1000) : 80));
     const dict = DICTIONARIES[next.lang === 'auto' ? 'pt' : next.lang] || DICTIONARIES.pt;
     next.prompt = [dict, String(cfg.prompt || '').slice(0, 300)].filter(Boolean).join(' ').trim().slice(0, 420);
     if (!this.available()) throw new Error('A legenda ao vivo ainda não está disponível neste sistema (só Windows x64 nesta versão).');
+    const wasWanted = this.wanted;
     this.wanted = true;
-    const same = this.proc && this.cfg && JSON.stringify(this.cfg) === JSON.stringify(next);
+    // Se a legenda tinha sido desligada, um processo antigo pode estar em fase de
+    // encerramento. Nesse caso NÃO reaproveita: mata e sobe de novo, senão o
+    // reconhecedor volta a "ligado" mas fica sem worker (bug do liga/desliga).
+    const same = wasWanted && this.proc && this.cfg && JSON.stringify(this.cfg) === JSON.stringify(next);
     if (same) return this.info(next.studioId);
-    if (this.cfg?.studioId !== next.studioId) {
+    const prev = this.cfg;
+    if (!prev || prev.studioId !== next.studioId || prev.model !== next.model || prev.lang !== next.lang || prev.mode !== next.mode || prev.target !== next.target) {
       this.history = [];
       this.partial = null;
       this.lastFinalText = '';
       this.detectedLangs.clear();
       this.translatedLangs.clear();
       this.trCache.clear();
+      this.trQueue = Promise.resolve();
+      this.cancelPartialTranslation();
+      this.lastFinalAt = 0;
+      this.push({ type: 'clear' });
     }
     this.cfg = next;
     this.speaker = null;
@@ -436,7 +452,7 @@ export class CaptionService {
     return 'pt';
   }
 
-  async translateText(text, source, target) {
+  async translateText(text, source, target, quiet = false) {
     const clean = String(text || '').trim();
     if (!clean || !target || target === source) return '';
     const sl = source && source !== 'auto' ? source.split('-')[0] : 'auto';
@@ -455,18 +471,28 @@ export class CaptionService {
       this.trCache.set(key, out);
       return out;
     } catch (e) {
-      this.state.error = 'Tradução online indisponível: ' + e.message;
-      this.push({ type: 'status', ...this.info() });
+      if (!quiet) {
+        this.state.error = 'Tradução online indisponível: ' + e.message;
+        this.push({ type: 'status', ...this.info() });
+      }
       return '';
     }
   }
 
-  async emitTranslation(ev, source) {
+  emitTranslation(ev, source) {
+    const task = this.trQueue.then(() => this.translateEvent(ev, source));
+    this.trQueue = task.catch(() => false);
+    return task;
+  }
+
+  async translateEvent(ev, source) {
     const c = this.cfg;
     if (!c?.target) return false;
     const src = source || this.detectLang(ev.text) || 'auto';
     const target = this.targetFor(src);
     if (!target || target === src) return false;
+    if (c.translationDelayMs) await new Promise((r) => setTimeout(r, c.translationDelayMs));
+    if (!this.cfg || this.cfg.studioId !== c.studioId || !this.wanted) return false;
     const text = await this.translateText(ev.text, src, target);
     if (!text || !this.cfg?.target || this.cfg.studioId !== c.studioId) return false;
     this.detectedLangs.add(src);
@@ -474,6 +500,58 @@ export class CaptionService {
     this.translatedLangs.add(target);
     this.onEvent({ type: 'final', id: ev.id, text, lang: target, translated: true, sourceLang: src });
     return true;
+  }
+
+  cancelPartialTranslation() {
+    const s = this.partialTr;
+    s.seq++;
+    s.text = '';
+    s.shownText = '';
+    clearTimeout(s.timer);
+    s.timer = null;
+  }
+
+  schedulePartialTranslation(text) {
+    const c = this.cfg;
+    if (!c || !c.target || c.mode !== 'en') return;
+    const clean = String(text || '').trim();
+    if (clean.length < 2) return;
+    const s = this.partialTr;
+    s.text = clean;
+    // cadência fixa: não reinicia o timer a cada parcial, senão a tradução só
+    // apareceria quando a pessoa parasse de falar.
+    if (s.busy || s.timer) return;
+    s.timer = setTimeout(() => {
+      s.timer = null;
+      this.translatePartial().catch(() => {});
+    }, 180);
+  }
+
+  async translatePartial() {
+    const c = this.cfg;
+    const s = this.partialTr;
+    if (!c || !c.target || c.mode !== 'en' || !s.text || s.busy) return;
+    const text = s.text;
+    if (text === s.shownText) return;
+    const src = c.lang === 'auto' ? (this.detectLang(text) || 'auto') : c.lang;
+    const target = this.targetFor(src);
+    if (!target || target === src) return;
+    const seq = s.seq;
+    const started = Date.now();
+    s.busy = true;
+    try {
+      const out = await this.translateText(text, src, target, true);
+      if (!out || seq !== s.seq || s.text !== text || this.lastFinalAt > started || !this.wanted) return;
+      s.shownText = text;
+      this.detectedLangs.add(src);
+      this.translatedLangs.add(target);
+      const msg = { type: 'partial', id: 'tr-partial', text: out, lang: target, translated: true, sourceLang: src, t: Date.now() };
+      this.partial = msg;
+      this.push(msg);
+    } finally {
+      s.busy = false;
+      if (s.text && s.text !== s.shownText) this.schedulePartialTranslation(s.text);
+    }
   }
 
   langList(studioId) {
@@ -494,6 +572,7 @@ export class CaptionService {
 
   async spawnParakeetWorker() {
     const c = this.cfg;
+    const gen = this.gen;
     const exe = await this.deps.ensure('castdeck-parakeet');
     const args = ['--model', this.parakeetDir(), '--lang', c.lang];
     this.state.status = 'starting';
@@ -528,7 +607,7 @@ export class CaptionService {
     let errTail = '';
     p.stderr.on('data', (d) => (errTail = (errTail + d).slice(-2000)));
     p.stdin.on('error', () => {});
-    p.stdout.on('data', (d) => this.onData(d));
+    p.stdout.on('data', (d) => { if (gen === this.gen) this.onData(d); });
     p.on('error', (e) => {
       this.state.status = 'error';
       this.state.error = e.message;
@@ -553,6 +632,7 @@ export class CaptionService {
 
   async spawnNemoWorker() {
     const c = this.cfg;
+    const gen = this.gen;
     this.state.status = 'starting';
     this.state.error = null;
     this.state.ready = false;
@@ -566,6 +646,7 @@ export class CaptionService {
       this.push({ type: 'status', ...this.info() });
       return;
     }
+    if (gen !== this.gen || !this.wanted) return;
     const port = await this.freePort();
     const args = [
       'serve', '--asr-model', this.modelPath(c.model), '--host', '127.0.0.1', '--port', String(port),
@@ -640,15 +721,16 @@ export class CaptionService {
       try { p.kill(); } catch {}
       return;
     }
-    this.openNemoSocket(port);
+    this.openNemoSocket(port, gen);
   }
 
-  openNemoSocket(port) {
+  openNemoSocket(port, gen = this.gen) {
     this.closeNemoSocket();
     const ws = new WebSocket(`ws://127.0.0.1:${port}/v1/audio/transcriptions/realtime`, { perMessageDeflate: false });
     this.nemo = { ws, port };
     let updated = false;
     ws.on('open', () => {
+      if (gen !== this.gen) return;
       ws.send(JSON.stringify({
         type: 'session.update',
         session: {
@@ -666,6 +748,7 @@ export class CaptionService {
       this.push({ type: 'status', ...this.info() });
     });
     ws.on('message', (raw) => {
+      if (gen !== this.gen) return;
       let ev;
       try { ev = JSON.parse(String(raw)); } catch { return; }
       if (ev.type === 'error' || ev.type === 'session.error') {
@@ -687,7 +770,7 @@ export class CaptionService {
       }
     });
     ws.on('close', () => {
-      if (this.nemo?.ws !== ws) return;
+      if (gen !== this.gen || this.nemo?.ws !== ws) return;
       this.nemo = null;
       this.state.ready = false;
       if (!this.wanted) return;
@@ -695,7 +778,7 @@ export class CaptionService {
       this.push({ type: 'status', ...this.info() });
     });
     ws.on('error', (e) => {
-      if (this.nemo?.ws !== ws) return;
+      if (gen !== this.gen || this.nemo?.ws !== ws) return;
       this.state.error = 'Conexão com o Nemotron falhou: ' + e.message;
       this.push({ type: 'status', ...this.info() });
     });
@@ -711,6 +794,7 @@ export class CaptionService {
 
   async spawnWorker() {
     const c = this.cfg;
+    const gen = this.gen;
     if (c.model === 'parakeet') return this.spawnParakeetWorker();
     if (CAPTION_MODELS[c.model]?.engine === 'nemo') return this.spawnNemoWorker();
     const exe = await this.deps.ensure('castdeck-caption');
@@ -734,7 +818,7 @@ export class CaptionService {
       errTail = (errTail + d).slice(-2000);
     });
     p.stdin.on('error', () => {});
-    p.stdout.on('data', (d) => this.onData(d));
+    p.stdout.on('data', (d) => { if (gen === this.gen) this.onData(d); });
     p.on('error', (e) => {
       this.state.status = 'error';
       this.state.error = e.message;
@@ -842,23 +926,38 @@ export class CaptionService {
         this.history.push(msg);
         if (this.history.length > HISTORY * 2) this.history.splice(0, this.history.length - HISTORY * 2);
       }
-      this.push(msg);
+      // No modo "both" a tradução é só do link/overlay; o PGM continua no original.
+      this.push(msg, { studios: c.mode === 'en' });
       return;
     }
 
     const isFinal = ev.type === 'final';
-    let lang = ev.lang || (c.lang === 'auto' && isFinal ? this.detectLang(ev.text) : primary);
+    // Modo "só tradução": traduz o parcial em andamento (ritmo da fala), sem
+    // mostrar o original. O final substitui o parcial quando chegar.
+    if (!isFinal && c.mode === 'en' && c.target) {
+      this.schedulePartialTranslation(ev.text);
+      return;
+    }
+    // Idioma de ORIGEM do evento (o idioma de destino nunca pode ser usado como
+    // fonte, senão a tradução acha que pt==en e não traduz).
+    const sourceLang = ev.lang || (c.lang === 'auto' && isFinal ? this.detectLang(ev.text) : c.lang === 'auto' ? 'auto' : c.lang);
+    let lang = translatedMode && isFinal ? c.target : sourceLang;
     if (!lang) lang = 'auto';
-    if (isFinal && lang !== 'auto') {
-      this.detectedLangs.add(lang);
-      this.lastLang = lang;
+    if (isFinal && sourceLang && sourceLang !== 'auto') {
+      this.detectedLangs.add(sourceLang);
+      this.lastLang = sourceLang;
     }
 
     // Modo "só tradução": não publica o original; espera a tradução e publica no idioma de destino.
     if (isFinal && c.target && c.mode === 'en') {
-      const ok = await this.emitTranslation(ev, lang);
+      this.lastFinalAt = Date.now();
+      this.cancelPartialTranslation();
+      const ok = await this.emitTranslation(ev, sourceLang);
       if (ok) return;
-      // sem internet/tradução: mantém o original em vez de deixar a tela vazia
+      // Modo “só tradução”: nunca exibe o original; avisa que a tradução falhou.
+      this.state.error = this.state.error || 'Tradução indisponível; verifique a internet.';
+      this.push({ type: 'status', ...this.info() });
+      return;
     }
 
     if (ev.ms) this.stats.lastMs = ev.ms;
@@ -906,13 +1005,15 @@ export class CaptionService {
   stop() {
     this.wanted = false;
     this.speaker = null;
+    this.lastFinalAt = 0;
+    this.cancelPartialTranslation();
     const nw = this.nemo?.ws;
     if (nw && nw.readyState === 1) {
       try { nw.send(JSON.stringify({ type: 'input_audio_buffer.commit' })); } catch {}
-      setTimeout(() => this.kill(true), 800);
-    } else {
-      this.kill();
     }
+    // Encerra já: deixar o processo antigo vivo por 800 ms fazia o próximo
+    // ligar reutilizar um worker que estava morrendo e ficar mudo.
+    this.kill(true);
     this.state.status = 'off';
     this.state.ready = false;
     this.partial = null;
@@ -921,6 +1022,7 @@ export class CaptionService {
   }
 
   kill(now = false) {
+    this.gen++;
     this.closeNemoSocket();
     const p = this.proc;
     this.proc = null;
@@ -944,10 +1046,12 @@ export class CaptionService {
   }
 
   // ---------- distribuição ----------
-  push(msg) {
+  push(msg, opts = {}) {
     const s = JSON.stringify(msg);
-    for (const ws of this.studios) {
-      if (ws.readyState === 1) ws.send(s);
+    if (opts.studios !== false) {
+      for (const ws of this.studios) {
+        if (ws.readyState === 1) ws.send(s);
+      }
     }
     if (msg.type === 'status' || msg.type === 'vad') return;
     const sid = this.cfg?.studioId;

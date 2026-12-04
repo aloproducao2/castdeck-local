@@ -195,7 +195,7 @@ function msgs() {
       : '<div class="note">Nenhuma mensagem recebida ainda.</div>'}</div>
     <h2>Chat dos bastidores</h2>
     <div class="chat-box" id="chat-box">`;
-
+  
   const allMsgs = localChat.length ? localChat : (s.chat || []);
   if (!allMsgs.length) {
     h += `<div class="chat-empty">Nenhuma mensagem no chat ainda.<br>Envie avisos rápidos para o estúdio.</div>`;
@@ -426,7 +426,7 @@ function updateMiniPlayer() {
   mp.classList.toggle('playing', !cur.paused);
   $('#mp-ico').textContent = cur.isAudio ? '🎵' : '🎬';
   $('#mp-title').textContent = cur.label || (cur.isAudio ? 'Música / Áudio' : 'Vídeo');
-
+  
   const curT = cur.currentTime || 0;
   const dur = cur.duration || 0;
   if (dur > 0) {

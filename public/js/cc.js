@@ -36,7 +36,7 @@ let langs = [];
 let lines = []; // { id, text, lang }
 let partial = null;
 let ovTimer = null;
-let style = { posH: { y: 'b', x: 'c' }, size: 'm', color: '#ffffff', bgColor: '#000000', bg: 0.72, lines: 2, upper: false, appear: 'word', delay: 0.6, wordMs: 170 };
+let style = { posH: { y: 'b', x: 'c' }, size: 'm', color: '#ffffff', bgColor: '#000000', bg: 0.72, lines: 2, upper: false, style: 'default', font: 'inter', anim: 'none', accent: '#ffe14d', appear: 'word', delay: 0.6, wordMs: 170 };
 let ovReveal = null;
 let ovText = '';
 let ovPartial = '';
@@ -112,6 +112,10 @@ function applyStyle() {
   const hex = m ? m[1] : '000000';
   const a = typeof s.bg === 'number' ? Math.max(0, Math.min(1, s.bg)) : 0.72;
   root.setProperty('--cc-bg', `rgba(${parseInt(hex.slice(0, 2), 16)},${parseInt(hex.slice(2, 4), 16)},${parseInt(hex.slice(4, 6), 16)},${a})`);
+  const fonts = { inter: 'Inter, "Segoe UI", sans-serif', outfit: 'Outfit, Inter, sans-serif', impact: 'Impact, "Arial Black", sans-serif', arial: '"Arial Black", Arial, sans-serif', georgia: 'Georgia, serif', mono: '"Courier New", monospace', trebuchet: '"Trebuchet MS", Arial, sans-serif' };
+  root.setProperty('--cc-font', fonts[s.font] || fonts.inter);
+  root.setProperty('--cc-accent', s.accent || '#ffe14d');
+  document.body.dataset.ccAnim = s.anim || 'none';
 }
 
 function empty(msg) {
@@ -220,7 +224,7 @@ function connect() {
       if ((m.lang || primary()) === primary()) partial = null;
       if (overlay) {
         if (m.lang && !langs.includes(m.lang)) loadInfo();
-        if (style.appear === 'word' || style.appear === 'line') startOvReveal(m.text, m.speaker?.name);
+        if (m.translated || style.appear === 'word' || style.appear === 'line') startOvReveal(m.text, m.speaker?.name);
         else {
           ovText = m.text || '';
           ovPartial = '';

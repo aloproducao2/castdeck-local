@@ -168,9 +168,12 @@ export function createOutputs({
   // Qualidade do sinal (bitrate do WebRTC para OBS/vMix). Local usa alto; internet usa moderado.
   const Q_KEY = `castdeck.outquality.${studioId}`;
   const QUALITY = {
-    ultra: { label: 'Máxima (rede local)', pgm: 25_000_000, iso: 16_000_000, audio: 320_000, degradation: 'quality' },
-    alta: { label: 'Alta', pgm: 16_000_000, iso: 12_000_000, audio: 256_000, degradation: 'quality' },
-    media: { label: 'Moderada (internet)', pgm: 6_000_000, iso: 4_000_000, audio: 192_000, degradation: 'balanced' },
+    // OBS/vMix no mesmo PC: bitrate altíssimo para o sinal chegar sem artefatos de
+    // compressão. "maintain-resolution" impede o WebRTC de reduzir a resolução
+    // quando acha que a rede apertou (localhost não tem esse problema).
+    ultra: { label: 'Máxima (OBS local, sem artefatos)', pgm: 60_000_000, iso: 40_000_000, audio: 320_000, degradation: 'maintain-resolution' },
+    alta: { label: 'Alta', pgm: 30_000_000, iso: 20_000_000, audio: 256_000, degradation: 'maintain-resolution' },
+    media: { label: 'Moderada (internet)', pgm: 8_000_000, iso: 6_000_000, audio: 192_000, degradation: 'balanced' },
   };
   let quality = 'auto';
   try {
@@ -208,7 +211,7 @@ export function createOutputs({
   // O WebRTC inicia o vídeo com bitrate baixo e vai subindo (controle de congestionamento). Para sinal de
   // OBS/vMix isso aparece como "começa ruim e melhora". Reaplica a qualidade em janelas curtas para segurar
   // o alvo desde o início.
-  function pinQuality(o, times = 3) {
+  function pinQuality(o, times = 8) {
     applyBitrate(o);
     for (let i = 1; i <= times; i++) setTimeout(() => applyBitrate(o), 500 * i);
   }
@@ -311,6 +314,7 @@ export function createOutputs({
         <p class="hint">Envie o programa ou fontes isoladas para OBS, vMix, VLC ou player WebRTC.</p>
       </div>
       ${document.querySelector('#btn-projector') ? `<button class="btn sm out-proj" id="out-projector" title="Programa em tela cheia em outro monitor, TV ou saída HDMI (Shift+P)">${icons.display} <span>Projetor em outra tela / HDMI</span></button>` : ''}
+<button class="btn sm primary" id="out-obs" title="Adiciona/atualiza uma fonte Browser 'CastDeck' na cena atual do OBS com o programa">${icons.display} <span>Enviar ao OBS Studio</span></button>
       <label class="field"><span>Onde está o OBS / vMix / Player?</span><select class="input" id="out-net">${bs.map((b) => `<option value="${esc(b.id)}" ${b.id === net ? 'selected' : ''}>${esc(b.label)}</option>`).join('')}</select></label>
 
       <details class="out-acc" data-acc="out-browser" ${accOpen('out-browser', true) ? 'open' : ''}>
@@ -415,6 +419,20 @@ export function createOutputs({
     // reaproveita o botão do monitor do programa (o módulo do projetor vive no studio.js)
     const pj = $('#out-projector', el);
     if (pj) pj.onclick = () => document.querySelector('#btn-projector')?.click();
+    const obsBtn = $('#out-obs', el);
+    if (obsBtn) obsBtn.onclick = async () => {
+      obsBtn.disabled = true;
+      const old = obsBtn.textContent;
+      obsBtn.textContent = 'Enviando…';
+      try {
+        const pre = S.system?.presets?.[S.preset] || {};
+        const r = await api('/obs/send', { method: 'POST', body: { studio: studioId, src: 'pgm', width: 1920, height: 1080, fps: pre.fps || 30 } });
+        obsBtn.textContent = r.created ? 'Fonte criada no OBS ✓' : 'Fonte atualizada no OBS ✓';
+      } catch (e) {
+        obsBtn.textContent = 'OBS indisponível';
+      }
+      setTimeout(() => { obsBtn.disabled = false; obsBtn.textContent = old; }, 1800);
+    };
     $$('[data-out-copy]', el).forEach((b) => (b.onclick = () => copyText(linkFor(b.closest('[data-src]').dataset.src))));
     $$('[data-scopy]', el).forEach((b) => (b.onclick = () => copyText(b.dataset.scopy)));
     const lbtn = $('#out-local-toggle', el);

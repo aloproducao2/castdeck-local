@@ -236,6 +236,16 @@ export class Store {
     }
     return s.outKey;
   }
+  // chave do canal de IFB nativo (/ifb): só áudio de intercom para o app; separada de outKey/ccKey
+  studioIfbKey(id, regen = false) {
+    const s = this.getStudio(id);
+    if (!s) return '';
+    if (!s.ifbKey || regen) {
+      s.ifbKey = randomUUID().replace(/-/g, '').slice(0, 16);
+      this.save();
+    }
+    return s.ifbKey;
+  }
   // chave do link público da legenda (/cc): só leitura e separada da chave de saída; "gerar novo link" troca
   studioCcKey(id, regen = false) {
     const s = this.getStudio(id);

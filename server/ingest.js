@@ -104,6 +104,7 @@ export class Ingest {
         const live = !!p?.ready;
         return {
           key: src.key,
+          studioId: String(src.studioId || ''),
           name: src.name,
           kind: src.kind || '',
           live,
@@ -146,16 +147,27 @@ export class Ingest {
   }
 
   // ---------- fontes ----------
-  addSource(name, { api = true, kind = '' } = {}) {
+  addSource(name, { api = true, kind = '', studioId = '' } = {}) {
     const { sources } = this.cfg();
     if (sources.length >= MAX_SOURCES) throw new Error(`Máximo de ${MAX_SOURCES} entradas.`);
     let key = newKey();
     while (sources.some((s) => s.key === key)) key = newKey();
-    const src = { key, name: cleanName(name, sources.length + 1), ...(kind ? { kind } : {}) };
+    const src = { key, name: cleanName(name, sources.length + 1), ...(kind ? { kind } : {}), ...(studioId ? { studioId: String(studioId) } : {}) };
     this.save({ sources: [...sources, src] });
     this.writeConfig();
     if (api) this.apiPath('add', key);
     return src;
+  }
+  bindSource(key, studioId) {
+    const { sources } = this.cfg();
+    const i = sources.findIndex((s) => s.key === key);
+    if (i < 0) return null;
+    const id = String(studioId || '').trim();
+    if (!id) throw new Error('Estúdio inválido.');
+    if (sources[i].studioId && sources[i].studioId !== id) throw new Error('Esta entrada já está vinculada a outro estúdio.');
+    sources[i] = { ...sources[i], studioId: id };
+    this.save({ sources });
+    return sources[i];
   }
   renameSource(key, name) {
     const { sources } = this.cfg();

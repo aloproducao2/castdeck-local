@@ -86,6 +86,8 @@ export class AudioMixer {
     this.sources = new Map();
     this.outputs = new Map(); // guestId -> { bus, dest }
     this.intercomOutputs = new Map(); // participantId -> { bus, dest, talk, program, host }
+    this.ifbOutputs = new Map(); // camKey -> { bus, dest, talk, program, host, sends }
+    this._ifbLevel = 0.18;
     this.isos = new Map(); // fonte de vídeo (stageKey) -> destino com só o áudio dela (sinais para OBS/vMix)
     this.onStage = new Set();
     this._buf = new Float32Array(1024);
@@ -207,7 +209,7 @@ export class AudioMixer {
     muteGain.connect(toCaption).connect(this.captionBus);
 
     const p = this.prefs.get(id) || {};
-    const src = { id, input, pre, nr: null, gain, muteGain, toCue, sends, analyser, pull, toProgram, toMonitor, toCaption, cc: typeof p.cc === 'boolean' ? p.cc : null, ownerId, stageKey, keepAlive, persistent, monitor, route, volume: p.volume ?? 1, muted: !!p.muted, nrOn: !!p.nrOn, nrAmount: p.nrAmount ?? 0.8, solo: false, outs: new Map(), meter: { peak: -90, hold: -90, holdT: 0, clipT: 0 } };
+    const src = { id, input, pre, nr: null, gain, muteGain, toCue, sends, analyser, pull, toProgram, toMonitor, toCaption, cc: typeof p.cc === 'boolean' ? p.cc : null, ownerId, stageKey, keepAlive, persistent, monitor, route, volume: p.volume ?? 1, muted: !!p.muted, nrOn: !!p.nrOn, nrAmount: p.nrAmount ?? 0.8, solo: false, outs: new Map(), ifbOuts: new Map(), meter: { peak: -90, hold: -90, holdT: 0, clipT: 0 } };
     gain.gain.value = src.volume;
     muteGain.gain.value = src.muted ? 0 : 1;
     // Rotas de bus salvas (o operador não perde o roteamento ao reconectar um convidado).
@@ -217,6 +219,7 @@ export class AudioMixer {
     }
     this.sources.set(id, src);
     for (const [guestId, out] of this.outputs) this._connectOut(src, guestId, out);
+    for (const [camKey, out] of this.ifbOutputs) this._connectIfbSource(src, camKey, out);
     this.isos.get(stageKey) && muteGain.connect(this.isos.get(stageKey));
     if (src.nrOn) this._applyNoise(src).catch(() => {});
     this._ccApply(src);
@@ -322,7 +325,7 @@ export class AudioMixer {
     try {
       s.input.disconnect();
     } catch {}
-    for (const n of [s.pre, s.nr, s.gain, s.muteGain, s.toCue, s.analyser, s.pull, s.toProgram, s.toMonitor, s.toCaption, ...(s.sends?.values() || []), ...s.outs.values()]) {
+    for (const n of [s.pre, s.nr, s.gain, s.muteGain, s.toCue, s.analyser, s.pull, s.toProgram, s.toMonitor, s.toCaption, ...(s.sends?.values() || []), ...s.outs.values(), ...(s.ifbOuts?.values() || [])]) {
       try {
         n?.disconnect();
       } catch {}
@@ -412,6 +415,73 @@ export class AudioMixer {
   _wireIntercomHosts() {
     const host = this.sources.get('host:mic');
     for (const out of this.intercomOutputs.values()) this._connectIntercomHost(out, host);
+    for (const out of this.ifbOutputs.values()) this._connectIntercomHost(out, host);
+  }
+
+  // IFB nativo por câmera: o bus do ouvinte recebe o programa (pós-fader,
+  // só o que está no palco) MENOS o áudio da própria câmera. O microfone do
+  // diretor entra sempre, pós-fader/pré-mute, como no intercom.
+  addIfbOutput(camKey) {
+    this.removeIfbOutput(camKey);
+    const ctx = this.ctx;
+    const bus = ctx.createGain();
+    const dest = ctx.createMediaStreamDestination();
+    const talk = ctx.createGain();
+    const program = ctx.createGain();
+    talk.gain.value = 0; // o PTT do intercom abre o microfone da direção
+    program.gain.value = Math.max(0, Math.min(1, this._ifbLevel ?? 0.18));
+    talk.connect(bus);
+    program.connect(bus);
+    bus.connect(dest);
+    const out = { bus, dest, talk, program, host: null, sends: new Map() };
+    this._connectIntercomHost(out, this.sources.get('host:mic'));
+    for (const src of this.sources.values()) this._connectIfbSource(src, camKey, out);
+    this.ifbOutputs.set(camKey, out);
+    return dest.stream.getAudioTracks()[0];
+  }
+
+  _connectIfbSource(src, camKey, out) {
+    if (!src || !out) return;
+    // Exclui a própria câmera, seja uma entrada MediaMTX (ingest:<camKey>:audio)
+    // ou um convidado/câmera WebRTC (<guestId>:cam:audio).
+    const own = src.id === 'ingest:' + camKey + ':audio' || src.stageKey === 'ingest:' + camKey ||
+      src.id === camKey + ':cam:audio' || src.stageKey === camKey + ':cam' ||
+      src.ownerId === camKey || src.id === camKey;
+    if (own) return;
+    // O host mic já entra por talk; não duplicar no programa.
+    if (src.id === 'host:mic') return;
+    if (src.ifbOuts?.has(camKey)) return;
+    const g = this.ctx.createGain();
+    g.gain.value = 1;
+    try { src.toProgram.connect(g).connect(out.program); } catch {}
+    src.ifbOuts?.set(camKey, g);
+    out.sends.set(src.id, g);
+  }
+
+  removeIfbOutput(camKey) {
+    const out = this.ifbOutputs.get(camKey);
+    if (!out) return;
+    for (const src of this.sources.values()) {
+      const g = src.ifbOuts?.get(camKey);
+      if (g) { try { g.disconnect(); } catch {} src.ifbOuts.delete(camKey); }
+    }
+    try { out.host?.disconnect(out.talk); } catch {}
+    try { out.bus.disconnect(); } catch {}
+    try { out.talk.disconnect(); } catch {}
+    try { out.program.disconnect(); } catch {}
+    this.ifbOutputs.delete(camKey);
+  }
+
+  setIfbLevel(level) {
+    this._ifbLevel = Math.max(0, Math.min(1, Number(level) || 0));
+    for (const out of this.ifbOutputs.values()) out.program.gain.setTargetAtTime(this._ifbLevel, this.ctx.currentTime, 0.05);
+  }
+
+  setIfbTalk(camKey, on) {
+    const out = this.ifbOutputs.get(camKey);
+    if (!out) return false;
+    out.talk.gain.setTargetAtTime(on ? 1 : 0, this.ctx.currentTime, 0.015);
+    return true;
   }
 
   setIntercomTalk(participantId, on) {

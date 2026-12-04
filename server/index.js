@@ -27,6 +27,7 @@ import { describeSoc } from './soc.js';
 import { Deps } from './deps.js';
 import { Tunnel } from './tunnel.js';
 import { Ingest } from './ingest.js';
+import { IfbHub } from './ifb.js';
 import { TARGET, dataDir, recordingsDir, openFolder, revealFile, openFile, openBrowser, openAppWindow, pickFolder, setWindowTopmost } from './platform.js';
 import { isFinalizing, cleanupTemp, isFragmented, finalizeRecording, needsCompatibility } from './recordings.js';
 import { parseFeed } from './feeds.js';
@@ -160,6 +161,7 @@ process.on('uncaughtException', (e) => console.error('[uncaughtException]', e?.s
   // entradas e saídas RTMP/SRT/WebRTC (MediaMTX embutido)
   const ingest = new Ingest({ deps, store, ffmpegInfo, dataDir: DATA, lanIps });
   const broadcasts = new BroadcastManager({ ffmpegInfo, recordingsDir: recDir, store, ingest });
+  const ifb = new IfbHub({ store, ingest });
   // início/fim de live -> eventos de plugin
   broadcasts.on?.('started', (b) => {
     plugins.emitirEvento('live', { acao: 'iniciou', studioId: b?.studioId || b?.studio?.id || '' }).catch(() => {});
@@ -279,6 +281,26 @@ process.on('uncaughtException', (e) => console.error('[uncaughtException]', e?.s
   app.use(express.static(PUBLIC, { index: false, extensions: ['html'] }));
 
   // API pública mínima para convidados
+  // QR curto do app de câmera: resolve o perfil completo (publicação + IFB) em uma URL simples.
+  app.get('/i/:camKey', (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const camKey = String(req.params.camKey || '');
+    const src = ingest.info().sources.find((x) => x.key === camKey);
+    const studio = src?.studioId ? store.getStudio(src.studioId) : null;
+    if (!src || !studio) return res.status(404).json({ error: 'Entrada não vinculada a um estúdio.' });
+    const key = String(req.query.k || '');
+    if (!key || key !== String(store.studioIfbKey(studio.id))) {
+      return res.status(401).json({ error: 'Link IFB inválido ou revogado.' });
+    }
+    const host = String(req.get('host') || `${req.hostname || '127.0.0.1'}:${HTTP_PORT}`);
+    const proto = req.secure ? 'wss' : 'ws';
+    res.json({
+      v: 2,
+      studio: { id: studio.id, name: studio.name },
+      publish: { rtmp: src.urls.rtmp, srt: src.urls.srt, server: src.urls.rtmpServer, key: src.key },
+      ifb: { ws: `${proto}://${host}/ifb?studio=${encodeURIComponent(studio.id)}&cam=${encodeURIComponent(src.key)}&k=${encodeURIComponent(key)}` },
+    });
+  });
   app.get('/api/public/studios/:id', (req, res) => {
     const s = store.getStudio(req.params.id);
     if (!s) return res.status(404).json({ error: 'Estúdio não encontrado' });
@@ -1436,7 +1458,7 @@ process.on('uncaughtException', (e) => console.error('[uncaughtException]', e?.s
       presets: PRESETS,
       httpPort: HTTP_PORT,
       httpsPort: HTTPS_PORT,
-      lan: ips.map((i) => ({ ...i, url: `https://${i.address}:${HTTPS_PORT}` })),
+      lan: ips.map((i) => ({ ...i, url: `https://${i.address}:${HTTPS_PORT}`, httpUrl: `http://${i.address}:${HTTP_PORT}` })),
       tunnel: tunnel.info(),
       settings: store.getSettings(),
       rooms: hub.roomStats(),
@@ -1550,7 +1572,7 @@ process.on('uncaughtException', (e) => console.error('[uncaughtException]', e?.s
   });
   api.post('/ingest/sources', (req, res) => {
     try {
-      const src = ingest.addSource(String(req.body?.name || ''));
+      const src = ingest.addSource(String(req.body?.name || ''), { studioId: String(req.body?.studioId || '') });
       res.json(src);
     } catch (e) {
       res.status(400).json({ error: e.message || 'Falha ao criar entrada.' });
@@ -1565,6 +1587,17 @@ process.on('uncaughtException', (e) => console.error('[uncaughtException]', e?.s
       res.status(400).json({ error: e.message || 'Falha ao renomear entrada.' });
     }
   });
+  api.post('/ingest/sources/:key/studio', (req, res) => {
+    try {
+      const studioId = String(req.body?.studioId || '');
+      if (!store.getStudio(studioId)) return res.status(404).json({ error: 'Estúdio não encontrado.' });
+      const src = ingest.bindSource(String(req.params.key || ''), studioId);
+      if (!src) return res.status(404).json({ error: 'Entrada não encontrada.' });
+      res.json(src);
+    } catch (e) {
+      res.status(400).json({ error: e.message || 'Falha ao vincular entrada.' });
+    }
+  });
   api.delete('/ingest/sources/:key', async (req, res) => {
     try {
       const ok = await ingest.removeSource(String(req.params.key || ''));
@@ -1573,6 +1606,19 @@ process.on('uncaughtException', (e) => console.error('[uncaughtException]', e?.s
     } catch (e) {
       res.status(500).json({ error: e.message || 'Falha ao remover entrada.' });
     }
+  });
+  // chave do canal IFB do app nativo (separada de outKey/ccKey)
+  api.get('/ifb/key/:id', (req, res) => {
+    const id = String(req.params.id || '');
+    if (!store.getStudio(id)) return res.status(404).json({ error: 'Estúdio não encontrado' });
+    res.set('Cache-Control', 'no-store').json({ key: store.studioIfbKey(id), regen: false });
+  });
+  api.post('/ifb/key/:id/regen', (req, res) => {
+    const id = String(req.params.id || '');
+    if (!store.getStudio(id)) return res.status(404).json({ error: 'Estúdio não encontrado' });
+    const key = store.studioIfbKey(id, true);
+    ifb.resetStudio(id);
+    res.json({ key, regen: true });
   });
   api.post('/ingest/whep/:key', express.text({ type: ['application/sdp', 'text/plain'], limit: '256kb' }), async (req, res) => {
     try {
@@ -2210,6 +2256,7 @@ process.on('uncaughtException', (e) => console.error('[uncaughtException]', e?.s
   const wssSocial = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
   // áudio da legenda: PCM 16 kHz mono em blocos pequenos (~100 ms = 3,2 KB); sem deflate
   const wssCaption = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024, perMessageDeflate: false });
+  const wssIfb = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024, perMessageDeflate: false });
   // link público da legenda: WebSocket atravessa melhor Cloudflare do que SSE
   const wssCcViewer = new WebSocketServer({ noServer: true, maxPayload: 1024 });
   const wssNdi = new WebSocketServer({ noServer: true, maxPayload: 32 * 1024 * 1024, perMessageDeflate: false });
@@ -2239,6 +2286,16 @@ process.on('uncaughtException', (e) => console.error('[uncaughtException]', e?.s
         );
       } else if (pathname === '/social-stream' && local) {
         wssSocial.handleUpgrade(req, socket, head, (ws) => socialScraper.handleClient(ws));
+      } else if (pathname === '/ifb-host' && local) {
+        const u = new URL(req.url, 'http://x');
+        wssIfb.handleUpgrade(req, socket, head, (ws) => ifb.attachHost(ws, u.searchParams.get('studio') || '', u.searchParams.get('cam') || ''));
+      } else if (pathname === '/ifb') {
+        const u = new URL(req.url, 'http://x');
+        wssIfb.handleUpgrade(req, socket, head, (ws) => ifb.attachDevice(ws, {
+          studioId: u.searchParams.get('studio') || '',
+          camKey: u.searchParams.get('cam') || '',
+          key: u.searchParams.get('k') || '',
+        }));
       } else if (pathname === '/ccws') {
         const u = new URL(req.url, 'http://x');
         const id = String(u.searchParams.get('studio') || '');

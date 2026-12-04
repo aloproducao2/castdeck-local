@@ -11143,3 +11143,99 @@ body.platform-android #btn-replay {
 .wa-qr-pgm{display:grid;gap:4px;margin-top:2px}
 .wa-qr-pgm>span{font-size:9px;font-weight:700;color:var(--text-2);text-transform:uppercase;letter-spacing:.06em}
 .wa-qr-pgm canvas{display:block;width:100%;height:auto;aspect-ratio:16/9;border:1px solid var(--line);border-radius:8px;background:#080910}
+
+/* ---- MochiLink: janela dedicada (QR Internet em destaque) ---- */
+.modal:has(.camqr.mochi) { width: min(860px, 96vw); }
+.camqr.mochi { display: block; margin-bottom: 10px; }
+.mochi-hero {
+  display: grid;
+  grid-template-columns: minmax(260px, 330px) minmax(0, 1fr);
+  gap: 22px;
+  align-items: center;
+  padding: 18px;
+  border: 1px solid hsl(262 70% 55% / .35);
+  border-radius: 16px;
+  background:
+    radial-gradient(120% 130% at 0% 0%, hsl(262 80% 40% / .18), transparent 60%),
+    var(--bg-2);
+}
+.mochi-qr { display: grid; justify-items: center; gap: 9px; min-width: 0; }
+.mochi-kicker {
+  justify-self: start;
+  font: 800 10px var(--font);
+  letter-spacing: .16em;
+  color: hsl(262 90% 78%);
+}
+.mochi-qr h4, .mochi-side h4 { margin: 0; font: 800 17px var(--display); }
+.mochi-code {
+  width: 260px;
+  max-width: 100%;
+  aspect-ratio: 1;
+  padding: 10px;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 18px 40px -22px #000;
+}
+.mochi-code svg { display: block; width: 100%; height: 100%; }
+.mochi-url {
+  width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 10.5px;
+  color: var(--text-2);
+  text-align: center;
+}
+.mochi-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; }
+.mochi-side { display: grid; gap: 10px; align-content: center; min-width: 0; }
+.mochi-side p { margin: 0; color: var(--text-2); font-size: 13px; line-height: 1.5; }
+.mochi-badge {
+  justify-self: start;
+  padding: 4px 8px;
+  border-radius: 999px;
+  font: 800 9.5px var(--font);
+  letter-spacing: .12em;
+  color: hsl(262 95% 82%);
+  background: hsl(262 80% 55% / .16);
+  border: 1px solid hsl(262 80% 65% / .35);
+}
+.mochi-apk { justify-self: start; padding: 10px 16px; font-weight: 800; }
+.mochi-note { color: var(--text-2); font-size: 11.5px; line-height: 1.4; }
+.mochi-steps { display: grid; gap: 5px; margin-top: 2px; font-size: 12px; color: var(--text-1); }
+.mochi-steps b {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-right: 7px;
+  border-radius: 50%;
+  font-size: 10px;
+  color: #fff;
+  background: var(--accent);
+}
+.camqr-fold {
+  margin-top: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg-2);
+  overflow: hidden;
+}
+.camqr-fold > summary {
+  cursor: pointer;
+  padding: 10px 12px;
+  font: 700 12px var(--font);
+  color: var(--text-1);
+  list-style: none;
+}
+.camqr-fold > summary::-webkit-details-marker { display: none; }
+.camqr-fold > summary::before { content: '›'; display: inline-block; margin-right: 7px; color: var(--accent); transition: transform .15s; }
+.camqr-fold[open] > summary::before { transform: rotate(90deg); }
+.camqr-lan-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 0 10px 10px; margin: 0; }
+.mochi-help { margin: 0; padding: 0 16px 14px 34px; color: var(--text-2); font-size: 12.5px; line-height: 1.6; }
+.mochi-help li { margin: 4px 0; }
+@media (max-width: 700px) {
+  .mochi-hero { grid-template-columns: 1fr; gap: 14px; padding: 14px; }
+  .mochi-code { width: 230px; }
+  .mochi-apk { justify-self: stretch; text-align: center; }
+  .camqr-lan-grid { grid-template-columns: 1fr; }
+}

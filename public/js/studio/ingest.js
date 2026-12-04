@@ -9,14 +9,15 @@
 const POLL_MS = 750;
 
 export function createIngest(ctx) {
-  const { S, studioId, api, $, esc, toast, modal, copyText, qrSvg, addVideoSource, removeSource, mixer, renderAudioPanel } = ctx;
+  const { S, studioId, api, $, esc, toast, modal, copyText, qrSvg, addVideoSource, removeSource, mixer, renderAudioPanel, getIfb, confirmDialog } = ctx;
   const LS = 'castdeck.ingest.' + studioId;
   const conns = new Map(); // chave -> { pc, stream, play, busy, retryAt, label }
   let info = null;
   let timer = null;
   let modalEl = null; // modal aberto (para atualizar a lista ao vivo)
   let openKey = null; // entrada com os endereços expandidos
-  let qrMode = 'rtmp';
+  let qrMode = (() => { try { const v = localStorage.getItem('castdeck.ingest.qr'); return ['app','rtmp','srt'].includes(v) ? v : 'app'; } catch { return 'app'; } })();
+  let ifbKey = '';
 
   const sid = (key) => 'ingest:' + key;
   const persist = () => {
@@ -26,6 +27,11 @@ export function createIngest(ctx) {
   };
   const srcInfo = (key) => info?.sources?.find((s) => s.key === key);
   const fmtRate = (k) => (k >= 1000 ? (k / 1000).toFixed(1) + ' Mbps' : k + ' kbps');
+
+  async function refreshIfbKey() {
+    ifbKey = '';
+    try { ifbKey = String((await api(`/ifb/key/${encodeURIComponent(studioId)}`)).key || ''); } catch {}
+  }
 
   async function refresh() {
     try {
@@ -248,7 +254,14 @@ export function createIngest(ctx) {
       rtsp: `rtsp://${(info?.lan?.[0] || 'localhost')}:${info?.ports?.rtsp || 19998}/${s.key}`,
     };
     const playerUrl = `${location.origin}/player/${encodeURIComponent(s.key)}`;
-    const qrUrl = qrMode === 'srt' ? urls.srt || '' : urls.rtmp || '';
+    const httpPort = Number(location.port) || (location.protocol === 'https:' ? 443 : 80);
+    // QR curto: URL de perfil que o app resolve antes de publicar. Muito menos módulos que o JSON.
+    let qrHost = '';
+    try { qrHost = new URL(urls.rtmp || '').hostname; } catch {}
+    const shortUrl = qrHost && ifbKey
+      ? `${location.protocol}//${qrHost}:${httpPort}/i/${encodeURIComponent(s.key)}?k=${encodeURIComponent(ifbKey)}`
+      : '';
+    const qrUrl = qrMode === 'app' ? (shortUrl || urls.rtmp || '') : qrMode === 'srt' ? urls.srt || '' : urls.rtmp || '';
     const row = (label, val) => `<div class="ing-url"><span>${label}</span><code>${esc(val)}</code><button class="btn ghost sm icon" data-copy="${esc(val)}" title="Copiar">⧉</button></div>`;
     return `
       <div class="ing-src${s.live ? ' live' : ''}" data-key="${s.key}">
@@ -262,6 +275,7 @@ export function createIngest(ctx) {
           <div class="ing-src-acts">
             <button class="btn sm ${inStudio ? 'primary' : ''}" data-act="studio" aria-pressed="${inStudio}" title="${inStudio ? 'Está nos bastidores. Clique para tirar (a entrada continua cadastrada)' : 'Colocar nos bastidores do estúdio'}">${inStudio ? '✓ Nos bastidores' : '＋ Bastidores'}</button>
             <button class="btn ghost sm" data-act="urls" aria-expanded="${open}">${open ? 'Ocultar' : 'Endereços'}</button>
+            ${s.studioId ? '' : `<button class="btn sm" data-act="bind" title="Vincular esta entrada a este estúdio para liberar o IFB">Vincular ao estúdio</button>`}
             <button class="btn ghost sm icon" data-act="rename" title="Renomear">✎</button>
             <button class="btn ghost sm icon danger" data-act="del" title="Excluir entrada">🗑</button>
           </div>
@@ -283,7 +297,7 @@ export function createIngest(ctx) {
           </div>
           <div class="ing-qr">
             <div class="ing-qr-code">${qrSvg(qrUrl)}</div>
-            <div class="ing-qr-seg"><button class="${qrMode === 'rtmp' ? 'on' : ''}" data-qr="rtmp">RTMP</button><button class="${qrMode === 'srt' ? 'on' : ''}" data-qr="srt">SRT</button></div>
+            <div class="ing-qr-seg"><button class="${qrMode === 'app' ? 'on' : ''}" data-qr="app">App + IFB (local)</button><button class="${qrMode === 'rtmp' ? 'on' : ''}" data-qr="rtmp">RTMP puro</button><button class="${qrMode === 'srt' ? 'on' : ''}" data-qr="srt">SRT puro</button></div>
           </div>
         </div>` : ''}
       </div>`;
@@ -414,17 +428,18 @@ export function createIngest(ctx) {
 
   async function openPanel() {
     await refresh();
+    await refreshIfbKey();
     lastSig = '';
     startPoll();
     await modal(
       `<h3>Drones e câmeras (RTMP/SRT)</h3>
        <p class="sub">Receba a imagem de drones, câmeras com transmissão ao vivo, celulares ou encoders <b>da mesma rede</b>. Aceita H.264 e H.265 (HEVC); o que o navegador não toca direto é convertido automaticamente.</p>
-       <div class="ing-bar"><span id="ing-status"></span><span class="grow"></span><button class="btn sm" id="ing-toggle"></button></div>
+       <div class="ing-bar"><span id="ing-status"></span><span class="grow"></span>${getIfb ? '<button class="btn sm ghost" id="ing-ifb-mute" type="button">Mudo IFB</button><button class="btn sm ghost" id="ing-ifb-regen" type="button">Novo link IFB</button>' : ''}<button class="btn sm" id="ing-toggle"></button></div>
        <div class="ing-error" id="ing-error" hidden></div>
        <div class="ing-list" id="ing-list"></div>
        <div class="ing-foot"><button class="btn sm" id="ing-add">＋ Nova entrada</button></div>
        <p class="hint" id="ing-lan"></p>
-       <p class="hint">🛡️ Na primeira vez, o Windows pergunta se o <b>mediamtx</b> pode usar a rede: permita em <b>redes privadas</b>. Portas: RTMP <b>${info?.ports?.rtmp || 1935}</b> e SRT <b>${info?.ports?.srt || 8890}</b> (UDP). Só aparelhos com uma chave cadastrada conseguem transmitir, e nada disso passa pela internet.</p>
+       <p class="hint">🛡️ Na primeira vez, o Windows pergunta se o <b>mediamtx</b> pode usar a rede: permita em <b>redes privadas</b>. Portas: RTMP <b>${info?.ports?.rtmp || 1935}</b> e SRT <b>${info?.ports?.srt || 8890}</b> (UDP). Só aparelhos com uma chave cadastrada conseguem transmitir, e nada disso passa pela internet. <b>Para internet, use ＋ Câmera → Internet (WebRTC)</b>.</p>
        <div class="modal-actions"><button class="btn primary" data-close>Fechar</button></div>`,
       {
         onMount(m) {
@@ -443,12 +458,25 @@ export function createIngest(ctx) {
             }
             renderList(true);
           };
+          const ib = getIfb?.();
+          const bm = $('#ing-ifb-mute', m);
+          if (bm && ib) {
+            const paintMute = () => { bm.textContent = ib.isMuted?.() ? 'IFB mudo · clique para liberar' : 'Mudo IFB'; bm.classList.toggle('primary', !!ib.isMuted?.()); };
+            paintMute();
+            bm.onclick = () => { ib.toggleMuted?.(); paintMute(); };
+          }
+          const br = $('#ing-ifb-regen', m);
+          if (br) br.onclick = async () => {
+            if (!(await confirmDialog('Gerar um novo link de IFB? Os aparelhos conectados agora serão desconectados.', { ok: 'Gerar novo', danger: true }))) return;
+            try { const r = await api(`/ifb/key/${encodeURIComponent(studioId)}/regen`, { method: 'POST' }); ifbKey = String(r.key || ''); toast('Novo link de IFB gerado.', 'ok'); renderList(true); } catch (e) { toast(e.message, 'err'); }
+          };
           $('#ing-add', m).onclick = async () => {
             const name = await askName('Nova entrada', `Drone ${(info?.sources?.length || 0) + 1}`);
             if (!name) return;
             try {
               if (!info?.enabled) info = await api('/ingest/enable', { method: 'POST', body: { on: true } });
-              const s = await api('/ingest/sources', { method: 'POST', body: { name } });
+              const s = await api('/ingest/sources', { method: 'POST', body: { name, studioId } });
+              getIfb?.()?.refresh?.();
               openKey = s.key; // já mostra os endereços para configurar o aparelho
               await refresh();
               // já vai para os bastidores (aparece "Sem sinal" até o aparelho começar a transmitir)

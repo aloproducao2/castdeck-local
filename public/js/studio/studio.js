@@ -50,6 +50,7 @@ import { qrSvg } from './qr.js';
 import { toggleFull, exitFull, isFull, onFullChange } from '../fullscreen.js';
 import { createReplayEngine } from './replay-engine.js';
 import { createCaptions } from './captions.js';
+import { createIfb } from './ifb.js';
 import { createMultiRecorder } from './multirec.js';
 
 // celular/tablet e o app Android (WebView): não existe captura de tela/aba nem cursor de mouse
@@ -158,6 +159,7 @@ try {
 } catch { }
 let replayEngine; // motor sob demanda de Replay & VAR (buffer circular em RAM e playout)
 let captions; // legenda ao vivo (aba Legendas): na tela (PGM) e por link /cc
+let ifb; // canal IFB nativo do app de câmera (host → /ifb)
 let music; // trilha sonora ambiente (aba Trilha), independente do Playout
 let ndiOut; // saída NDI do programa (aba NDI)
 let ndiEnabled = false; // liga/desliga o subsistema NDI (economiza recursos)
@@ -741,6 +743,7 @@ async function buildStudio() {
     captions = createCaptions({ S, comp, getMixer: () => mixer, $, esc, toast, icons, api, studioId, copyText, saveStudio, qrSvg, onAudioUi: () => tabOpen('audio') && renderAudioPanel() });
     captions.init().catch((e) => console.warn('[legenda]', e));
   }
+  ifb = createIfb({ S, studioId, api, getMixer: () => mixer, toast });
   // navegadores suspendem o áudio até haver interação: retoma em qualquer clique/tecla
   for (const ev of ['pointerdown', 'keydown']) window.addEventListener(ev, () => mixer.resume(), { passive: true });
   const spk = loadPrefs().speakerId;
@@ -829,6 +832,7 @@ async function buildStudio() {
     S,
     comp,
     mixer,
+    ifb,
     vfx,
     longpipe: lp,
     openFx,
@@ -2382,6 +2386,7 @@ async function buildStudio() {
   ingest = createIngest({
     S, studioId, api, $, esc, toast, modal, copyText, qrSvg,
     mixer: () => mixer, addVideoSource, removeSource, renderAudioPanel,
+    getIfb: () => ifb, confirmDialog,
   });
   window.__castdeck.ingest = ingest;
   browserSources = createBrowserSources({
@@ -4158,6 +4163,13 @@ function renderTiles() {
     if (lbl) lbl.textContent = S.local.screen ? 'Parar tela' : 'Compartilhar tela';
     box.append(screenTile);
   }
+  // MochiLink: entrada dedicada para o app de câmera via WebRTC/internet.
+  let mochiTile = $('#add-mochi-tile');
+  if (!mochiTile) {
+    mochiTile = h(`<button class="add-tile add-mochi" id="add-mochi-tile" title="MochiLink CastDeck: câmera do app por WebRTC, inclusive pela internet"><span class="add-ico">${icons.remote}</span><span>MochiLink</span></button>`);
+    mochiTile.onclick = () => showRemoteCam({ mochi: true });
+  }
+  box.append(mochiTile);
   // "＋ Câmera" sempre no fim dos bastidores
   let addTile = $('#add-cam-tile');
   if (!addTile) {
@@ -7194,8 +7206,8 @@ function guestReturnTarget(quality = 3) {
 function addGuest(info) {
   if (S.guests.has(info.id)) return S.guests.get(info.id);
   const g = { id: info.id, name: info.name || 'Convidado', state: info.state || {}, streams: new Map(), cohost: !!info.cohost };
-  // câmera remota (celular pelo QR /cam): só recebe o vídeo dela. Sem retorno nem mix-minus = sem encoder extra
-  // no PC do host e sem gastar bateria/dados do celular.
+  // câmera remota (celular pelo QR /cam): recebe o IFB com mix-minus (sem a própria voz)
+  // e envia apenas imagem/microfone; o host não monta GuestView.
   g.cam = !!g.state.cam;
   g.peer = new Peer({ id: g.id, polite: false, signal: (data) => sig.send({ type: 'signal', to: g.id, data }) });
   // Câmera remota e página de intercom usam o mesmo peer: um retorno de áudio pessoal
@@ -7204,11 +7216,12 @@ function addGuest(info) {
     // Garante m=video no mid=0 antes do áudio do intercom (mid=1) para evitar colisão de
     // header extension (id=1) no grupo BUNDLE quando o celular responde ou renegocia vídeo.
     g.peer.pc.addTransceiver('video', { direction: 'recvonly' });
-    const track = mixer.addIntercomOutput(g.id);
+    // Retorno de IFB com mix-minus: o diretor + programa, sem a própria voz da câmera.
+    const track = mixer.addIfbOutput(g.id);
     if (track) {
       g.intercomTrack = track;
       g.intercomSender = g.peer.pc.addTrack(track, new MediaStream([track]));
-      mixer.setIntercomProgram(g.id, S.intercom.ifb !== false, S.intercom.ifbLevel ?? 0.18);
+      mixer.setIfbLevel(S.intercom.ifb ? S.intercom.ifbLevel ?? 0.18 : 0);
     }
   }
   if (!g.cam) {
@@ -7342,6 +7355,11 @@ function resolveGuest(g) {
     remoteCam: !!g.cam,
   });
   syncAudio(camId + ':audio', camStream, g.id, camId);
+  // MochiLink: câmera do app já entra no palco por padrão (o leigo não precisa
+  // arrastar a miniatura) e, com isso, o áudio vai para o PGM e para o CC quando ligado.
+  if (g.cam && S.brand.mochiAutoStage !== false && !g.removed && S.sources.has(camId) && !S.stage.includes(camId)) {
+    try { setStage([...S.stage, camId]); } catch {}
+  }
   if (scrStream) {
     addVideoSource(scrId, scrStream, { kind: 'screen', label: `Tela de ${g.name}`, ownerId: g.id });
     syncAudio(scrId + ':audio', scrStream, g.id, scrId);
@@ -7371,6 +7389,7 @@ function removeGuest(id, silent) {
   g.view?.close();
   mixer.removeGuestOutput(id);
   mixer.removeIntercomOutput(id);
+  mixer.removeIfbOutput(id);
   removeSource(`${id}:cam`);
   removeSource(`${id}:screen`);
   S.guests.delete(id);
@@ -9057,7 +9076,9 @@ function intercomSetTalk(ids, on) {
     if (S.intercom.solo && id !== S.intercom.solo) continue;
     if (on) S.intercom.talk[id] = true;
     else delete S.intercom.talk[id];
-    mixer.setIntercomTalk(id, on);
+    const g = S.guests.get(id);
+    if (g?.cam) mixer.setIfbTalk(id, on);
+    else mixer.setIntercomTalk(id, on);
   }
 }
 
@@ -9417,9 +9438,10 @@ function renderIntercomPanel() {
   const applyIfb = () => {
     S.intercom.ifb = !!$('#ic-ifb', p)?.checked;
     S.intercom.ifbLevel = Number($('#ic-ifb-level', p)?.value) || 0.18;
+    // Câmeras WebRTC usam addIfbOutput (mix-minus), não o intercom clássico.
+    mixer.setIfbLevel(S.intercom.ifb ? S.intercom.ifbLevel : 0);
     for (const g of intercomGuests()) {
-      if (g.cam) mixer.setIntercomProgram(g.id, S.intercom.ifb, S.intercom.ifbLevel);
-      else mixer.setIntercomProgram(g.id, false, 0);
+      if (!g.cam) mixer.setIntercomProgram(g.id, false, 0);
     }
   };
   $('#ic-ifb', p).onchange = applyIfb;
@@ -11234,6 +11256,7 @@ async function openAddCamera() {
           <button class="addcam-opt" data-pick="remote"><span class="addcam-ico">${icons.remote}</span><span class="addcam-info"><strong>Celular como câmera</strong><small>QR Code no celular; mesma rede ou internet.</small></span><span class="addcam-arrow">${icons.arrowRight}</span></button>
           ${S.system.platform === 'android' ? '' : `<button class="addcam-opt" data-pick="usb"><span class="addcam-ico">${icons.usbCam}</span><span class="addcam-info"><strong>Câmera deste PC</strong><small>Webcam, placa de captura ou câmera virtual.</small></span><span class="addcam-arrow">${icons.arrowRight}</span></button>`}
           ${S.system.platform === 'android' ? `<button class="addcam-opt addcam-wide" data-pick="uvc"><span class="addcam-ico">${icons.usbCam}</span><span class="addcam-info"><strong>Câmera USB</strong><small>Webcam ou placa UVC conectada por OTG.</small></span><span class="addcam-arrow">${icons.arrowRight}</span></button>` : ''}
+          <button class="addcam-opt" data-pick="mochi"><span class="addcam-ico">${icons.remote}</span><span class="addcam-info"><strong>MochiLink CastDeck</strong><small>App de câmera por WebRTC, inclusive pela internet.</small></span><span class="addcam-arrow">${icons.arrowRight}</span></button>
           <button class="addcam-opt addcam-wide" data-pick="ingest"><span class="addcam-ico">${icons.drone}</span><span class="addcam-info"><strong>Entrada RTMP/SRT</strong><small>Recebe drone, câmera, encoder ou app na mesma rede.</small></span><span class="addcam-arrow">${icons.arrowRight}</span></button>
           <button class="addcam-opt addcam-wide" data-pick="autoframe"><span class="addcam-ico">${icons.copy}</span><span class="addcam-info"><strong>Câmeras Automáticas</strong><small>Uma câmera vira várias e enquadra cada pessoa sozinha (estilo Mevo).</small></span><span class="addcam-arrow">${icons.arrowRight}</span></button>
         </div>
@@ -11269,6 +11292,11 @@ async function openAddCamera() {
               capturePcAudio();
               return;
             }
+            if (b.dataset.pick === 'mochi') {
+              close(null);
+              setTimeout(() => showRemoteCam({ mochi: true }), 60);
+              return;
+            }
             if (b.dataset.pick === 'screen') {
               close(null);
               // getDisplayMedia exige ativação do usuário: chama agora, ainda no clique.
@@ -11292,7 +11320,7 @@ async function openAddCamera() {
   else if (pick === 'manage') cameras?.open();
 }
 
-async function showRemoteCam() {
+async function showRemoteCam({ mochi = false } = {}) {
   let sys = S.system;
   try {
     sys = await api('/system');
@@ -11316,6 +11344,11 @@ async function showRemoteCam() {
   const base = (u) => String(u || '').replace(/\/+$/, '');
   const linkFor = (u) => (u ? `${base(u)}/cam/${studioId}?q=${quality}&fps=30` : '');
   const lanUrl = () => linkFor(lans[lanIndex]?.url);
+  const lanHttpUrl = () => linkFor(lans[lanIndex]?.httpUrl);
+  const apkUrl = () => {
+    const baseUrl = base(sys?.tunnel?.url || lans[lanIndex]?.httpUrl || lans[lanIndex]?.url || '');
+    return baseUrl ? `${baseUrl}/downloads/MochiLink.apk` : '';
+  };
   const netUrl = () => linkFor(sys.tunnel?.url);
   const netMessage = () => {
     const t = sys.tunnel || {};
@@ -11345,9 +11378,21 @@ async function showRemoteCam() {
         <option value="1080" ${quality === '1080' ? 'selected' : ''}>Full HD · 1080p</option>
         <option value="720" ${quality === '720' ? 'selected' : ''}>HD · 720p</option>
       </select></label>` +
+      (mochi ? `<label class="check camqr-autostage"><input type="checkbox" id="camqr-autostage" ${S.brand.mochiAutoStage !== false ? 'checked' : ''}> <span>Entrar no palco automaticamente</span></label>` : '') +
       (lans.length > 1
         ? `<label class="camqr-opt"><span>Rede deste PC</span><select class="input" id="camqr-lan">${lans.map((l, i) => `<option value="${i}" ${i === lanIndex ? 'selected' : ''}>${esc(l.label || 'Rede local')} — ${esc(l.address || `Rede ${i + 1}`)}</option>`).join('')}</select></label>`
         : '');
+    const auto = $('#camqr-autostage', toolbar);
+    if (auto) auto.onchange = () => {
+      S.brand.mochiAutoStage = !!auto.checked;
+      saveStudio?.();
+      if (auto.checked) {
+        const ids = [...S.guests.values()].filter((g) => g.cam && !g.removed && S.sources.has(`${g.id}:cam`)).map((g) => `${g.id}:cam`);
+        const add = ids.filter((id) => !S.stage.includes(id));
+        if (add.length) setStage([...S.stage, ...add]);
+      }
+      renderCards();
+    };
     const q = $('#camqr-quality', toolbar);
     if (q) {
       q.onchange = () => {
@@ -11367,9 +11412,60 @@ async function showRemoteCam() {
   };
   const renderCards = () => {
     if (!grid || !grid.isConnected) return;
+    if (mochi) {
+      grid.className = 'camqr mochi';
+      const apk = apkUrl();
+      grid.innerHTML = `
+        <div class="mochi-hero">
+          <div class="mochi-qr">
+            <span class="mochi-kicker">PASSO 1</span>
+            <h4>Escaneie com o app MochiLink</h4>
+            ${netUrl() ? `<div class="mochi-code">${qrSvg(netUrl())}</div>` : `<div class="camqr-empty">${esc(netMessage())}</div>`}
+            ${netUrl() ? `<code class="mochi-url" title="${esc(netUrl())}">${esc(netUrl())}</code>` : ''}
+            <div class="mochi-actions">
+              ${netUrl() ? `<button class="btn sm" data-copy="${esc(netUrl())}">${icons.copy} Copiar link</button><a class="btn sm ghost" href="${esc(netUrl())}" target="_blank" rel="noopener">Abrir</a>` : ''}
+            </div>
+          </div>
+          <div class="mochi-side">
+            <span class="mochi-badge">INTERNET · WEBRTC</span>
+            <h4>Leve a câmera para qualquer lugar</h4>
+            <p>Vídeo UVC e IFB viajam na mesma conexão. Funciona em 4G/5G, outra rede ou outra cidade.</p>
+            ${apk ? `<a class="btn primary mochi-apk" href="${esc(apk)}" target="_blank" rel="noopener" download>${icons.broadcast} Baixar APK Android</a>` : ''}
+            <small class="mochi-note">Instale o app, escaneie o QR e coloque a câmera no palco.</small>
+            <div class="mochi-steps">
+              <span><b>1</b> Instale o APK</span>
+              <span><b>2</b> Escaneie o QR</span>
+              <span><b>3</b> Entre no palco</span>
+            </div>
+          </div>
+        </div>
+        <details class="camqr-fold">
+          <summary>Outras formas de conectar (mesma rede)</summary>
+          <div class="camqr camqr-lan-grid">
+            ${card('🔌', 'LAN · app (HTTP)', 'Sem certificado; use só na mesma rede', lanHttpUrl(), 'Nenhuma rede local encontrada.')}
+            ${card('📶', 'LAN · navegador (HTTPS)', 'Página /cam no navegador, com certificado local', lanUrl(), 'Nenhuma rede local encontrada.')}
+          </div>
+        </details>
+        <details class="camqr-fold">
+          <summary>Como funciona</summary>
+          <ol class="mochi-help">
+            <li>Baixe e instale o APK no celular.</li>
+            <li>No app, escolha a câmera UVC/Hollyland e o microfone.</li>
+            <li>Escaneie o QR acima; vídeo e IFB entram no CastDeck por WebRTC.</li>
+            <li>Use fone no celular; alto-falante pode causar eco.</li>
+            <li>Se a internet cair, o app reconecta sozinho.</li>
+          </ol>
+        </details>`;
+      grid.querySelectorAll('[data-copy]').forEach((b) => {
+        b.onclick = () => copyText(b.dataset.copy);
+      });
+      return;
+    }
+    grid.className = 'camqr';
     grid.innerHTML =
-      card('📶', 'Mesma rede (Wi‑Fi)', 'Melhor qualidade, sem usar internet', lanUrl(), 'Nenhuma rede local encontrada. Use a Internet ou conecte o PC ao Wi‑Fi.') +
-      card('🌐', 'Internet', 'De qualquer lugar (4G/5G ou outra rede)', netUrl(), netMessage());
+      card('🌐', 'Internet (WebRTC)', 'App nativo/celular de qualquer lugar (4G/5G)', netUrl(), netMessage()) +
+      card('🔌', 'Mesma rede · app (HTTP)', 'App nativo na LAN, sem certificado', lanHttpUrl(), 'Nenhuma rede local encontrada.') +
+      card('📶', 'Mesma rede · navegador (HTTPS)', 'Página /cam no navegador, com certificado local', lanUrl(), 'Nenhuma rede local encontrada. Use a Internet ou conecte o PC ao Wi‑Fi.');
     grid.querySelectorAll('[data-copy]').forEach((b) => {
       b.onclick = () => copyText(b.dataset.copy);
     });
@@ -11392,7 +11488,7 @@ async function showRemoteCam() {
         ${src && !onStage ? `<button class="btn sm" data-cam-stage="${esc(g.id)}">Pôr no palco</button>` : ''}
       </div>`;
     }).join('');
-    live.innerHTML = `<div class="camqr-live-title"><b>${cams.length} celular${cams.length === 1 ? '' : 'es'} conectado${cams.length === 1 ? '' : 's'}</b><small>A câmera está conectada ao estúdio.</small></div>${rows}`;
+    live.innerHTML = `<div class="camqr-live-title"><b>${cams.length} celular${cams.length === 1 ? '' : 'es'} conectado${cams.length === 1 ? '' : 's'}</b><small>${mochi ? 'IFB mix-minus via WebRTC ativo (sem a própria voz).' : 'A câmera está conectada ao estúdio.'}</small></div>${rows}`;
     live.querySelectorAll('[data-cam-stage]').forEach((b) => {
       b.onclick = () => {
         const src = S.sources.get(`${b.dataset.camStage}:cam`);
@@ -11423,12 +11519,12 @@ async function showRemoteCam() {
   };
   let ticks = 0;
   await modal(
-    `<h3>Celular como câmera</h3>
-    <p class="sub">Aponte a câmera do celular para o QR Code (ou mande o link). A imagem aparece nos bastidores como <b>Câmera remota</b>.</p>
+    `<h3>${mochi ? 'MochiLink CastDeck' : 'Celular como câmera'}</h3>
+    <p class="sub">${mochi ? 'Área dedicada ao app MochiLink: escaneie o QR de Internet, conecte a câmera por WebRTC e coloque no palco. O retorno de áudio é IFB com mix-minus.' : 'Aponte a câmera do celular para o QR Code (ou mande o link). A imagem aparece nos bastidores como <b>Câmera remota</b>.'}</p>
     <div class="camqr-toolbar" id="camqr-toolbar"></div>
     <div class="camqr" id="camqr-grid"></div>
     <div class="camqr-live" id="camqr-live" aria-live="polite"></div>
-    <p class="hint">No link local o navegador mostra um aviso de certificado: toque em <b>Avançado → Continuar</b>. O microfone do celular começa desligado (ligue no próprio aparelho). Mantenha a tela ligada.</p>
+    <p class="hint">App nativo: use o QR da Internet; o envio é WebRTC (como convidado) e o áudio de retorno é IFB com mix-minus, sem a própria voz. No link local o navegador mostra aviso de certificado; o microfone começa desligado.</p>
     <div class="modal-actions">
       <button class="btn" id="camqr-refresh">↻ Atualizar links</button>
       <button class="btn primary" data-close>Pronto</button>

@@ -719,7 +719,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 
     let W = i32(params.w);
     let H = i32(params.h);
-
+    
 
     let f  = vec2<f32>(flow_buf[y * params.w + x].xy);
     let sx = clamp(f32(x) + params.flow_scale * f.x, 0.0, f32(W - 1));

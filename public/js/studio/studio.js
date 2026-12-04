@@ -446,6 +446,8 @@ async function buildStudio() {
       <button class="btn icon" id="btn-remote" title="Controle remoto no celular: leia o QR e comande a mesa de corte" aria-label="Controle remoto">${REMOTE_ICON}</button>
       <button class="btn icon" data-fs="studio" data-tip="Tela cheia do estúdio" title="Tela cheia do estúdio" aria-label="Tela cheia do estúdio">${icons.expand}</button>
       <button class="btn tools-toggle" id="btn-tools" title="Painel de recursos: NDI, WhatsApp, Multi-Rec, Câmeras, PTZ, Intercom e Controle Remoto" aria-label="Recursos" aria-expanded="false"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><span class="tools-lbl">Recursos</span><span class="tools-chev" aria-hidden="true">▾</span></button>
+      <button class="btn send-obs-top" id="btn-send-obs" type="button" title="Enviar o programa (PGM) para o OBS como fonte Browser" aria-label="Enviar PGM ao OBS">${icons.broadcast}<span class="send-obs-lbl">OBS</span></button>
+      <button class="btn update-obs" id="btn-update-obs" type="button" title="Atualizar o plugin CastDeck para OBS" hidden>Atualizar</button>
       <button class="btn" id="btn-panel" title="Abrir painel de controle (mídia, banners, jornal...)" aria-expanded="false">Painel</button>
       <button class="btn oa-multi" id="btn-multirec" type="button" title="Multi-Rec: grave cada câmera ou fonte em um arquivo separado (ISO), sem alterar Gravar/Transmitir" aria-pressed="false">${icons.record}<span class="mr-lbl">Multi-Rec</span></button>
       <button class="btn oa-rec" id="btn-record" title="Gravar o programa localmente em MP4 (independente da transmissão)" aria-pressed="false"><span class="oa-dot"></span><span class="lbl">Gravar</span></button>
@@ -1054,6 +1056,100 @@ async function buildStudio() {
 
   // ---------- Ferramentas, prontidão, cena segura e deck ----------
   // A topbar fica com as decisões da live; ferramentas de nicho entram neste menu.
+  function setupObsUpdate() {
+    const btn = $('#btn-update-obs');
+    if (!btn) return;
+    // Só aparece no dock do OBS (?obs=1), não no estúdio normal do navegador.
+    if (!new URLSearchParams(location.search).has('obs')) return;
+    let info = null;
+    const check = async () => {
+      try {
+        info = await api('/obs/update');
+        if (info?.available) {
+          btn.hidden = false;
+          btn.textContent = `Atualizar v${info.latest}`;
+          btn.title = `Atualizar o CastDeck para OBS de ${info.current || 'versão atual'} para ${info.latest}`;
+        } else {
+          btn.hidden = true;
+        }
+      } catch {
+        btn.hidden = true;
+      }
+    };
+    check();
+    btn.onclick = async () => {
+      if (btn.disabled) return;
+      btn.disabled = true;
+      const old = btn.textContent;
+      try {
+        await api('/obs/update', { method: 'POST', body: {} });
+        btn.textContent = 'Baixando…';
+        for (;;) {
+          await new Promise((r) => setTimeout(r, 1500));
+          const u = await api('/obs/update');
+          const st = u.state || {};
+          if (st.phase === 'downloading') {
+            btn.textContent = `Baixando ${st.progress || 0}%`;
+            continue;
+          }
+          if (st.phase === 'launching') {
+            btn.textContent = 'Abrindo instalador…';
+            toast('Instalador aberto. Aceite o UAC; o OBS será fechado para concluir a atualização.', 'ok');
+            continue;
+          }
+          if (st.phase === 'ready') {
+            btn.textContent = 'Instalador aberto';
+            toast('Siga o instalador. Depois abra o OBS pelo atalho "OBS Studio (CastDeck)".', 'ok');
+            break;
+          }
+          if (st.phase === 'error') {
+            toast('Falha ao atualizar: ' + (st.error || 'erro desconhecido'), 'err');
+            btn.textContent = old;
+            btn.disabled = false;
+            return;
+          }
+          if (u.upToDate) {
+            toast('Você já está na versão mais recente.', 'ok');
+            btn.textContent = old;
+            break;
+          }
+          break;
+        }
+      } catch (e) {
+        toast('Falha ao atualizar: ' + e.message, 'err');
+        btn.textContent = old;
+      }
+      setTimeout(() => { btn.disabled = false; }, 4000);
+    };
+  }
+
+  function setupSendObs() {
+    const btn = $('#btn-send-obs');
+    if (!btn) return;
+    const lbl = btn.querySelector('.send-obs-lbl');
+    btn.onclick = async () => {
+      if (btn.disabled) return;
+      btn.disabled = true;
+      const old = lbl ? lbl.textContent : 'OBS';
+      if (lbl) lbl.textContent = '...';
+      try {
+        const pre = S.system?.presets?.[S.preset] || {};
+        const r = await api('/obs/send', { method: 'POST', body: { studio: studioId, src: 'pgm', width: comp?.W || 1920, height: comp?.H || 1080, fps: pre.fps || 30 } });
+        toast(r.created ? 'Fonte CastDeck criada no OBS.' : 'Fonte CastDeck atualizada no OBS.', 'ok');
+        if (lbl) lbl.textContent = 'OBS ✓';
+      } catch (e) {
+        toast('Não foi possível enviar ao OBS: ' + e.message, 'err');
+        if (lbl) lbl.textContent = old;
+        setTimeout(() => { btn.disabled = false; }, 1500);
+        return;
+      }
+      setTimeout(() => {
+        btn.disabled = false;
+        if (lbl) lbl.textContent = 'OBS';
+      }, 1800);
+    };
+  }
+
   function setupToolsMenu() {
     const labels = {
       'btn-replay': 'Replay & VAR',
@@ -1115,8 +1211,16 @@ async function buildStudio() {
     if (!menu || !toggle) return;
     const place = () => {
       const r = toggle.getBoundingClientRect();
-      menu.style.top = Math.round(r.bottom + 8) + 'px';
-      menu.style.right = Math.max(8, Math.round(innerWidth - r.right)) + 'px';
+      const mw = menu.offsetWidth || 300;
+      const mh = menu.offsetHeight || 0;
+      let left = Math.round(r.left);
+      if (left + mw > innerWidth - 8) left = innerWidth - mw - 8;
+      if (left < 8) left = 8;
+      let top = Math.round(r.bottom + 8);
+      if (mh && top + mh > innerHeight - 8) top = Math.max(8, innerHeight - mh - 8);
+      menu.style.left = left + 'px';
+      menu.style.right = 'auto';
+      menu.style.top = top + 'px';
     };
     const set = (on) => {
       menu.hidden = !on;
@@ -1132,6 +1236,9 @@ async function buildStudio() {
       set(menu.hidden);
     };
     $('#tools-close').onclick = () => set(false);
+    window.addEventListener('resize', () => {
+      if (!menu.hidden) place();
+    });
     $('#tools-help').onclick = () => {
       set(false);
       openShortcuts();
@@ -2114,6 +2221,8 @@ async function buildStudio() {
 
   function bindToolsAndLayout() {
     setupToolsMenu();
+    setupSendObs();
+    setupObsUpdate();
     $('#btn-ready')?.addEventListener('click', openReadiness);
     $('#btn-deck')?.addEventListener('click', () => {
       const wrap = $('.stage-wrap');
@@ -2489,7 +2598,12 @@ const FOCUS_ICONS = [
 
 function applyPreset() {
   const p = S.system.presets[S.preset];
-  comp.setSize(p.width, p.height);
+  // O sinal para o OBS/vMix/gravação é composto em pelo menos 1080p no horizontal,
+  // independente do preset de transmissão (720p/1080p). O bitrate do WebRTC para o
+  // OBS é altíssimo (ver outputs.js), então a imagem chega sem artefatos de compressão.
+  const compW = p.vertical ? p.width : Math.max(p.width, 1920);
+  const compH = p.vertical ? p.height : Math.max(p.height, 1080);
+  comp.setSize(compW, compH);
   browserSources?.applyPreset?.(p);
   if (ticker) ticker.postMessage(1000 / p.fps);
   // A prévia da mesa acompanha o mesmo fps do PGM (30/60), não fica em 15.
@@ -4032,6 +4146,18 @@ function renderTiles() {
     for (const g of [...box.querySelectorAll('.bs-group')]) if (!ordered.includes(g)) g.remove();
   }
 
+  // Compartilhar tela fica junto de Fontes no deck de bastidores (não só na barra inferior).
+  let screenTile = $('#add-screen-tile');
+  if (!screenTile && CAN_SHARE_SCREEN) {
+    screenTile = h(`<button class="add-tile add-screen" id="add-screen-tile" title="Compartilhar uma tela ou janela no estúdio"><span class="add-ico">${icons.screen}</span><span>Compartilhar tela</span></button>`);
+    screenTile.onclick = () => (S.local.screen ? stopScreen() : startScreen('screen'));
+  }
+  if (screenTile) {
+    screenTile.classList.toggle('sharing', !!S.local.screen);
+    const lbl = screenTile.querySelector('span:last-child');
+    if (lbl) lbl.textContent = S.local.screen ? 'Parar tela' : 'Compartilhar tela';
+    box.append(screenTile);
+  }
   // "＋ Câmera" sempre no fim dos bastidores
   let addTile = $('#add-cam-tile');
   if (!addTile) {
@@ -9939,8 +10065,31 @@ async function startVertical({ destinationIds, record, linked = false }) {
     toast('Saída vertical encerrada', 'ok');
   });
   try {
+    // Destinos com OAuth precisam estar renovados também no vertical; senão só o
+    // horizontal sobe e o vertical falha silenciosamente no primeiro envio.
+    if (destinationIds?.length) await prepareConnectedDestinations(destinationIds);
+    try { vview?.render(); } catch {}
     const id = vPresetId();
-    const st = await vBroadcaster.start({ studioId, stream: vStream, destinationIds, record, preset: id, presetInfo: S.system.presets[id], encoder: S.encoder, vertical: true });
+    const startOnce = (encoder = S.encoder) => vBroadcaster.start({ studioId, stream: vStream, destinationIds, record, preset: id, presetInfo: S.system.presets[id], encoder, vertical: true });
+    let st;
+    try {
+      st = await startOnce();
+    } catch (e) {
+      // Uma falha transitória ao subir o segundo encoder não pode derrubar o
+      // formato que já estava no ar: tenta mais uma vez antes de desistir.
+      await new Promise((r) => setTimeout(r, 1200));
+      try {
+        st = await startOnce();
+      } catch (e2) {
+        // Se o hardware não aceita duas sessões de encoder, o vertical cai para CPU.
+        if (S.encoder && S.encoder !== 'libx264') {
+          st = await startOnce('libx264');
+          toast('Vertical usando encoder de CPU (o hardware não aceitou uma segunda sessão).', 'info');
+        } else {
+          throw e2;
+        }
+      }
+    }
     S.vlive = { startedAt: Date.now(), record, destinationIds, recordOnly: !destinationIds.length, linked };
     S.vstatus = st;
     toast(S.vlive.recordOnly ? 'Gravando na vertical…' : 'Vertical AO VIVO!', 'ok');
@@ -10393,12 +10542,19 @@ async function openGoLive() {
 
   if (result.countdown && !(await onAir.countdown(3))) return toast('Entrada ao vivo cancelada');
   if (S.streaming) return; // alguém (co-host/outra aba) já entrou ao vivo durante a contagem
-  await startLive(result);
-  if (result.vertical && S.streaming) {
-    if (!S.vlive) {
-      await startVertical({ destinationIds: result.vDestinationIds, record: result.record, linked: true });
+  // Horizontal e vertical são transmissões independentes: sobe uma sem esperar a
+  // outra terminar. Se uma falhar, a outra continua no ar em vez de ficar só uma.
+  const vRequested = !!result.vertical;
+  const vStartedHere = vRequested && !S.vlive;
+  const hTask = startLive(result).catch((e) => toast('Horizontal: ' + e.message, 'err'));
+  const vTask = vStartedHere
+    ? startVertical({ destinationIds: result.vDestinationIds, record: result.record, linked: true }).catch((e) => toast('Vertical: ' + e.message, 'err'))
+    : Promise.resolve();
+  await Promise.all([hTask, vTask]);
+  if (vRequested) {
+    if (vStartedHere) {
       buildVDests();
-    } else if (vLinked()) {
+    } else if (S.vlive && vLinked()) {
       // a vertical já estava gravando (botão Gravar): agora ela também vai ao ar
       vBroadcaster.startDestinations(result.vDestinationIds);
       if (result.record && !S.vlive.record) vBroadcaster.startRecord();
@@ -11085,6 +11241,7 @@ async function openAddCamera() {
       <section class="addcam-group">
         <div class="addcam-group-hd"><b>Outras fontes</b><span>Conteúdo externo</span></div>
         <div class="addcam-grid">
+          ${CAN_SHARE_SCREEN ? `<button class="addcam-opt" data-pick="screen"><span class="addcam-ico">${icons.screen}</span><span class="addcam-info"><strong>Compartilhar tela</strong><small>Tela inteira, janela ou aba do navegador.</small></span><span class="addcam-arrow">${icons.arrowRight}</span></button>` : ''}
           ${S.system.platform === 'android' ? '' : `<button class="addcam-opt" data-pick="browser"><span class="addcam-ico">${icons.display}</span><span class="addcam-info"><strong>Página web</strong><small>Painel, placar, YouTube ou dashboard como fonte.</small></span><span class="addcam-arrow">${icons.arrowRight}</span></button>`}
           <button class="addcam-opt addcam-ndi" data-pick="ndi"><span class="addcam-ico">${icons.ndi}</span><span class="addcam-info"><strong>Fonte NDI</strong><small>Recebe NDI de outro PC, câmera ou encoder.</small></span><span class="addcam-badge">NDI</span></button>
         </div>
@@ -11110,6 +11267,12 @@ async function openAddCamera() {
               close(null);
               // getDisplayMedia exige ativação do usuário: chama agora, ainda no clique.
               capturePcAudio();
+              return;
+            }
+            if (b.dataset.pick === 'screen') {
+              close(null);
+              // getDisplayMedia exige ativação do usuário: chama agora, ainda no clique.
+              startScreen('screen');
               return;
             }
             close(b.dataset.pick);

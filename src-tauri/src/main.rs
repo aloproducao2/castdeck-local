@@ -548,7 +548,7 @@ fn spawn_server(job: &Option<job::ProcessJob>) -> Option<Child> {
 
     let current_exe = std::env::current_exe().unwrap_or_default();
     let base_dir = current_exe.parent().unwrap_or(std::path::Path::new("."));
-
+    
     let mut candidates = Vec::new();
     if let Some(embedded) = get_embedded_server_path() {
         candidates.push(embedded);

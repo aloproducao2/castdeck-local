@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: AGPL-3.0-only
  * CastDeck Module: studio.css
- * Descrição: Estúdio, palco, miniaturas, divisórias redimensionáveis e preview
- * Módulo com escopo reduzido para facilitar leitura e edição por IAs e desenvolvedores.
+ * DescriÃ§Ã£o: EstÃºdio, palco, miniaturas, divisÃ³rias redimensionÃ¡veis e preview
+ * MÃ³dulo com escopo reduzido para facilitar leitura e ediÃ§Ã£o por IAs e desenvolvedores.
  */
-/* MAPA-PAINEIS — Mapa dos painéis: .side / .side-head (gaveta mobile, position:fixed ≤1000px), .panel-open, alvos de toque, #btn-panel. É a camada que mais sobrescreve as anteriores. */
+/* MAPA-PAINEIS â€” Mapa dos painÃ©is: .side / .side-head (gaveta mobile, position:fixed â‰¤1000px), .panel-open, alvos de toque, #btn-panel. Ã‰ a camada que mais sobrescreve as anteriores. */
 
 /* ---------- Studio ---------- */
 .studio {
@@ -26,8 +26,8 @@
   box-shadow: 0 4px 20px -6px hsl(230 60% 2% / 0.65), inset 0 1px 0 hsl(0 0% 100% / 0.05);
 }
 
-/* Zonas da topbar: status/segurança, ferramentas e ações da live ficam
-   visualmente separadas para não competir com o botão principal. */
+/* Zonas da topbar: status/seguranÃ§a, ferramentas e aÃ§Ãµes da live ficam
+   visualmente separadas para nÃ£o competir com o botÃ£o principal. */
 .topbar > .safe-top-grp {
   margin-left: 2px;
   padding-left: 11px;
@@ -1141,7 +1141,7 @@
   color: var(--accent)
 }
 
-/* Estúdio: o programa se ajusta ao espaço livre e as miniaturas ficam sempre visíveis */
+/* EstÃºdio: o programa se ajusta ao espaÃ§o livre e as miniaturas ficam sempre visÃ­veis */
 .studio .stage-wrap {
   overflow-x: hidden;
   overflow-y: auto;
@@ -1314,7 +1314,7 @@
   gap: 6px;
 }
 
-/* Menus em acordeão */
+/* Menus em acordeÃ£o */
 .panel .acc {
   border: 1px solid var(--line);
   border-radius: 12px;
@@ -1589,7 +1589,7 @@ body {
     overflow: hidden;
   }
 
-  /* Pré-entrada (lobby) */
+  /* PrÃ©-entrada (lobby) */
   .lobby {
     padding: 0;
     place-items: stretch;
@@ -1713,7 +1713,7 @@ body {
 
 @media (max-width: 700px) and (orientation: portrait) {
 
-  /* Lobby em retrato: formulário rola e o CTA fica sempre visível, sem empurrar a página inteira. */
+  /* Lobby em retrato: formulÃ¡rio rola e o CTA fica sempre visÃ­vel, sem empurrar a pÃ¡gina inteira. */
   .lobby-card {
     height: 100dvh;
     min-height: 0;
@@ -2224,13 +2224,13 @@ body {
   }
 }
 
-/* ---- Revisão de layout/UX: nada cortado, coberto ou fora da tela ---- */
+/* ---- RevisÃ£o de layout/UX: nada cortado, coberto ou fora da tela ---- */
 :root {
   --text-2: hsl(240 8% 66%);
 }
 
-/* Só no desktop/tablet largo o estúdio tem coluna lateral fixa. No celular (≤1000px) essa regra estava
-   solta e forçava 2 colunas, quebrando a gaveta do painel em pé e deitado. */
+/* SÃ³ no desktop/tablet largo o estÃºdio tem coluna lateral fixa. No celular (â‰¤1000px) essa regra estava
+   solta e forÃ§ava 2 colunas, quebrando a gaveta do painel em pÃ© e deitado. */
 @media (min-width: 901px) {
 
   .studio,
@@ -2312,7 +2312,7 @@ summary {
   max-width: 36vw;
 }
 
-/* Em 1280–1366 o nome do estúdio ficava reduzido a uma letra: esconde o texto da marca e devolve o espaço. */
+/* Em 1280â€“1366 o nome do estÃºdio ficava reduzido a uma letra: esconde o texto da marca e devolve o espaÃ§o. */
 @media (max-width: 1366px) {
   .studio .topbar .brand-txt {
     display: none;
@@ -2476,7 +2476,7 @@ select.input {
     z-index: 55;
   }
 
-  /* Alvos de toque na gaveta: grupos e sub-abas confortáveis para o dedo (≥40px). */
+  /* Alvos de toque na gaveta: grupos e sub-abas confortÃ¡veis para o dedo (â‰¥40px). */
   .studio .side .grp { min-height: 44px; }
   .studio .side .subtabs .tab { min-height: 40px; }
   .side-quick-strip .sq-pill { min-height: 32px; }
@@ -2529,7 +2529,7 @@ select.input {
   }
 }
 
-/* Home em telas estreitas + botões segmentados */
+/* Home em telas estreitas + botÃµes segmentados */
 .seg button.primary,
 .seg button.btn.primary {
   color: #fff;
@@ -2880,7 +2880,7 @@ select.input {
   }
 }
 
-/* Painel vertical: mais altura para a prévia, controles compactos */
+/* Painel vertical: mais altura para a prÃ©via, controles compactos */
 .studio .stage-wrap.v-on {
   overflow-y: auto;
 }
@@ -2931,7 +2931,7 @@ select.input {
   }
 }
 
-/* Celular em pé: esconde o que é secundário para Gravar/Transmitir/Painel ficarem sempre visíveis. */
+/* Celular em pÃ©: esconde o que Ã© secundÃ¡rio para Gravar/Transmitir/Painel ficarem sempre visÃ­veis. */
 @media (max-width: 560px) {
 
   .studio.is-mobile .topbar #btn-whatsapp,
@@ -2961,7 +2961,7 @@ select.input {
   }
 }
 
-/* Telas Android estreitas (360/320 dp): o botão Auto play é o primeiro a sair para
+/* Telas Android estreitas (360/320 dp): o botÃ£o Auto play Ã© o primeiro a sair para
    Gravar/Transmitir continuarem inteiros. */
 @media (max-width: 380px) {
   .studio.is-mobile .topbar #btn-autoplay {
@@ -2975,7 +2975,7 @@ select.input {
   }
 }
 
-/* Celular deitado: mesma economia de espaço; Gravar/Transmitir continuam à vista. */
+/* Celular deitado: mesma economia de espaÃ§o; Gravar/Transmitir continuam Ã  vista. */
 /* Deitado: garante que o painel vire gaveta de fundo (alguma regra deixava o #side aberto na lateral). */
 @media (orientation: landscape) and (max-width: 1000px) and (max-height: 640px) {
   .studio .side {
@@ -2999,7 +2999,7 @@ select.input {
 
 @media (orientation: landscape) and (max-height: 640px) and (max-width: 1000px) {
 
-  /* A gaveta tem pouca altura: menu de seções em uma linha de ícones para sobrar conteúdo. */
+  /* A gaveta tem pouca altura: menu de seÃ§Ãµes em uma linha de Ã­cones para sobrar conteÃºdo. */
   .studio.is-mobile .side .grp-tabs {
     display: flex;
     gap: 2px;
@@ -3065,7 +3065,7 @@ select.input {
   }
 }
 
-/* ---- Divisórias redimensionáveis (painel lateral, painel vertical, altura do preview) ---- */
+/* ---- DivisÃ³rias redimensionÃ¡veis (painel lateral, painel vertical, altura do preview) ---- */
 @media (min-width: 1001px) {
   .studio {
     grid-template-columns: minmax(0, 1fr) var(--side-w, 360px);
@@ -3087,7 +3087,7 @@ select.input {
   }
 }
 
-/* No desktop o painel é uma coluna normal. No celular/tablet (≤1000px) ele vira gaveta fixa — esta
+/* No desktop o painel Ã© uma coluna normal. No celular/tablet (â‰¤1000px) ele vira gaveta fixa â€” esta
    regra estava solta e sobrescrevia o position:fixed da gaveta, quebrando o drawer no Android. */
 @media (min-width: 1001px) {
   .side {
@@ -3194,7 +3194,7 @@ body.rz-row * {
   }
 }
 
-/* ---- Barra de controle compacta: GC + Mídia + Limpar tela ---- */
+/* ---- Barra de controle compacta: GC + MÃ­dia + Limpar tela ---- */
 .deck {
   display: flex;
   align-items: center;
@@ -3404,7 +3404,7 @@ body.rz-row * {
   }
 }
 
-/* Barra de controle: seções como blocos, quebra limpa em 2 linhas quando faltar espaço */
+/* Barra de controle: seÃ§Ãµes como blocos, quebra limpa em 2 linhas quando faltar espaÃ§o */
 .deck {
   gap: 6px;
 }
@@ -3459,7 +3459,7 @@ body.rz-row * {
   }
 }
 
-/* com o painel vertical aberto o preview não pode ficar baixo demais (controles do painel cabem) */
+/* com o painel vertical aberto o preview nÃ£o pode ficar baixo demais (controles do painel cabem) */
 @media (min-width: 901px) {
   .studio.has-stage-h .stage-row.has-v {
     flex: 0 0 max(var(--stage-h), 330px);
@@ -3483,7 +3483,7 @@ body.rz-row * {
   }
 }
 
-/* ---- Tudo cabe na tela: o preview encolhe; barra, cena e miniaturas ficam sempre visíveis ---- */
+/* ---- Tudo cabe na tela: o preview encolhe; barra, cena e miniaturas ficam sempre visÃ­veis ---- */
 @media (min-width: 901px) {
 
   .studio .stage-wrap,
@@ -3593,7 +3593,7 @@ body.rz-row * {
   }
 }
 
-/* barra inferior não quebra em 2 linhas no desktop; em telas baixas fica compacta */
+/* barra inferior nÃ£o quebra em 2 linhas no desktop; em telas baixas fica compacta */
 @media (min-width: 1001px) {
   .studio .bottombar {
     flex-wrap: nowrap;
@@ -3709,7 +3709,7 @@ body.rz-row * {
   }
 }
 
-/* ---- Câmeras extras, ajustes e limpeza ---- */
+/* ---- CÃ¢meras extras, ajustes e limpeza ---- */
 .add-tile {
   flex: none;
   width: 150px;
@@ -3857,7 +3857,7 @@ body.rz-row * {
   margin-top: 4px;
 }
 
-/* botão do palco nas miniaturas compactas: rótulo curto e sem cortar */
+/* botÃ£o do palco nas miniaturas compactas: rÃ³tulo curto e sem cortar */
 .studio .tile .stage-btn .btn {
   white-space: nowrap;
 }
@@ -3881,7 +3881,7 @@ body.rz-row * {
 }
 
 /* =====================================================================
-   Evolução de layout — topbar enxuta, prontidão, cena segura e deck
+   EvoluÃ§Ã£o de layout â€” topbar enxuta, prontidÃ£o, cena segura e deck
    ===================================================================== */
 .ready-chip {
   gap: 6px;
@@ -4650,7 +4650,7 @@ body.rz-row * {
   outline: none;
 }
 
-/* Prontidão: cabe em janelas estreitas, sem cortar ações nem o X do topo */
+/* ProntidÃ£o: cabe em janelas estreitas, sem cortar aÃ§Ãµes nem o X do topo */
 .modal:has(.ready-modal) {
   width: min(600px, calc(100vw - 20px));
   max-width: calc(100vw - 20px);
@@ -4747,7 +4747,7 @@ body.rz-row * {
 
 @media (max-width: 900px) {
 
-  /* Cena segura continua no menu Ferramentas; libera espaço para o Vertical. */
+  /* Cena segura continua no menu Ferramentas; libera espaÃ§o para o Vertical. */
   .studio .topbar #btn-safe {
     display: none !important;
   }
@@ -4802,7 +4802,7 @@ body.rz-row * {
   }
 }
 
-/* Prontidão: painel no canto, sem overlay central nem alerta alarmista */
+/* ProntidÃ£o: painel no canto, sem overlay central nem alerta alarmista */
 #btn-ready #ready-score {
   display: none;
 }
@@ -5031,7 +5031,7 @@ body.rz-row * {
   }
 }
 
-/* Configuração da cartela da cena segura */
+/* ConfiguraÃ§Ã£o da cartela da cena segura */
 .modal:has(.safe-config) {
   width: min(780px, 96vw);
 }
@@ -5324,7 +5324,7 @@ body.rz-row * {
   cursor: pointer;
 }
 
-/* Multigravação (gravação separada de cada fonte) */
+/* MultigravaÃ§Ã£o (gravaÃ§Ã£o separada de cada fonte) */
 .oa-multi {
   gap: 6px;
   color: var(--text);
@@ -5488,7 +5488,7 @@ body.rz-row * {
   height: 34px;
 }
 
-/* Cada fonte da multigravação tem sua própria escolha de áudio */
+/* Cada fonte da multigravaÃ§Ã£o tem sua prÃ³pria escolha de Ã¡udio */
 .mr-item {
   display: flex;
   flex-direction: column;
@@ -5538,7 +5538,7 @@ body.rz-row * {
   padding: 0 6px;
 }
 
-/* Painel Rápido na barra superior e Multi-Rec dentro do Painel lateral */
+/* Painel RÃ¡pido na barra superior e Multi-Rec dentro do Painel lateral */
 .tools-toggle {
   display: inline-flex;
   align-items: center;
@@ -5597,7 +5597,7 @@ body.rz-row * {
   max-width: none;
 }
 
-/* Painel Rápido na barra superior e Multi-Rec dentro do Painel lateral */
+/* Painel RÃ¡pido na barra superior e Multi-Rec dentro do Painel lateral */
 .tools-toggle {
   display: inline-flex;
   align-items: center;
@@ -5675,11 +5675,11 @@ body.rz-row * {
   color: var(--text-1);
 }
 .lb-adv > summary::-webkit-details-marker { display: none; }
-.lb-adv > summary::after { content: '▾'; font-size: 11px; color: var(--text-2); margin-left: 4px; }
-.lb-adv[open] > summary::after { content: '▴'; }
+.lb-adv > summary::after { content: 'â–¾'; font-size: 11px; color: var(--text-2); margin-left: 4px; }
+.lb-adv[open] > summary::after { content: 'â–´'; }
 .lb-adv > summary small { margin-left: auto; font-weight: 500; font-size: 11.5px; color: var(--text-2); }
 .lb-adv-body { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
-/* ---------- Ajustes → Aceleração de vídeo (SoC/encoder) ---------- */
+/* ---------- Ajustes â†’ AceleraÃ§Ã£o de vÃ­deo (SoC/encoder) ---------- */
 .st-hw {
   display: flex;
   flex-direction: column;
@@ -5787,7 +5787,7 @@ button.plg-badge.upd:hover { background: hsl(45 95% 65% / .12); }
 .plg-empty { text-align: center; padding: 26px 14px; border: 1px dashed var(--line-strong); border-radius: 14px; display: flex; flex-direction: column; gap: 10px; align-items: center; }
 .plg-empty p { color: var(--text-2); font-size: 12.5px; max-width: 420px; }
 
-/* formulários */
+/* formulÃ¡rios */
 .plg-form, .plg-regras { display: flex; flex-direction: column; gap: 10px; }
 .plg-field { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; color: var(--text-2); }
 .plg-field > span { font-weight: 600; }
@@ -5831,7 +5831,7 @@ button.plg-badge.upd:hover { background: hsl(45 95% 65% / .12); }
 .plg-passos { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; color: var(--text-2); font-size: 12.5px; }
 .plg-passos b { color: var(--text-1); }
 
-/* ---------- Clareza dos plugins: risco, guia, consentimento, diagnóstico ---------- */
+/* ---------- Clareza dos plugins: risco, guia, consentimento, diagnÃ³stico ---------- */
 .plg-risco { display: inline-block; font: 700 10px/1.6 Inter, system-ui, sans-serif; text-transform: uppercase; letter-spacing: .04em; padding: 1px 7px; border-radius: 999px; white-space: nowrap; }
 .plg-risco.baixo { color: #5bd6a0; background: rgba(61, 220, 151, .12); border: 1px solid rgba(61, 220, 151, .28); }
 .plg-risco.medio { color: #ffcc66; background: rgba(255, 204, 102, .12); border: 1px solid rgba(255, 204, 102, .3); }
@@ -5867,7 +5867,7 @@ button.plg-badge.upd:hover { background: hsl(45 95% 65% / .12); }
 .plg-passos { margin: 6px 0 10px; padding-left: 20px; display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; line-height: 1.45; }
 .plg-passos li { color: var(--text-2); }
 
-/* ---------- PIP (Libras): botão do topo e seletor de canto ---------- */
+/* ---------- PIP (Libras): botÃ£o do topo e seletor de canto ---------- */
 .pip-top { white-space: nowrap; }
 .pip-top.active { border-color: var(--accent); background: var(--accent-soft); color: var(--text-0); }
 .pip-pos { display: flex; gap: 6px; }
@@ -5875,3 +5875,293 @@ button.plg-badge.upd:hover { background: hsl(45 95% 65% / .12); }
 @media (max-width: 900px) { .pip-top { display: none; } }
 .acc-tools{display:flex;gap:6px;justify-content:flex-end;margin:0 0 8px}
 .acc-tools .btn{font-size:11px;height:26px;padding:0 8px}
+.add-tile .add-ico svg { width: 24px; height: 24px; display: block; }
+.add-tile.add-screen .add-ico { color: hsl(210 95% 68%); }
+.add-tile.add-screen.sharing { border-color: hsl(150 65% 45%); background: hsl(150 60% 30% / .12); }
+
+/* ---------- Dock do OBS / janelas estreitas (<=1100px) ----------
+   O dock do OBS costuma ficar entre 700 e 1000px. A topbar tem muitos
+   botoes com flex:none e estourava para a direita (Gravar/Sair cortados).
+   Aqui a topbar passa a quebrar em duas linhas e o palco cede a altura. */
+@media (max-width: 1100px) {
+  .studio { grid-template-rows: auto minmax(0, 1fr) auto; }
+  .topbar {
+    flex-wrap: wrap;
+    min-height: 56px;
+    height: auto;
+    padding: 6px 10px;
+    gap: 6px 10px;
+    align-content: center;
+  }
+  .topbar .spacer { display: none; }
+  .topbar > div:nth-child(2) { min-width: 0; flex: 1 1 140px; }
+  .topbar .title { max-width: 100%; }
+  .topbar > .safe-top-grp { margin-left: 0; padding-left: 0; border-left: 0; }
+  .topbar > #btn-tools,
+  .topbar > #btn-panel { border-left: 0; padding-left: 0; }
+  .topbar > .oa-rec { margin-left: 0; padding-left: 0; border-left: 0; }
+}
+
+@media (max-width: 700px) {
+  .studio .bottombar {
+    overflow-x: auto;
+    justify-content: flex-start;
+    scrollbar-width: thin;
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+  .studio .bottombar .ctrl { flex: none; }
+  .studio .ctrl { gap: 3px; font-size: 10.5px; }
+}
+
+/* ===== Dock compacto do OBS (<=1000px): trilho de menus SEMPRE visivel =====
+   O estudio inicia em "side-mini" (trilho de icones). Antes, a regra mobile
+   transformava o painel em gaveta escondida e o trilho sumia. Aqui o trilho
+   continua fixo a direita (72px) e o conteudo abre em flyout por cima do palco. */
+@media (max-width: 1000px) {
+  .studio.side-mini {
+    grid-template-columns: minmax(0, 1fr) 72px;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+  .studio.side-mini .side {
+    display: flex;
+    position: relative;
+    left: auto;
+    right: auto;
+    bottom: auto;
+    height: auto;
+    min-height: 0;
+    transform: none;
+    visibility: visible;
+    border-left: 1px solid var(--line);
+    border-top: 0;
+    border-radius: 0;
+    box-shadow: none;
+    z-index: 5;
+    grid-row: 2 / 4;
+    grid-column: 2;
+  }
+  .studio.side-mini .rz-side { display: none; }
+  .studio.side-mini .side-head { justify-content: center; padding: 8px 0 2px; gap: 2px; }
+  .studio.side-mini .side-title,
+  .studio.side-mini .side-cur-badge,
+  .studio.side-mini .side-quick-strip,
+  .studio.side-mini #btn-detach { display: none; }
+  .studio.side-mini .grp-tabs {
+    grid-template-columns: 1fr;
+    gap: 3px;
+    padding: 4px 5px;
+    border-bottom: 0;
+    overflow: visible;
+  }
+  .studio.side-mini .grp {
+    flex-direction: column;
+    min-height: 52px;
+    padding: 6px 2px;
+    gap: 3px;
+    font-size: 9px;
+  }
+  .studio.side-mini .grp svg { width: 19px; height: 19px; }
+  .studio.side-mini .side-body {
+    display: flex;
+    flex-direction: column;
+    position: fixed;
+    top: 8px;
+    bottom: 8px;
+    right: 80px;
+    left: 8px;
+    width: auto;
+    border-radius: 12px;
+    border: 1px solid var(--line-strong);
+    background: var(--bg-1);
+    overflow: hidden;
+    box-shadow: -30px 0 80px -30px hsl(240 60% 2% / .9), 0 24px 60px -24px hsl(240 60% 2% / .85);
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transform: translateX(14px) scale(.985);
+    transform-origin: right center;
+    transition: opacity .16s, transform .2s var(--ease), visibility 0s .2s;
+    z-index: 70;
+  }
+  .studio.side-mini.side-fly .side-body {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transform: none;
+    transition: opacity .16s, transform .2s var(--ease);
+  }
+  .studio.side-mini .side-fly-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 10px 10px 8px 14px;
+    border-bottom: 1px solid var(--line);
+  }
+  .studio.side-mini .side-fly-head strong { flex: 1; min-width: 0; font: 700 14px var(--display); }
+  .studio.side-mini.panel-open::after { display: none; }
+  .studio.side-mini .bottombar { grid-column: 1 / 2; }
+}
+
+/* ===== Topbar/bottombar mais compactos no dock estreito ===== */
+@media (max-width: 700px) {
+  .studio .topbar { gap: 4px 6px; padding: 4px 6px; }
+  .studio .topbar .btn { padding: 5px 7px; font-size: 11.5px; }
+  .studio .topbar #btn-vertical,
+  .studio .topbar #btn-pip,
+  .studio .topbar #btn-autoplay,
+  .studio .topbar .ready-chip,
+  .studio .topbar .safe-top-grp,
+  .studio .topbar #btn-ndi,
+  .studio .topbar #btn-whatsapp,
+  .studio .topbar #btn-cameras,
+  .studio .topbar #btn-audio,
+  .studio .topbar #btn-ptz,
+  .studio .topbar #btn-intercom-mini,
+  .studio .topbar #btn-remote,
+  .studio .topbar [data-fs="studio"],
+  .studio .topbar #btn-multirec,
+  .studio .topbar #btn-replay,
+  .studio .topbar #studio-lang { display: none !important; }
+  .studio .topbar .mode-pill span,
+  .studio .topbar #btn-tools .tools-lbl,
+  .studio .topbar #btn-tools .tools-chev { display: none; }
+  .studio.side-mini .topbar #btn-panel { display: none !important; }
+  .studio .bottombar { gap: 2px; padding: 5px 4px; }
+  .studio .bottombar .ctrl { min-width: 0; flex: 1 1 0; padding: 3px 2px; gap: 2px; font-size: 9.5px; }
+  .studio .bottombar .ctrl .ctrl-ico { width: 30px; height: 30px; }
+  .studio .bottombar .ctrl span:not(.ctrl-ico) { font-size: 9px; line-height: 1.05; }
+  .studio .bottombar .ctrl-sep { display: none; }
+}
+
+/* Dock muito estreito (<=640px): barra inferior so com icones, sem cortar. */
+@media (max-width: 640px) {
+  .studio .bottombar { gap: 1px; padding: 5px 3px; }
+  .studio .bottombar .ctrl { flex: 1 1 0; min-width: 0; padding: 2px 1px; gap: 0; }
+  .studio .bottombar .ctrl > span:not(.ctrl-ico) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .studio .bottombar .ctrl .ctrl-ico { width: 28px; height: 28px; }
+}
+
+/* Forca a compactacao da barra inferior no dock estreito (vence modulos posteriores). */
+@media (max-width: 700px) {
+  .studio .bottombar { gap: 1px !important; padding: 5px 3px !important; }
+  .studio .bottombar .ctrl { flex: 1 1 0 !important; min-width: 0 !important; padding: 2px 1px !important; gap: 0 !important; }
+  .studio .bottombar .ctrl .ctrl-ico { width: 28px !important; height: 28px !important; }
+  .studio .bottombar .ctrl > span:not(.ctrl-ico) {
+    position: absolute !important;
+    width: 1px !important;
+    height: 1px !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    overflow: hidden !important;
+    clip: rect(0 0 0 0) !important;
+    white-space: nowrap !important;
+  }
+  .studio .bottombar .ctrl-sep { display: none !important; }
+}
+
+/* Dock medio (<=1100px): esconde acoes secundarias para a topbar caber em UMA linha.
+   As mesmas acoes continuam acessiveis em Recursos / Painel. */
+@media (max-width: 1100px) {
+  .studio .topbar #btn-vertical,
+  .studio .topbar #btn-pip,
+  .studio .topbar #btn-autoplay,
+  .studio .topbar .ready-chip,
+  .studio .topbar .safe-top-grp,
+  .studio .topbar #btn-ndi,
+  .studio .topbar #btn-whatsapp,
+  .studio .topbar #btn-cameras,
+  .studio .topbar #btn-audio,
+  .studio .topbar #btn-ptz,
+  .studio .topbar #btn-intercom-mini,
+  .studio .topbar #btn-remote,
+  .studio .topbar [data-fs="studio"],
+  .studio .topbar #btn-multirec,
+  .studio .topbar #btn-replay { display: none !important; }
+  .studio.side-mini .topbar #btn-panel { display: none !important; }
+}
+
+/* Menu Recursos nunca sai da tela no dock estreito. */
+.tools-menu {
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+}
+
+/* Botao fixo "OBS" na navbar: envia o PGM para o OBS a qualquer momento. */
+.studio .topbar .send-obs-top {
+  border-color: hsl(158 70% 40% / .55) !important;
+  color: #d9ffe7 !important;
+  background: linear-gradient(180deg, hsl(158 60% 24% / .55), hsl(158 60% 14% / .55)) !important;
+}
+.studio .topbar .send-obs-top:hover { filter: brightness(1.14); }
+.studio .topbar .send-obs-top .send-obs-lbl { font-weight: 800; letter-spacing: .02em; }
+@media (max-width: 700px) {
+  .studio .topbar .send-obs-top { padding: 5px 7px; }
+  .studio .topbar .send-obs-top .send-obs-lbl { display: none; }
+}
+/* No trilho de icones, o X de fechar gaveta nao deve cobrir o primeiro item. */
+.studio.side-mini .side-drawer-close { display: none !important; }
+
+/* Dock estreito: PGM nunca passa da largura da coluna e deck (GCs/videos) mais baixo. */
+@media (max-width: 1000px) {
+  .studio .stage-wrap { padding: 8px 8px 6px !important; gap: 10px !important; }
+  .studio .stage-row { min-width: 0 !important; min-height: 0 !important; }
+  .studio .stage-row .program-box { min-width: 0 !important; min-height: 0 !important; overflow: hidden !important; }
+  .studio .program { max-height: 100% !important; }
+
+  #gcbar.deck { gap: 4px !important; padding: 4px !important; }
+  .studio .deck-sec { min-height: 30px !important; padding: 2px 5px !important; }
+  .studio .deck-lbl { font-size: 8px !important; padding: 1px 4px !important; }
+  .studio .deck .btn.sm { height: 24px !important; min-height: 24px !important; padding: 0 6px !important; font-size: 10.5px !important; }
+  .studio .deck .btn.sm.icon { width: 24px !important; }
+  .studio .deck-sel,
+  .studio .gc-sel { height: 24px !important; min-height: 24px !important; font-size: 10.5px !important; }
+  .studio .deck-gc-body,
+  .studio .deck-media-body { gap: 4px !important; }
+  .studio .deck .dm-prog { height: 10px !important; }
+  .studio .deck .dm-time { font-size: 9.5px !important; min-width: 44px !important; }
+  .studio .deck-clear { height: 26px !important; min-height: 26px !important; padding: 0 8px !important; font-size: 10.5px !important; }
+
+  .studio .qscenes { gap: 4px; }
+  .studio .qscenes .qs { height: 22px; min-height: 22px; padding: 0 6px; font-size: 10.5px; }
+  .studio .qscenes .qs span { display: none; }
+  .studio .layouts { gap: 5px; }
+  .studio .layout-btn { width: 42px; height: 27px; }
+  .studio .backstage { padding: 2px 4px 6px !important; gap: 6px !important; }
+}
+
+/* Forca o PGM a respeitar a largura da coluna no dock (flex item com min-content). */
+@media (max-width: 1000px) {
+  .studio .stage-row > .program-box {
+    flex: 1 1 0% !important;
+    width: 0 !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+  }
+  .studio .stage-row > .program-box > .program {
+    width: min(100cqw, calc(100cqh * 16 / 9)) !important;
+    max-width: 100% !important;
+    max-height: 100% !important;
+  }
+}
+
+/* Botao "Atualizar" do plugin no dock do OBS. */
+.studio .topbar .update-obs {
+  border-color: hsl(42 90% 52% / .55) !important;
+  color: #ffe7b0 !important;
+  background: linear-gradient(180deg, hsl(42 80% 26% / .6), hsl(42 80% 14% / .6)) !important;
+  font-weight: 800;
+}
+.studio .topbar .update-obs:hover { filter: brightness(1.12); }
+@media (max-width: 700px) {
+  .studio .topbar .update-obs { padding: 5px 7px; font-size: 11.5px; }
+}

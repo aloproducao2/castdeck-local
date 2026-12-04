@@ -85,7 +85,7 @@ export class Tunnel extends EventEmitter {
       } else {
         cmd = 'ssh';
         args = [
-          '-T', '-o', 'StrictHostKeyChecking=no', '-o', `UserKnownHostsFile=${NULL_DEVICE}`,
+          '-T', '-o', 'StrictHostKeyChecking=no', '-o', `UserKnownHostsFile=${NULL_DEVICE}`, 
           '-o', 'ServerAliveInterval=20', '-o', 'ServerAliveCountMax=3',
           '-R', `80:127.0.0.1:${port}`, 'nokey@localhost.run',
         ];

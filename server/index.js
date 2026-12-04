@@ -34,6 +34,8 @@ import { PollHub } from './polls.js';
 import { MsgHub } from './messages.js';
 import { RaffleHub } from './raffles.js';
 import { Updater } from './updater.js';
+import { mountObsBridge } from './obs-bridge.js';
+import { mountObsUpdate } from './obs-update.js';
 import { WhatsAppService } from './whatsapp.js';
 import { Ytdlp } from './ytdlp.js';
 import { DskHost } from './dsk.js';
@@ -247,6 +249,12 @@ process.on('uncaughtException', (e) => console.error('[uncaughtException]', e?.s
   // Painel e estúdio: só no próprio PC. Convidados só acessam /join.
   app.get(['/', '/index.html'], localOnly, (req, res) => res.sendFile(path.join(PUBLIC, 'index.html')));
   app.get('/studio/:id', localOnly, (req, res) => res.sendFile(path.join(PUBLIC, 'studio.html')));
+  // Dock do OBS: abre o estúdio do CastDeck (cria o primeiro se não existir).
+  app.get('/obs-studio', localOnly, (req, res) => {
+    let s = (store.listStudios() || [])[0];
+    if (!s) s = store.createStudio('OBS');
+    res.redirect(`/studio/${s.id}?obs=1`);
+  });
   app.get(['/replay', '/replay.html'], localOnly, (req, res) => res.sendFile(path.join(PUBLIC, 'replay.html')));
   app.get(['/pad', '/pad.html'], localOnly, (req, res) => res.sendFile(path.join(PUBLIC, 'pad.html')));
   app.get('/join/:id', (req, res) => res.sendFile(path.join(PUBLIC, 'join.html')));
@@ -433,6 +441,10 @@ process.on('uncaughtException', (e) => console.error('[uncaughtException]', e?.s
       bg: typeof cc.bg === 'number' ? cc.bg : 0.72,
       lines: Math.max(1, Math.min(3, Number(cc.lines) || 2)),
       upper: !!cc.upper,
+      style: cc.style || 'default',
+      font: cc.font || 'inter',
+      anim: cc.anim || 'none',
+      accent: cc.accent || '#ffe14d',
       appear: cc.appear || 'word',
       delay: typeof cc.delay === 'number' ? cc.delay : 0.6,
       wordMs: typeof cc.wordMs === 'number' ? cc.wordMs : 170,
@@ -445,6 +457,11 @@ process.on('uncaughtException', (e) => console.error('[uncaughtException]', e?.s
   api.use(localOnly);
   api.use(apiOriginGuard);
   api.use(apiWriteLimit);
+
+  // Ponte OBS (integração via plugin): cenas/fontes e PGM por obs-websocket.
+  mountObsBridge(api);
+  // Atualizador semiautomático do plugin (GitHub Releases).
+  mountObsUpdate(api);
 
   // Pad de efeitos sonoros: lista os samples pré-instalados em public/sounds/pad/
   api.get('/pad-sounds', async (req, res) => {

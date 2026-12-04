@@ -14,6 +14,7 @@ const DEFAULTS = {
   lang: 'auto',
   langPinned: false, // false = ainda usa o padrão automático; vira true quando o operador escolhe um idioma
   target: '', // '' = desligado; 'auto' = EN↔PT; senão código de destino
+  translationDelay: 0.08, // segundos de espera antes de traduzir (modo tradução)
   mode: 'orig', // orig | both | en (com target: link, ou só tradução na tela)
   model: 'nemotron',
   modelPinned: false, // false = ainda usa o padrão; vira true quando o operador escolhe outro modelo
@@ -29,6 +30,10 @@ const DEFAULTS = {
   wordMs: 170, // ms por palavra no modo word (leitura confortável)
   live: false, // legado: antigo "mostrar parcial ao vivo"
   upper: false, // tudo em MAIÚSCULAS (comum em legenda de TV; lê melhor de longe)
+  style: 'default', // preset visual (CC_STYLES); default mantém o visual atual
+  font: 'inter', // fonte do preset/ajuste fino
+  anim: 'none', // animação do preset/ajuste fino
+  accent: '#ffe14d', // cor de destaque (karaokê, pop, TikTok)
   prompt: '',
   who: 'off', // off (padrão) | auto | always — mostrar o nome de quem fala
   whoWhen: 'both', // both | final | partial — em que momento rotular
@@ -62,6 +67,26 @@ const MODES = [
 ];
 const targetLabel = (code) => (code === 'auto' ? 'PT/EN' : LANGUAGE_NAMES[code] || code.toUpperCase());
 
+const CC_FONTS = {
+  inter: { label: 'Inter', css: 'Inter, "Segoe UI", sans-serif' },
+  outfit: { label: 'Outfit (display)', css: 'Outfit, Inter, sans-serif' },
+  impact: { label: 'Impact', css: 'Impact, "Arial Black", sans-serif' },
+  arial: { label: 'Arial Black', css: '"Arial Black", Arial, sans-serif' },
+  georgia: { label: 'Georgia', css: 'Georgia, "Times New Roman", serif' },
+  mono: { label: 'Mono', css: '"Courier New", Consolas, monospace' },
+  trebuchet: { label: 'Trebuchet', css: '"Trebuchet MS", Arial, sans-serif' },
+};
+const CC_ANIMS = [
+  ['none', 'Sem animação (padrão)'],
+  ['karaoke', 'Karaokê (destaque)'],
+];
+// Presets inspirados nos estilos de legenda de editores tipo OpusClip.
+// O primeiro é o visual atual do CastDeck e permanece o padrão.
+const CC_STYLES = {
+  default: { label: 'CastDeck', hint: 'Atual', font: 'inter', anim: 'none', accent: '#ffe14d' },
+  karaoke: { label: 'Karaokê', hint: 'Destaque', font: 'inter', anim: 'karaoke', size: 'm', color: '#ffffff', bgColor: '#000000', bg: 0.72, upper: false, accent: '#ffe14d' },
+};
+
 export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, studioId, copyText, saveStudio, qrSvg, onAudioUi }) {
   const cfg = () => {
     const saved = S.brand.cc || {};
@@ -74,6 +99,9 @@ export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, s
       delete c.pos;
     }
     if (c.model === 'qualidade' || c.model === 'maximo') c.model = 'preciso'; // nome antigo do nível mais preciso
+    // Tradutor desligado = sem target; nunca deixa um modo de tradução órfão.
+    if (!c.target && c.mode !== 'orig') c.mode = 'orig';
+    if (c.style !== 'default' || c.anim !== 'none') { c.style = 'default'; c.anim = 'none'; c.font = 'inter'; }
     // Padrão novo: Nemotron. Configurações antigas que nunca escolheram um modelo explicitamente
     // (ficaram no antigo padrão "equilibrado") migram uma vez; escolhas explícitas são preservadas.
     if (!saved.modelPinned && (!saved.model || saved.model === 'equilibrado')) c.model = 'nemotron';
@@ -89,6 +117,11 @@ export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, s
   comp.cc = view;
   let ws = null;
   let wsRetry = 0;
+  let engineQueue = Promise.resolve();
+  const enqueueEngine = (fn) => { const p = engineQueue.then(fn, fn); engineQueue = p.catch(() => {}); return p; };
+  let lastSpeechAt = 0;
+  let engineStartedAt = 0;
+  let statusTick = 0;
   let node = null; // AudioWorkletNode da captura
   let sink = null;
   let status = { status: 'off', available: true, models: {} };
@@ -105,12 +138,45 @@ export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, s
   let partialWords = [];
   let partialShown = 0;
   let partialWho = '';
+  let partialWordMs = 110;
+  let lastPartialTick = 0;
   const partialTimer = setInterval(tickPartial, 110);
 
   function applyView() {
     const c = cfg();
     view.show = !!(c.engine && c.show);
-    view.style = { size: c.size, posH: c.posH, posV: c.posV, color: c.color, bgColor: c.bgColor, lines: c.lines, bg: c.bg, live: c.appear === 'word' || c.appear === 'live', upper: c.upper };
+    view.style = { size: c.size, posH: c.posH, posV: c.posV, color: c.color, bgColor: c.bgColor, lines: c.lines, bg: c.bg, live: c.appear === 'word' || c.appear === 'live', upper: c.upper, style: c.style, font: c.font, fontCss: ccFontCss(c.font), anim: c.anim, accent: c.accent };
+  }
+
+  const defaultTarget = () => (/^en/i.test(cfg().lang || '') ? 'pt' : 'en');
+  function clearCaptionView() {
+    reveal = null;
+    partialWords = [];
+    partialShown = 0;
+    partialWho = '';
+    finals = [];
+    lastFinal = { pt: '', en: '', enLang: '' };
+    view.text = '';
+    view.items = [];
+    view.partial = '';
+    view.t = performance.now();
+    paintLast();
+  }
+  const ccFontCss = (id) => (CC_FONTS[id] || CC_FONTS.inter).css;
+  function applyCaptionStyle(id) {
+    const preset = CC_STYLES[id];
+    if (!preset) return;
+    const c = cfg();
+    c.style = id;
+    for (const k of ['font', 'anim', 'accent', 'size', 'color', 'bgColor', 'bg', 'upper']) {
+      if (preset[k] !== undefined) c[k] = preset[k];
+    }
+    saveStudio?.();
+  }
+  function markCaptionCustom() {
+    const c = cfg();
+    c.style = 'custom';
+    saveStudio?.();
   }
 
   // padrão do CC por tipo de canal do mixer: microfone do host, convidados e câmeras com áudio = sim;
@@ -215,6 +281,7 @@ export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, s
     }
     if (m.type === 'vad') {
       speaking = m.speech;
+      if (speaking) lastSpeechAt = Date.now();
       $('#cc-vad')?.classList.toggle('on', speaking);
       return;
     }
@@ -245,11 +312,13 @@ export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, s
       }
       if (!m.text) return;
       const who = whoFor(m, 'final');
+      // Mesmo comportamento da legenda sem tradução: "ao vivo" entra direto;
+      // palavra/frase inteira usa a revelação normal.
       if (c.appear === 'word' || c.appear === 'line') {
         const words = m.text.split(/\s+/).filter(Boolean);
+        if (!words.length) return;
         partialWords = [];
         partialShown = 0;
-        if (!words.length) return;
         reveal = {
           words,
           shown: 0,
@@ -267,20 +336,25 @@ export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, s
     }
   }
 
-  function feedPartial(text, who = '') {
+  function feedPartial(text, who = '', wordMs = 110) {
     partialWho = String(who || '').trim();
     partialWords = String(text || '').split(/\s+/).filter(Boolean);
+    partialWordMs = Math.max(80, Number(wordMs) || 110);
     // se o texto encolheu (correção), não volta atrás na exibição além do que já foi mostrado
     partialShown = Math.min(partialShown, partialWords.length);
     tickPartial();
   }
 
   function tickPartial() {
+    const now = performance.now();
+    if (now - lastPartialTick < partialWordMs) return;
+    lastPartialTick = now;
     if (partialShown < partialWords.length) {
       partialShown++;
       const body = partialWords.slice(0, partialShown).join(' ');
       view.partial = partialWho ? `${partialWho}: ${body}` : body;
       view.t = performance.now();
+      lastSpeechAt = Date.now();
       paintLast();
     }
   }
@@ -300,6 +374,7 @@ export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, s
     view.text = finals.slice(-2).join(' ');
     view.items = [...view.items, { id, text: shown }].slice(-6);
     view.t = performance.now();
+    lastSpeechAt = Date.now();
     paintLast();
   }
 
@@ -321,8 +396,10 @@ export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, s
   // ---------- áudio ----------
   async function startAudio() {
     const mixer = getMixer();
-    if (!mixer || node) return;
+    if (!mixer) throw new Error('O mixer de áudio ainda não está pronto. Abra o estúdio/áudio e tente de novo.');
+    if (node) return;
     const ctx = mixer.ctx;
+    if (ctx.state === 'suspended') await ctx.resume();
     await ctx.audioWorklet.addModule('/js/studio/caption-worklet.js');
     node = new AudioWorkletNode(ctx, 'castdeck-caption-tap', { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1, channelCountMode: 'explicit' });
     node.port.onmessage = (e) => {
@@ -352,21 +429,31 @@ export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, s
   // ---------- ligar / desligar ----------
   async function startEngine() {
     const c = cfg();
+    // Espera as fontes carregarem para a quebra de linha não mudar entre o primeiro
+    // start e os seguintes (o canvas mede com a fonte de fallback até carregar).
+    try { await document.fonts?.ready; } catch {}
+    comp._ccWrapKey = '';
+    comp._ccWrap?.clear?.();
+    if (c.mode === 'en' && !c.target) c.mode = 'orig';
     connect();
     try {
       await startAudio();
     } catch (e) {
+      stopAudio();
       toast('Não foi possível capturar o áudio para a legenda: ' + e.message, 'err');
       return false;
     }
     try {
-      status = await api('/caption/start', { method: 'POST', body: { studioId, model: c.model, lang: c.lang, mode: c.mode, prompt: c.prompt } });
+      status = await api('/caption/start', { method: 'POST', body: { studioId, model: c.model, lang: c.lang, mode: c.mode, target: c.target, translationDelay: c.translationDelay, prompt: c.prompt } });
     } catch (e) {
+      stopAudio();
       toast(e.message, 'err');
       status = { ...status, status: 'error', error: e.message };
       paintStatus();
       return false;
     }
+    engineStartedAt = Date.now();
+    lastSpeechAt = 0;
     paintStatus();
     return true;
   }
@@ -383,6 +470,8 @@ export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, s
     view.text = '';
     view.items = [];
     view.partial = '';
+    engineStartedAt = 0;
+    lastSpeechAt = 0;
     try {
       status = await api('/caption/stop', { method: 'POST' });
     } catch {}
@@ -393,7 +482,10 @@ export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, s
     Object.assign(cfg(), patch);
     applyView();
     saveStudio();
-    if (restart && cfg().engine) await startEngine();
+    if (restart) {
+      clearCaptionView();
+      if (cfg().engine) await startEngine();
+    }
     onAudioUi?.();
   }
 
@@ -405,7 +497,11 @@ export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, s
     const st = status.status;
     if (st === 'downloading') return ['wait', `Baixando o modelo… ${status.download?.progress ?? 0}%`];
     if (st === 'starting') return ['wait', 'Iniciando o reconhecedor…'];
-    if (st === 'running') return ['ok', `Ouvindo${status.lastMs ? ` · ${status.lastMs} ms por frase` : ''}`];
+    if (st === 'running') {
+      const since = lastSpeechAt || engineStartedAt;
+      if (since && Date.now() - since > 20000) return ['wait', 'Ouvindo — nenhuma fala detectada. Confira o microfone/CC.'];
+      return ['ok', `Ouvindo${status.lastMs ? ` · ${status.lastMs} ms por frase` : ''}`];
+    }
     if (st === 'error') return ['err', status.error || 'Erro no reconhecedor'];
     return ['wait', 'Conectando…'];
   }
@@ -425,6 +521,8 @@ export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, s
     if (v) v.textContent = String(status.viewers ?? 0);
     const sw = $('#cc-engine');
     if (sw && sw.checked !== cfg().engine) sw.checked = cfg().engine;
+    const retry = $('#cc-retry');
+    if (retry) retry.hidden = !(cfg().engine && (status.status === 'error' || status.status === 'off'));
     clearInterval(pollT);
     if (cfg().engine && ['downloading', 'starting'].includes(status.status)) {
       pollT = setInterval(async () => {
@@ -524,8 +622,11 @@ export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, s
     const h = c.bgColor.replace('#', '');
     const [r, g, b] = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) || 0);
     el.style.color = c.color;
+    el.style.fontFamily = ccFontCss(c.font);
     el.style.textTransform = c.upper ? 'uppercase' : 'none';
     el.style.background = `rgba(${r},${g},${b},${c.bg})`;
+    el.style.setProperty('--cc-accent', c.accent || '#ffe14d');
+    el.dataset.ccAnim = c.anim || 'none';
   }
 
   function render() {
@@ -533,12 +634,21 @@ export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, s
     if (!p) return;
     const c = cfg();
     const opt = (list, v) => list.map(([k, l]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${l}</option>`).join('');
+    const styleCards = Object.entries(CC_STYLES).map(([id, st]) => {
+      const sampleBg = (st.bgColor || c.bgColor || '#000000');
+      const sampleA = st.bg === undefined ? c.bg : st.bg;
+      const h = sampleBg.replace('#', '');
+      const rgb = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) || 0);
+      const font = ccFontCss(st.font || c.font);
+      return '<button type="button" class="cc-style ' + (c.style === id ? 'on' : '') + '" data-ccstyle="' + id + '" style="--sf:' + esc(font) + ';--sc:' + (st.color || c.color) + ';--sa:' + (st.accent || c.accent) + ';--sbg:rgba(' + rgb.join(',') + ',' + sampleA + ');"><span>Aa</span><b>' + esc(st.label) + '</b><small>' + esc(st.hint || '') + '</small></button>';
+    }).join('');
     const models = status.models && Object.keys(status.models).length ? status.models : { equilibrado: { label: 'Equilibrado (recomendado)' }, preciso: { label: 'Preciso' }, leve: { label: 'Básico' } };
     p.innerHTML = `
       <div class="cc-panel">
         <section class="cc-card cc-main">
           <label class="check cc-master"><span><strong>Legenda ao vivo</strong><small>Reconhece a fala no próprio PC (sem internet)</small></span><span class="switch"><input type="checkbox" id="cc-engine" ${c.engine ? 'checked' : ''}><span></span></span></label>
           <div class="cc-status" id="cc-status"><i id="cc-vad" title="Acende quando alguém está falando"></i><span></span></div>
+          <button class="btn sm ghost" id="cc-retry" hidden>Reiniciar legenda</button>
           <div class="cc-last" id="cc-last"></div>
         </section>
 
@@ -579,6 +689,7 @@ export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, s
           <label class="field"><span>Idioma da fala</span><select class="input" id="cc-lang">${opt(LANGS, c.lang)}</select></label>
           <label class="field"><span>Traduzir para</span><select class="input" id="cc-target">${opt(TARGETS, c.target)}</select></label>
           <label class="field"><span>Modo da tradução</span><select class="input" id="cc-mode" ${c.target ? '' : 'disabled'}>${opt(MODES, c.mode)}</select></label>
+          <label class="field cc-delay-row"><span>Delay da tradução</span><input type="range" id="cc-trdelay" min="0" max="1.5" step="0.05" value="${c.translationDelay}"><b id="cc-trdelay-v">${Number(c.translationDelay).toFixed(1)}s</b></label>
           <p class="hint">Tradução online (Google Translate): o texto final é enviado para o serviço de tradução. Sem internet, a legenda original continua funcionando.</p>
           <label class="field"><span>Palavras do programa <small>(nomes, marcas, termos — ajuda a acertar a grafia)</small></span><input class="input" id="cc-prompt" maxlength="300" placeholder="Ex.: CastDeck, Miguel Kallemback, Flamengo" value="${esc(c.prompt)}"></label>`)}
 
@@ -603,17 +714,29 @@ export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, s
       const el = p.querySelector(id);
       if (el) el[ev] = fn;
     };
-    on('#cc-engine', 'onchange', async (e) => {
-      await setCfg({ engine: e.target.checked });
-      if (e.target.checked) {
-        const ok = await startEngine();
-        if (!ok) {
-          await setCfg({ engine: false });
-          e.target.checked = false;
+    on('#cc-engine', 'onchange', (e) => {
+      const checked = e.target.checked;
+      e.target.disabled = true;
+      // Serializa ligar/desligar: o reconhecedor não pode receber start/stop
+      // concorrentes quando o operador clica várias vezes rápido.
+      enqueueEngine(async () => {
+        await setCfg({ engine: checked });
+        if (checked) {
+          const ok = await startEngine();
+          if (!ok) {
+            await setCfg({ engine: false });
+            e.target.checked = false;
+          }
+        } else {
+          await stopEngine();
         }
-      } else await stopEngine();
-      onAudioUi?.();
+      }).finally(() => {
+        e.target.disabled = false;
+        onAudioUi?.();
+        paintStatus();
+      });
     });
+    on('#cc-retry', 'click', () => enqueueEngine(async () => { if (!cfg().engine) await setCfg({ engine: true }); await startEngine(); }).finally(paintStatus));
     on('#cc-show', 'onchange', (e) => setCfg({ show: e.target.checked }));
     on('#cc-link', 'onchange', async (e) => {
       if (e.target.checked) linkRetryN = 0;
@@ -624,15 +747,34 @@ export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, s
     on('#cc-lang', 'onchange', (e) => setCfg({ lang: e.target.value, langPinned: true }, { restart: true }));
     on('#cc-target', 'onchange', (e) => {
       const target = e.target.value;
-      const mode = target && cfg().mode === 'orig' ? 'both' : cfg().mode;
+      const mode = target ? (cfg().mode === 'orig' ? 'both' : cfg().mode) : 'orig';
       setCfg({ target, mode }, { restart: true }).then(() => render());
     });
-    on('#cc-mode', 'onchange', (e) => setCfg({ mode: e.target.value }, { restart: true }));
+    on('#cc-mode', 'onchange', (e) => {
+      const mode = cfg().target ? e.target.value : 'orig';
+      setCfg({ mode }, { restart: true }).then(render);
+    });
     on('#cc-model', 'onchange', (e) => setCfg({ model: e.target.value, modelPinned: true }, { restart: true }).then(paintStatus));
     on('#cc-who', 'onchange', (e) => { const w = e.target.value; cfg().who = w; $('#cc-whowhen-wrap')?.toggleAttribute('hidden', w === 'off'); saveStudio?.(); });
     on('#cc-whowhen', 'onchange', (e) => { cfg().whoWhen = e.target.value; saveStudio?.(); });
+    on('#cc-trdelay', 'oninput', (e) => {
+      const v = (+e.target.value).toFixed(1);
+      const b = p.querySelector('#cc-trdelay-v');
+      if (b) b.textContent = v + 's';
+    });
+    on('#cc-trdelay', 'onchange', (e) => setCfg({ translationDelay: +e.target.value }, { restart: true }));
     on('#cc-prompt', 'onchange', (e) => setCfg({ prompt: e.target.value.trim() }, { restart: true }));
-    on('#cc-size', 'onchange', (e) => setCfg({ size: e.target.value }));
+    on('#cc-size', 'onchange', (e) => { setCfg({ size: e.target.value }); markCaptionCustom(); });
+    on('#cc-lines', 'onchange', (e) => setCfg({ lines: +e.target.value }));
+    on('#cc-bg', 'onchange', (e) => setCfg({ bg: +e.target.value }));
+    on('#cc-appear', 'onchange', (e) => { setCfg({ appear: e.target.value }); render(); });
+    on('#cc-delay', 'oninput', (e) => {
+      const v = (+e.target.value).toFixed(1);
+      const b = p.querySelector('#cc-delay-v');
+      if (b) b.textContent = v + 's';
+      setCfg({ delay: +e.target.value });
+    });
+
     p.querySelectorAll('details.cc-acc').forEach((d) =>
       d.addEventListener('toggle', () => {
         const ids = [...p.querySelectorAll('details.cc-acc[open]')].map((x) => x.dataset.sec);
@@ -654,6 +796,7 @@ export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, s
       const key = box.dataset.swatch;
       const pick = (v) => {
         setCfg({ [key]: v });
+        markCaptionCustom();
         box.querySelectorAll('.cc-sw').forEach((x) => x.classList.toggle('on', x.dataset.v === v));
         const inp = box.querySelector('input[type=color]');
         if (inp) inp.value = v;
@@ -663,22 +806,13 @@ export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, s
       const inp = box.querySelector('input[type=color]');
       if (inp) inp.oninput = () => pick(inp.value);
     });
-    on('#cc-lines', 'onchange', (e) => setCfg({ lines: +e.target.value }));
-    on('#cc-bg', 'onchange', (e) => setCfg({ bg: +e.target.value }).then(paintPreview));
-    on('#cc-appear', 'onchange', (e) => setCfg({ appear: e.target.value }).then(render));
-    on('#cc-delay', 'oninput', (e) => {
-      const v = (+e.target.value).toFixed(1);
-      const b = p.querySelector('#cc-delay-v');
-      if (b) b.textContent = v + 's';
-      setCfg({ delay: +e.target.value });
-    });
     on('#cc-wordms', 'oninput', (e) => {
       const v = e.target.value;
       const b = p.querySelector('#cc-wordms-v');
       if (b) b.textContent = v + ' ms';
       setCfg({ wordMs: +v });
     });
-    on('#cc-upper', 'onchange', (e) => setCfg({ upper: e.target.checked }).then(paintPreview));
+    on('#cc-upper', 'onchange', (e) => { setCfg({ upper: e.target.checked }); markCaptionCustom(); paintPreview(); });
   }
 
   // ---------- modelos baixados ----------
@@ -730,6 +864,8 @@ export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, s
       cfg().engine = false;
       saveStudio?.();
     }
+    clearInterval(statusTick);
+    statusTick = setInterval(() => { if (cfg().engine) paintStatus(); }, 3000);
   }
 
   // atalho: mostrar/esconder a legenda na tela durante a live

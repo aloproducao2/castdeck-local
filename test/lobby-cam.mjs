@@ -79,3 +79,5 @@ await fetch(base + '/api/studios/' + studio.id, { method: 'DELETE' });
 const bad = runs.filter((r) => !r.tFirstFrameMs);
 console.log(bad.length ? `FALHA: ${bad.length}/3 sem vÃƒÂ­deo` : 'OK: vÃƒÂ­deo apareceu em todas as execuÃƒÂ§ÃƒÂµes');
 process.exit(bad.length ? 1 : 0);
+
+

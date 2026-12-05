@@ -28,6 +28,7 @@ import { Deps } from './deps.js';
 import { Tunnel } from './tunnel.js';
 import { Ingest } from './ingest.js';
 import { IfbHub } from './ifb.js';
+import { WhatsAppCalls } from './wa-call.js';
 import { TARGET, dataDir, recordingsDir, openFolder, revealFile, openFile, openBrowser, openAppWindow, pickFolder, setWindowTopmost } from './platform.js';
 import { isFinalizing, cleanupTemp, isFragmented, finalizeRecording, needsCompatibility } from './recordings.js';
 import { parseFeed } from './feeds.js';
@@ -162,6 +163,7 @@ process.on('uncaughtException', (e) => console.error('[uncaughtException]', e?.s
   const ingest = new Ingest({ deps, store, ffmpegInfo, dataDir: DATA, lanIps });
   const broadcasts = new BroadcastManager({ ffmpegInfo, recordingsDir: recDir, store, ingest });
   const ifb = new IfbHub({ store, ingest });
+  const waCalls = new WhatsAppCalls({ root: ROOT, dataDir: DATA, log: console.log });
   // início/fim de live -> eventos de plugin
   broadcasts.on?.('started', (b) => {
     plugins.emitirEvento('live', { acao: 'iniciou', studioId: b?.studioId || b?.studio?.id || '' }).catch(() => {});
@@ -1620,6 +1622,14 @@ process.on('uncaughtException', (e) => console.error('[uncaughtException]', e?.s
     ifb.resetStudio(id);
     res.json({ key, regen: true });
   });
+
+
+  // Chamadas WhatsApp: status e abertura do navegador dedicado.
+  api.get('/wa-call/status', (req, res) => res.set('Cache-Control','no-store').json(waCalls.info()));
+  api.post('/wa-call/browser', (req, res) => {
+    try { res.json(waCalls.openBrowser()); }
+    catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+  });
   api.post('/ingest/whep/:key', express.text({ type: ['application/sdp', 'text/plain'], limit: '256kb' }), async (req, res) => {
     try {
       const r = await ingest.whep(req.params.key, String(req.body || ''));
@@ -2257,6 +2267,7 @@ process.on('uncaughtException', (e) => console.error('[uncaughtException]', e?.s
   // áudio da legenda: PCM 16 kHz mono em blocos pequenos (~100 ms = 3,2 KB); sem deflate
   const wssCaption = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024, perMessageDeflate: false });
   const wssIfb = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024, perMessageDeflate: false });
+  const wssWaCall = new WebSocketServer({ noServer: true, maxPayload: 2 * 1024 * 1024 });
   // link público da legenda: WebSocket atravessa melhor Cloudflare do que SSE
   const wssCcViewer = new WebSocketServer({ noServer: true, maxPayload: 1024 });
   const wssNdi = new WebSocketServer({ noServer: true, maxPayload: 32 * 1024 * 1024, perMessageDeflate: false });
@@ -2289,6 +2300,9 @@ process.on('uncaughtException', (e) => console.error('[uncaughtException]', e?.s
       } else if (pathname === '/ifb-host' && local) {
         const u = new URL(req.url, 'http://x');
         wssIfb.handleUpgrade(req, socket, head, (ws) => ifb.attachHost(ws, u.searchParams.get('studio') || '', u.searchParams.get('cam') || ''));
+      } else if (pathname === '/wa-call' && local) {
+        const u = new URL(req.url, 'http://x');
+        wssWaCall.handleUpgrade(req, socket, head, (ws) => waCalls.attach(ws, { role: u.searchParams.get('role') === 'extension' ? 'extension' : 'host' }));
       } else if (pathname === '/ifb') {
         const u = new URL(req.url, 'http://x');
         wssIfb.handleUpgrade(req, socket, head, (ws) => ifb.attachDevice(ws, {

@@ -1,0 +1,46 @@
+{
+  "manifest_version": 3,
+  "name": "Chamadas WhatsApp — CastDeck",
+  "version": "0.3.0",
+  "description": "Captura chamadas de vídeo do WhatsApp Web como fonte local do CastDeck.",
+  "permissions": [
+    "scripting",
+    "tabs",
+    "storage",
+    "tabCapture",
+    "offscreen"
+  ],
+  "host_permissions": [
+    "https://web.whatsapp.com/*",
+    "http://127.0.0.1/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://web.whatsapp.com/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": false
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "inject.js"
+      ],
+      "matches": [
+        "https://web.whatsapp.com/*"
+      ]
+    }
+  ],
+  "action": {
+    "default_title": "Chamadas WhatsApp",
+    "default_popup": "popup.html"
+  }
+}

@@ -21,6 +21,10 @@ export class AudioMixer {
     limiter.release.value = 0.25;
     this.programDest = ctx.createMediaStreamDestination();
     this.programBus.connect(limiter).connect(this.programDest);
+    // Destino independente para a saída vertical: duas tracks separadas com o mesmo áudio.
+    // Evita que o segundo MediaRecorder fique sem pacotes quando o horizontal já está gravando.
+    this.programDestAlt = ctx.createMediaStreamDestination();
+    limiter.connect(this.programDestAlt);
     this.programAnalyser = ctx.createAnalyser();
     this.programAnalyser.fftSize = 512;
     limiter.connect(this.programAnalyser);
@@ -106,6 +110,10 @@ export class AudioMixer {
 
   get programTrack() {
     return this.programDest.stream.getAudioTracks()[0];
+  }
+
+  get programTrackAlt() {
+    return this.programDestAlt?.stream.getAudioTracks()[0] || this.programTrack;
   }
 
   addStream(id, stream, { ownerId = null, stageKey = id, monitor = true, remote = false } = {}) {

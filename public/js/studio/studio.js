@@ -51,6 +51,7 @@ import { toggleFull, exitFull, isFull, onFullChange } from '../fullscreen.js';
 import { createReplayEngine } from './replay-engine.js';
 import { createCaptions } from './captions.js';
 import { createIfb } from './ifb.js';
+import { createWhatsAppCalls } from './wa-call.js';
 import { createMultiRecorder } from './multirec.js';
 
 // celular/tablet e o app Android (WebView): não existe captura de tela/aba nem cursor de mouse
@@ -160,6 +161,7 @@ try {
 let replayEngine; // motor sob demanda de Replay & VAR (buffer circular em RAM e playout)
 let captions; // legenda ao vivo (aba Legendas): na tela (PGM) e por link /cc
 let ifb; // canal IFB nativo do app de câmera (host → /ifb)
+let whatsappCalls; // fonte separada de chamadas do WhatsApp Web
 let music; // trilha sonora ambiente (aba Trilha), independente do Playout
 let ndiOut; // saída NDI do programa (aba NDI)
 let ndiEnabled = false; // liga/desliga o subsistema NDI (economiza recursos)
@@ -744,6 +746,7 @@ async function buildStudio() {
     captions.init().catch((e) => console.warn('[legenda]', e));
   }
   ifb = createIfb({ S, studioId, api, getMixer: () => mixer, toast });
+  whatsappCalls = createWhatsAppCalls({ S, api, mixer, addVideoSource, removeSource, modal, toggleStage });
   // navegadores suspendem o áudio até haver interação: retoma em qualquer clique/tecla
   for (const ev of ['pointerdown', 'keydown']) window.addEventListener(ev, () => mixer.resume(), { passive: true });
   const spk = loadPrefs().speakerId;
@@ -755,7 +758,9 @@ async function buildStudio() {
   multiRec = createMultiRecorder({ S, $, $$, esc, toast, modal, api, studioId, getProgramStream: () => programStream, getMixer: () => mixer, openSideTab: (t) => openSideTab(t) });
   vview = new VerticalView(comp, S.system.presets[vPresetId()]);
   vview.layout = S.brand.vlayout || 'auto';
-  vStream = new MediaStream([vview.track, mixer.programTrack]);
+  // O áudio do programa é compartilhado com o horizontal; clone evita que os dois
+  // MediaRecorders disputem a mesma track e um deles saia sem pacotes de áudio.
+  vStream = new MediaStream([vview.track, mixer.programTrackAlt]);
   outputs = createOutputs({
     S,
     studioId,
@@ -833,6 +838,7 @@ async function buildStudio() {
     comp,
     mixer,
     ifb,
+    whatsappCalls,
     vfx,
     longpipe: lp,
     openFx,
@@ -11257,6 +11263,7 @@ async function openAddCamera() {
           ${S.system.platform === 'android' ? '' : `<button class="addcam-opt" data-pick="usb"><span class="addcam-ico">${icons.usbCam}</span><span class="addcam-info"><strong>Câmera deste PC</strong><small>Webcam, placa de captura ou câmera virtual.</small></span><span class="addcam-arrow">${icons.arrowRight}</span></button>`}
           ${S.system.platform === 'android' ? `<button class="addcam-opt addcam-wide" data-pick="uvc"><span class="addcam-ico">${icons.usbCam}</span><span class="addcam-info"><strong>Câmera USB</strong><small>Webcam ou placa UVC conectada por OTG.</small></span><span class="addcam-arrow">${icons.arrowRight}</span></button>` : ''}
           <button class="addcam-opt" data-pick="mochi"><span class="addcam-ico">${icons.remote}</span><span class="addcam-info"><strong>MochiLink CastDeck</strong><small>App de câmera por WebRTC, inclusive pela internet.</small></span><span class="addcam-arrow">${icons.arrowRight}</span></button>
+          <button class="addcam-opt" data-pick="wa-call"><span class="addcam-ico">📞</span><span class="addcam-info"><strong>Chamadas WhatsApp</strong><small>Vídeo e áudio da chamada do WhatsApp Web como fonte separada.</small></span><span class="addcam-arrow">${icons.arrowRight}</span></button>
           <button class="addcam-opt addcam-wide" data-pick="ingest"><span class="addcam-ico">${icons.drone}</span><span class="addcam-info"><strong>Entrada RTMP/SRT</strong><small>Recebe drone, câmera, encoder ou app na mesma rede.</small></span><span class="addcam-arrow">${icons.arrowRight}</span></button>
           <button class="addcam-opt addcam-wide" data-pick="autoframe"><span class="addcam-ico">${icons.copy}</span><span class="addcam-info"><strong>Câmeras Automáticas</strong><small>Uma câmera vira várias e enquadra cada pessoa sozinha (estilo Mevo).</small></span><span class="addcam-arrow">${icons.arrowRight}</span></button>
         </div>
@@ -11290,6 +11297,11 @@ async function openAddCamera() {
               close(null);
               // getDisplayMedia exige ativação do usuário: chama agora, ainda no clique.
               capturePcAudio();
+              return;
+            }
+            if (b.dataset.pick === 'wa-call') {
+              close(null);
+              setTimeout(() => whatsappCalls?.open(), 60);
               return;
             }
             if (b.dataset.pick === 'mochi') {

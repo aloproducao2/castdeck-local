@@ -25,3 +25,5 @@ const shot = await send('Page.captureScreenshot', { format: 'png', clip });
 fs.writeFileSync(process.env.OUT || 'dist/deck.png', Buffer.from(shot.result.data, 'base64'));
 console.log('ok', JSON.stringify(clip));
 process.exit(0);
+
+

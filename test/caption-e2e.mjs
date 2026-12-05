@@ -129,3 +129,4 @@ check('desligar encerra o worker', st.status === 'off');
 ws.close();
 console.log(fails ? `\n${fails} falha(s)` : '\nTudo OK');
 process.exit(fails ? 1 : 0);
+

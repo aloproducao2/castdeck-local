@@ -88,9 +88,17 @@ const CC_STYLES = {
 };
 
 export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, studioId, copyText, saveStudio, qrSvg, onAudioUi }) {
+  let translationStartedOff = false; // por sessão: tradução sempre começa desligada
   const cfg = () => {
     const saved = S.brand.cc || {};
     const c = (S.brand.cc = { ...DEFAULTS, ...saved });
+    // Tradução nunca é restaurada ao abrir o estúdio: o operador liga conscientemente.
+    // A escolha feita nesta sessão é preservada; na próxima sessão volta a desligada.
+    if (!translationStartedOff) {
+      translationStartedOff = true;
+      c.target = '';
+      c.mode = 'orig';
+    }
     // versão anterior guardava só "pos: top|bottom" (vale para as duas saídas)
     if (c.pos) {
       const y = c.pos === 'top' ? 't' : 'b';

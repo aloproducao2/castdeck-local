@@ -210,3 +210,4 @@ export function descreverPermissoesDetalhado(perms) {
     return { id, texto: CAPABILITIES[id] || id, risco: info.risco, porque: info.porque };
   });
 }
+

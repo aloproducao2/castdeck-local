@@ -22,7 +22,7 @@ jobs:
       - name: Install
         # native/grandiose tem devDependency nativa (segfault-handler) que não
         # compila no runner atual. O CI só faz checagens de sintaxe/segurança.
-        run: npm ci
+        run: npm ci --ignore-scripts
 
       - name: Syntax check
         run: |

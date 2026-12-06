@@ -54,7 +54,7 @@ jobs:
           "valor=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
 
       - name: Dependências
-        run: npm ci --omit=optional
+        run: npm ci --omit=optional --ignore-scripts
 
       - name: Compilar executável
         run: npm run build:exe

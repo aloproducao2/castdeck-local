@@ -61,6 +61,8 @@ const CAN_SHARE_SCREEN = !IS_MOBILE && !!navigator.mediaDevices?.getDisplayMedia
 const MOBILE_MQ = matchMedia('(max-width: 700px), (orientation: landscape) and (max-height: 640px) and (max-width: 1100px)');
 
 const studioId = decodeURIComponent(location.pathname.split('/').filter(Boolean).pop() || '');
+// O botão "Enviar ao OBS" só pertence ao dock do plugin CastCall for OBS (?obs=1).
+const inObsDock = new URLSearchParams(location.search).has('obs');
 const app = $('#app');
 // idioma escolhido no estúdio também vale para o painel, o launcher e a notificação do Android
 window.CD_I18N_ONSET = (l) => api('/settings', { method: 'PUT', body: { lang: l } }).catch(() => { });
@@ -450,7 +452,7 @@ async function buildStudio() {
       <button class="btn icon" id="btn-remote" title="Controle remoto no celular: leia o QR e comande a mesa de corte" aria-label="Controle remoto">${REMOTE_ICON}</button>
       <button class="btn icon" data-fs="studio" data-tip="Tela cheia do estúdio" title="Tela cheia do estúdio" aria-label="Tela cheia do estúdio">${icons.expand}</button>
       <button class="btn tools-toggle" id="btn-tools" title="Painel de recursos: NDI, WhatsApp, Multi-Rec, Câmeras, PTZ, Intercom e Controle Remoto" aria-label="Recursos" aria-expanded="false"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><span class="tools-lbl">Recursos</span><span class="tools-chev" aria-hidden="true">▾</span></button>
-      <button class="btn send-obs-top" id="btn-send-obs" type="button" title="Enviar o programa (PGM) para o OBS como fonte Browser" aria-label="Enviar PGM ao OBS">${icons.broadcast}<span class="send-obs-lbl">OBS</span></button>
+      <button class="btn send-obs-top" id="btn-send-obs" type="button" title="Enviar o programa (PGM) para o OBS como fonte Browser" aria-label="Enviar PGM ao OBS" ${inObsDock ? '' : 'hidden'}>${icons.broadcast}<span class="send-obs-lbl">OBS</span></button>
       <button class="btn update-obs" id="btn-update-obs" type="button" title="Atualizar o plugin CastDeck para OBS" hidden>Atualizar</button>
       <button class="btn" id="btn-panel" title="Abrir painel de controle (mídia, banners, jornal...)" aria-expanded="false">Painel</button>
       <button class="btn oa-multi" id="btn-multirec" type="button" title="Multi-Rec: grave cada câmera ou fonte em um arquivo separado (ISO), sem alterar Gravar/Transmitir" aria-pressed="false">${icons.record}<span class="mr-lbl">Multi-Rec</span></button>

@@ -54,7 +54,11 @@ jobs:
           "valor=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
 
       - name: Dependências
-        run: npm ci --omit=optional --ignore-scripts
+        # Instala as dependências sem compilar addons nativos (NDI) no runner.
+        run: npm ci --ignore-scripts
+
+      - name: Preparar esbuild
+        run: npm rebuild esbuild
 
       - name: Compilar executável
         run: npm run build:exe

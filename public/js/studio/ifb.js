@@ -31,8 +31,6 @@ export function createIfb({ S, studioId, api, getMixer, toast }) {
         try { ws.send(JSON.stringify({ type: 'host-hello', studio: studioId, cam: camKey, audio: { codec: 'pcm_s16le', rate: 16000, channels: 1, blockMs: 20 } })); } catch {}
       };
       ws.onmessage = (e) => {
-        let m;
-        try { m = JSON.parse(e.data); } catch { return; }
         if (m?.type === 'listeners') {
           s.listeners = Math.max(0, Number(m.n) || 0);
           if (s.listeners > 0) startTap(camKey).catch((err) => toast?.('IFB: ' + err.message, 'err'));

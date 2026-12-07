@@ -36400,5 +36400,23 @@
     "Actualizar CastDeck para OBS de {0} a {1}",
     "Mettre à jour CastDeck pour OBS de {0} à {1}",
     "CastDeck für OBS von {0} auf {1} aktualisieren"
+  ],
+  "Atualização automática desligada": [
+    "Automatic updates off",
+    "Actualización automática desactivada",
+    "Mise à jour automatique désactivée",
+    "Automatische Updates aus"
+  ],
+  "Atualização automática ligada": [
+    "Automatic updates on",
+    "Actualización automática activada",
+    "Mise à jour automatique activée",
+    "Automatische Updates an"
+  ],
+  "Área dedicada ao app CastLink: escaneie o QR de Internet, conecte a câmera por WebRTC e coloque no palco. O retorno de áudio é IFB com mix-minus.": [
+    "Dedicated CastLink app area: scan the Internet QR, connect the camera over WebRTC and put it on stage. Audio return is IFB with mix-minus.",
+    "Área dedicada a la app CastLink: escanea el QR de Internet, conecta la cámara por WebRTC y ponla en el escenario. El retorno de audio es IFB con mix-minus.",
+    "Espace dédié à l’app CastLink : scannez le QR Internet, connectez la caméra via WebRTC et placez-la sur scène. Le retour audio est IFB avec mix-minus.",
+    "Bereich für die CastLink-App: Internet-QR scannen, Kamera über WebRTC verbinden und auf die Bühne legen. Die Audio-Rückleitung ist IFB mit Mix-minus."
   ]
 }

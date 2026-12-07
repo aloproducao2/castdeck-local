@@ -333,6 +333,13 @@ export class SignalingHub {
         };
         break;
       }
+      case 'api-state': {
+        // Snapshot do palco/mesa publicado pelo host para automações.
+        if (c.role !== 'host') return;
+        const estado = msg.estado && typeof msg.estado === 'object' ? msg.estado : null;
+        r.apiState = { atualizadoEm: Date.now(), estado };
+        break;
+      }
       case 'remote-audio': {
         c.audio = !!msg.on;
         if (r.host) this.send(r.host, { type: 'remote-audio', from: c.id, on: c.audio });
@@ -547,6 +554,7 @@ export class SignalingHub {
     r.clients.delete(c.id);
     if (r.host === c) {
       r.host = null;
+      r.apiState = null;
       r.live = false;
       r.studioState = null;
       r.remoteState = null;

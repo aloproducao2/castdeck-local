@@ -869,6 +869,13 @@ async function buildStudio() {
     shortcuts: { list: shortcutList, run: runShortcut },
     shortcutList,
     runShortcut,
+    cutScenePgm,
+    previewScene,
+    cutSourcePgm,
+    previewSource,
+    setStudioMode,
+    setGc,
+    apiState,
     setStage,
     renderTiles,
     toast,
@@ -1478,6 +1485,15 @@ async function buildStudio() {
         scenes?.apply(i);
       }, { key: 'F' + (i + 1), disabled: !sc, aliases: 'cena f' + (i + 1) });
     }
+    for (let i = 0; i < 6; i++) {
+      const sc = (S.brand.quickScenes || [])[i];
+      add('scene.cut.' + (i + 1), 'cenas', 'CORTE · ' + (sc?.name || 'Cena ' + (i + 1)), 'aplicar esta cena direto no PGM', () => cutScenePgm(i), {
+        disabled: !sc, aliases: 'corte cut cena pgm programa f' + (i + 1) + ' ' + (sc?.name || ''),
+      });
+      add('scene.preview.' + (i + 1), 'cenas', 'PVW · ' + (sc?.name || 'Cena ' + (i + 1)), 'montar esta cena na prévia', () => previewScene(i), {
+        disabled: !sc, aliases: 'previa preview pvw cena ' + (i + 1) + ' ' + (sc?.name || ''),
+      });
+    }
 
     for (const l of layouts) {
       add('layout.' + l.id, 'layouts', l.label, l.custom ? 'layout personalizado' : 'layout do programa', () => setLayout(l.id), {
@@ -1556,6 +1572,91 @@ async function buildStudio() {
     if (!acao) { toast?.('Atalho não encontrado: ' + id, 'warn'); return false; }
     if (acao.disabled) { toast?.('Atalho indisponível agora.', 'warn'); return false; }
     try { acao.run(); shortcutCacheAt = 0; return true; } catch (e) { console.warn('[shortcut]', e); toast?.('Falha ao executar atalho: ' + (e?.message || e), 'err'); return false; }
+  }
+
+  // Ações determinísticas usadas pela API: garantem o modo PGM antes de cortar.
+  function ensurePgmMode() {
+    if (!switcher) return false;
+    if (!S.switcher) switcher.setMode(true);
+    return !!S.switcher;
+  }
+
+  function cutScenePgm(index) {
+    const i = Number(index);
+    const sc = (S.brand.quickScenes || [])[i];
+    if (!sc || !Number.isInteger(i)) { toast?.('Cena não encontrada.', 'warn'); return false; }
+    if (!ensurePgmMode()) { toast?.('Mesa de corte indisponível neste dispositivo.', 'warn'); return false; }
+    scenes?.apply(i, { cut: true });
+    return true;
+  }
+
+  function previewScene(index) {
+    const i = Number(index);
+    const sc = (S.brand.quickScenes || [])[i];
+    if (!sc || !Number.isInteger(i)) { toast?.('Cena não encontrada.', 'warn'); return false; }
+    if (switcher && !S.switcher) switcher.setMode(true);
+    scenes?.apply(i);
+    return true;
+  }
+
+  function cutSourcePgm(id) {
+    const key = String(id || '');
+    if (!key || !S.sources.has(key)) { toast?.('Fonte não encontrada.', 'warn'); return false; }
+    if (!ensurePgmMode()) { toast?.('Mesa de corte indisponível neste dispositivo.', 'warn'); return false; }
+    switcher?.cutTo(key);
+    return true;
+  }
+
+  function previewSource(id) {
+    const key = String(id || '');
+    if (!key || !S.sources.has(key)) { toast?.('Fonte não encontrada.', 'warn'); return false; }
+    if (switcher && !S.switcher) switcher.setMode(true);
+    switcher?.setPreview(key);
+    return true;
+  }
+
+  function setStudioMode(mode) {
+    if (!switcher) return false;
+    const pgm = ['pgm', 'mesa', 'switcher', 'programa'].includes(String(mode || '').toLowerCase());
+    switcher.setMode(pgm);
+    return true;
+  }
+
+  function setGc(id, on) {
+    const key = String(id || '');
+    const b = (S.banners || []).find((x) => x.id === key);
+    if (!b) return false;
+    if (!!on === (S.activeBanner === key)) return true;
+    toggleBanner(key);
+    return true;
+  }
+
+  function apiState() {
+    const sources = [...S.sources.values()].filter((x) => !x.derivedFrom).map((x) => ({
+      id: x.id,
+      label: x.label || x.id,
+      kind: x.kind || '',
+      onStage: (S.stage || []).includes(x.id),
+      onAir: S.take === x.id || S.solo === x.id,
+    }));
+    return {
+      atualizadoEm: new Date().toISOString(),
+      modo: S.switcher ? 'pgm' : 'estudio',
+      switcher: !!S.switcher,
+      take: S.take || null,
+      preview: S.pvw || null,
+      solo: S.solo || null,
+      layout: S.layout || null,
+      palco: [...(S.stage || [])],
+      ftb: !!S.ftb,
+      gc: S.activeBanner || null,
+      gravando: !!S.recording,
+      transmitindo: !!S.streaming,
+      microfone: !!S.local?.micOn,
+      cenas: (S.brand.quickScenes || []).map((sc, i) => sc ? { index: i + 1, id: 'scene.' + (i + 1), nome: sc.name, layout: sc.layout } : null).filter(Boolean),
+      layouts: [...LAYOUTS.map((l) => ({ id: l.id, nome: l.label })), ...((S.brand.customLayouts || []).map((l) => ({ id: l.id, nome: l.label, custom: true })))],
+      fontes: sources,
+    };
   }
 
   // ---------- teclas personalizadas (estilo OBS/vMix) ----------
@@ -1702,8 +1803,23 @@ async function buildStudio() {
       e.stopImmediatePropagation();
       runShortcut(id);
     }, true);
+    let apiStateSig = '';
+    let apiStateAt = 0;
+    const publishApiState = (force = false) => {
+      try {
+        if (!sig?.send) return;
+        const estado = apiState();
+        const signature = JSON.stringify(estado);
+        if (!force && signature === apiStateSig && Date.now() - apiStateAt < 5000) return;
+        apiStateSig = signature;
+        apiStateAt = Date.now();
+        sig.send({ type: 'api-state', estado });
+      } catch {}
+    };
     publishApiActions(true);
+    publishApiState(true);
     setInterval(() => publishApiActions(false), 10000);
+    setInterval(() => publishApiState(false), 1000);
   }
 
   function shortcutList() {
@@ -2297,7 +2413,7 @@ async function buildStudio() {
   meters.mount();
   window.__castdeck.meters = meters;
   // cenas rápidas F1–F6: guardam layout + palco + banner num toque
-  scenes = createScenes({ S, comp, $, esc, toast, modal, promptDialog, confirmDialog, saveStudio, setStage, setSolo, setLayout, toggleBanner, getSwitcher: () => switcher });
+  scenes = createScenes({ S, comp, $, esc, toast, modal, promptDialog, confirmDialog, saveStudio, setStage, setSolo, setLayout, toggleBanner, getSwitcher: () => switcher, onChange: () => { shortcutCacheAt = 0; publishApiActions(true); publishApiState(true); } });
   scenes.mount();
   window.__castdeck.scenes = scenes;
   window.__castdeck.raffle = raffle;
@@ -7060,10 +7176,36 @@ function connectSignaling() {
           }
           break;
         case 'cut':
-          if (a.fonte) cutAutoSource(String(a.fonte));
+          if (a.fonte) {
+            const id = String(a.fonte);
+            if (S.switcher) switcher?.cutTo(id);
+            else if (S.solo !== id) setSolo(id);
+          }
           break;
         case 'scene.apply':
           if (Number.isInteger(Number(a.index))) scenes?.apply(Number(a.index));
+          break;
+        case 'scene.cut': {
+          const n = a.index != null ? Number(a.index) : Number(a.numero) - 1;
+          if (Number.isInteger(n)) window.__castdeck?.cutScenePgm?.(n);
+          break;
+        }
+        case 'scene.preview': {
+          const n = a.index != null ? Number(a.index) : Number(a.numero) - 1;
+          if (Number.isInteger(n)) window.__castdeck?.previewScene?.(n);
+          break;
+        }
+        case 'source.cut':
+          if (a.fonte) window.__castdeck?.cutSourcePgm?.(String(a.fonte));
+          break;
+        case 'source.preview':
+          if (a.fonte) window.__castdeck?.previewSource?.(String(a.fonte));
+          break;
+        case 'mode.set':
+          window.__castdeck?.setStudioMode?.(a.mode);
+          break;
+        case 'gc.toggle':
+          if (a.id) window.__castdeck?.setGc?.(String(a.id), a.on !== false);
           break;
         case 'layout.set':
           if (a.layout) setLayout(String(a.layout));

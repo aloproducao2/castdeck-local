@@ -9,7 +9,7 @@
 import express from 'express';
 import crypto from 'node:crypto';
 
-const ACONTECIMENTOS = new Set(['overlay.show', 'overlay.hide', 'chat.send', 'scene.set', 'scene.apply', 'layout.set', 'cut', 'mic.toggle', 'record.toggle', 'live.toggle', 'ftb.toggle', 'shortcut.run', 'mixer.setVolume', 'mixer.mute', 'media.play', 'media.stop', 'stage.add', 'stage.remove']);
+const ACONTECIMENTOS = new Set(['overlay.show', 'overlay.hide', 'chat.send', 'scene.set', 'scene.apply', 'scene.cut', 'scene.preview', 'layout.set', 'source.cut', 'source.preview', 'mode.set', 'gc.toggle', 'cut', 'mic.toggle', 'record.toggle', 'live.toggle', 'ftb.toggle', 'shortcut.run', 'mixer.setVolume', 'mixer.mute', 'media.play', 'media.stop', 'stage.add', 'stage.remove']);
 
 export function criarApiV1({ store, hub, plugins, appVersion, dataDir, log = console.log }) {
   const r = express.Router();
@@ -87,9 +87,25 @@ export function criarApiV1({ store, hub, plugins, appVersion, dataDir, log = con
       comandoGenerico: {
         tipo: 'shortcut.run',
         descricao: 'Executa qualquer botão do Painel de Atalhos do estúdio pelo id.',
-        exemplos: ['layout.grid', 'scene.1', 'source.pgm.cam1', 'gc.meu-gc', 'playout.next', 'panel.media'],
+        exemplos: ['layout.grid', 'scene.1', 'scene.cut.1', 'source.pgm.cam1', 'source.cut', 'mode.set', 'gc.meu-gc', 'playout.next', 'panel.media'],
         lista: 'Abra o Painel de Atalhos no estúdio e use “Lista Companion”.',
       },
+    });
+  });
+
+  // Snapshot do estado atual do estúdio (palco, mesa, fontes, cenas, gravação/live).
+  r.get('/studios/:id/state', (req, res) => {
+    const id = studioOuErro(req, res);
+    if (!id) return;
+    const room = hub.rooms.get(id);
+    const snap = room?.apiState;
+    res.set('Cache-Control', 'no-store').json({
+      api: 1,
+      estudio: id,
+      aberto: !!room?.host,
+      atualizadoEm: snap?.atualizadoEm || null,
+      estado: snap?.estado || null,
+      aviso: snap ? null : 'Abra o estúdio no CastDeck e aguarde alguns segundos para o estado ser publicado.',
     });
   });
 
@@ -109,6 +125,7 @@ export function criarApiV1({ store, hub, plugins, appVersion, dataDir, log = con
         'GET /api/v1/studios/:id',
         'POST /api/v1/studios/:id/action',
         'GET /api/v1/studios/:id/actions',
+        'GET /api/v1/studios/:id/state',
         'GET /api/v1/events (SSE)',
         'GET /api/v1/openapi.json',
         'GET /api/plugins (plugins instalados)',
@@ -261,14 +278,17 @@ export function openapi(appVersion) {
           properties: {
             tipo: {
               type: 'string',
-              enum: ['overlay.show', 'overlay.hide', 'chat.send', 'scene.set', 'scene.apply', 'layout.set', 'cut', 'mic.toggle', 'record.toggle', 'live.toggle', 'ftb.toggle', 'shortcut.run', 'mixer.setVolume', 'mixer.mute', 'media.play', 'media.stop', 'stage.add', 'stage.remove'],
+              enum: ['overlay.show', 'overlay.hide', 'chat.send', 'scene.set', 'scene.apply', 'scene.cut', 'scene.preview', 'layout.set', 'source.cut', 'source.preview', 'mode.set', 'gc.toggle', 'cut', 'mic.toggle', 'record.toggle', 'live.toggle', 'ftb.toggle', 'shortcut.run', 'mixer.setVolume', 'mixer.mute', 'media.play', 'media.stop', 'stage.add', 'stage.remove'],
             },
             titulo: { type: 'string', description: 'overlay.show' },
             texto: { type: 'string', description: 'overlay.show / chat.send' },
             cor: { type: 'string', description: 'overlay.show (#hex)' },
             segundos: { type: 'number', description: 'overlay.show (1..60)' },
             layout: { type: 'string', description: 'scene.set/layout.set (grid, solo, leader, sidebar, pip, split ou layout personalizado c-...)' },
-            id: { type: 'string', description: 'shortcut.run — id do atalho (ex.: layout.grid, scene.1, source.pgm.cam1, gc.xxxx)' },
+            id: { type: 'string', description: 'shortcut.run / gc.toggle — id do atalho ou GC' },
+            index: { type: 'integer', description: 'scene.apply/scene.cut/scene.preview — índice 0..5 da cena' },
+            numero: { type: 'integer', description: 'scene.apply/scene.cut/scene.preview — cena 1..6 (alternativa ao index)' },
+            mode: { type: 'string', enum: ['pgm', 'studio', 'mesa'], description: 'mode.set' },
             fonte: { type: 'string', description: 'mixer.* / media.* / stage.* (id da fonte)' },
             volume: { type: 'number', description: 'mixer.setVolume (0..1)' },
             on: { type: 'boolean', description: 'mixer.mute / stage.add/remove' },
@@ -300,6 +320,13 @@ export function openapi(appVersion) {
           parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
           requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/Acao' } } } },
           responses: { 200: { description: 'Ação enviada' }, 400: { description: 'Ação inválida' }, 409: { description: 'Estúdio fechado' } },
+        },
+      },
+      '/studios/{id}/state': {
+        get: {
+          summary: 'Snapshot do palco/mesa/fontes/cenas publicado pelo host',
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+          responses: { 200: { description: 'Estado atual (pode estar vazio até o estúdio publicar)' }, 404: { description: 'Não encontrado' } },
         },
       },
       '/studios/{id}/actions': {

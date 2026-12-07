@@ -11,7 +11,7 @@
 const MAX = 6;
 const LONG_MS = 550;
 
-export function createScenes({ S, comp, $, esc, toast, modal, promptDialog, confirmDialog, saveStudio, setStage, setSolo, setLayout, toggleBanner, getSwitcher }) {
+export function createScenes({ S, comp, $, esc, toast, modal, promptDialog, confirmDialog, saveStudio, setStage, setSolo, setLayout, toggleBanner, getSwitcher, onChange }) {
   const t = (s) => window.CDi18n?.t(s) ?? s;
   const list = () => (S.brand.quickScenes ||= []);
 
@@ -68,6 +68,7 @@ export function createScenes({ S, comp, $, esc, toast, modal, promptDialog, conf
     }
     if (missing > 0) toast(`${sc.name}: ${missing} ${missing > 1 ? t('fontes não estão no estúdio agora') : t('fonte não está no estúdio agora')}`);
     flash(i);
+    onChange?.();
   }
 
   async function save(i, ask = true) {
@@ -84,6 +85,7 @@ export function createScenes({ S, comp, $, esc, toast, modal, promptDialog, conf
     saveStudio();
     render();
     flash(i);
+    onChange?.();
     toast(`${t('Cena salva')}: ${name} (F${i + 1})`, 'ok');
   }
 
@@ -121,6 +123,7 @@ export function createScenes({ S, comp, $, esc, toast, modal, promptDialog, conf
     } else return;
     saveStudio();
     render();
+    onChange?.();
   }
 
   function flash(i) {

@@ -59,6 +59,7 @@ try {
   const chave = info.json.chave;
   const acts = await req('/actions');
   ok('endpoint /actions lista atalhos e shortcut.run', (acts.json?.acoes || []).includes('shortcut.run') && acts.json?.comandoGenerico?.tipo === 'shortcut.run', acts.texto.slice(0, 200));
+  ok('API lista acoes de PGM/cena/fonte/estado', ['scene.cut', 'scene.preview', 'source.cut', 'source.preview', 'mode.set'].every((a) => (acts.json?.acoes || []).includes(a)), acts.texto.slice(0, 300));
 
   // openapi
   const oa = await req('/openapi.json');
@@ -96,6 +97,22 @@ try {
   });
   ws.send(JSON.stringify({ type: 'join', room: sid, role: 'host' }));
   await esperar(600);
+
+  // estado publicado pelo host + ação determinística de cena no PGM
+  ws.send(JSON.stringify({ type: 'api-state', estado: { modo: 'pgm', switcher: true, take: null, cenas: [{ index: 1, id: 'scene.1', nome: 'Cena 1' }], fontes: [{ id: 'cam1', label: 'Cam 1', kind: 'camera' }] } }));
+  await esperar(300);
+  const estado = await req('/studios/' + sid + '/state');
+  ok('GET /state devolve snapshot do host', estado.status === 200 && estado.json?.estado?.modo === 'pgm' && estado.json?.estado?.cenas?.[0]?.id === 'scene.1', estado.texto.slice(0, 300));
+  const cenaCut = await req('/studios/' + sid + '/action', { method: 'POST', body: { tipo: 'scene.cut', numero: 1 } });
+  ok('scene.cut aceito', cenaCut.status === 200 && cenaCut.json?.ok === true, cenaCut.texto);
+  await esperar(300);
+  ok('host recebeu scene.cut', msgs.some((m) => m.type === 'api' && m.acao?.tipo === 'scene.cut' && m.acao?.numero === 1), JSON.stringify(msgs.slice(-5)));
+  const srcCut = await req('/studios/' + sid + '/action', { method: 'POST', body: { tipo: 'source.cut', fonte: 'cam1' } });
+  ok('source.cut aceito', srcCut.status === 200, srcCut.texto);
+  const modeSet = await req('/studios/' + sid + '/action', { method: 'POST', body: { tipo: 'mode.set', mode: 'studio' } });
+  ok('mode.set aceito', modeSet.status === 200, modeSet.texto);
+  const shortcutCut = await req('/studios/' + sid + '/action', { method: 'POST', body: { tipo: 'shortcut.run', id: 'scene.cut.1' } });
+  ok('shortcut.run de cena aceito', shortcutCut.status === 200, shortcutCut.texto);
 
   const overlay = await req('/studios/' + sid + '/action', { method: 'POST', body: { tipo: 'overlay.show', titulo: 'API', texto: 'funcionando', segundos: 3 } });
   ok('ação overlay.show aceita', overlay.status === 200 && overlay.json?.ok === true, overlay.texto);

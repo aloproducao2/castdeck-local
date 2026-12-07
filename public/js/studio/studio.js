@@ -36,6 +36,7 @@ import { createOutputs } from './outputs.js';
 import { CALL_QUALITY_PROFILES, normalizeCallQuality, callQualitySettings, callQualityLabel, codecLabel, hostReturnProfile, preferCodec } from './codec-policy.js';
 import { createProjectors } from './projector.js';
 import { createSwitcher } from './switcher.js';
+import { createStudioTour } from './studio-tour.js';
 import { createAutoVoice } from './autoswitch.js';
 import { createRemote } from './remote.js';
 import { createFloatWins } from './floatwin.js';
@@ -358,6 +359,83 @@ async function boot() {
   Object.assign(S.local, { cam: res.camStream, mic: res.micStream, camOn: res.camOn, micOn: res.micOn, name: res.name, media: res.media || null });
   await Promise.allSettled([document.fonts.load('600 20px Inter'), document.fonts.load('800 20px Outfit'), document.fonts.load('500 20px Inter')]);
   await buildStudio();
+
+  // Guia do painel principal: abre uma vez ao entrar e pode ser reaberto pelo ?.
+  const studioTour = createStudioTour({
+    mount: app,
+    auto: !inObsDock,
+    steps: [
+      {
+        title: 'Boas-vindas ao CastDeck',
+        body: 'Bem-vindo! Este é o painel principal do seu estúdio. Vamos conhecer as áreas essenciais sem precisar decorar todos os botões.',
+        target: '',
+      },
+      {
+        title: 'O programa (PGM)',
+        body: 'Esta é a tela que vai ao ar e para a gravação. Tudo que estiver nela aparece para o público.',
+        target: '#program',
+      },
+      {
+        title: 'Cenas rápidas F1–F6',
+        body: 'Salve até seis combinações de palco, layout e GC. Um clique ou F1–F6 muda a cena inteira.',
+        target: '#qscenes',
+      },
+      {
+        title: 'Bastidores e fontes',
+        body: 'Aqui ficam câmeras, telas, convidados e mídias. Clique ou arraste uma fonte para o palco.',
+        target: '#backstage',
+      },
+      {
+        title: 'Mesa de corte',
+        body: 'Para operar como OBS/vMix: prévia, programa, CORTE, AUTO e FTB. Ative quando precisar de troca rápida de câmeras.',
+        target: '#btn-switcher',
+        enter: () => {
+          const was = !!S.switcher;
+          if (!was) $('#btn-switcher')?.click();
+          return () => { if (!was && S.switcher) $('#btn-switcher')?.click(); };
+        },
+      },
+      {
+        title: 'Painel de controle',
+        body: 'Mídia, grafismo, GCs, redes, áudio e ajustes ficam neste painel lateral, sem poluir o programa.',
+        target: '#btn-panel',
+        enter: () => {
+          const st = $('.studio');
+          const wasClosed = !!st?.classList.contains('side-closed');
+          if (wasClosed) $('#btn-panel')?.click();
+          return () => { if (wasClosed && $('.studio')?.classList.contains('side-closed') === false) $('#btn-panel')?.click(); };
+        },
+      },
+      {
+        title: 'Busca rápida de funções',
+        body: 'Encontre qualquer painel, ação ou atalho pelo nome. Use Ctrl+K a qualquer momento.',
+        target: '#btn-cmd',
+        enter: () => {
+          $('#btn-cmd')?.click();
+          return () => document.querySelector('.modal-back .modal-x')?.click();
+        },
+      },
+      {
+        title: 'Pad de efeitos',
+        body: 'Abra o Pad para tocar vinhetas e efeitos; arraste para organizar e use o celular como controle.',
+        target: '#sq-open-pad',
+        enter: () => { $('#sq-open-pad')?.click(); },
+      },
+      {
+        title: 'Gravar e transmitir',
+        body: 'Grave em MP4 e transmita ao vivo separadamente. O botão ? reabre este guia quando quiser.',
+        target: '#btn-record',
+      },
+      {
+        title: 'Guia sempre à mão',
+        body: 'Pronto! Explore no seu ritmo. Clique no ? no topo para rever esta introdução a qualquer momento.',
+        target: '#btn-tour-help',
+      },
+    ],
+  });
+  $('#btn-tour-help')?.addEventListener('click', () => studioTour.start());
+  window.__castdeck.studioTour = studioTour;
+
   window.CastDeckTelemetry?.bindState?.(() => ({
     onAir: !!S.streaming || !!S.vlive?.destinationIds?.length,
     recording: !!S.recording || !!S.vlive?.record,
@@ -454,6 +532,7 @@ async function buildStudio() {
       <button class="btn tools-toggle" id="btn-tools" title="Painel de recursos: NDI, WhatsApp, Multi-Rec, Câmeras, PTZ, Intercom e Controle Remoto" aria-label="Recursos" aria-expanded="false"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><span class="tools-lbl">Recursos</span><span class="tools-chev" aria-hidden="true">▾</span></button>
       <button class="btn send-obs-top" id="btn-send-obs" type="button" title="Enviar o programa (PGM) para o OBS como fonte Browser" aria-label="Enviar PGM ao OBS" ${inObsDock ? '' : 'hidden'}>${icons.broadcast}<span class="send-obs-lbl">OBS</span></button>
       <button class="btn update-obs" id="btn-update-obs" type="button" title="Atualizar o plugin CastDeck para OBS" hidden>Atualizar</button>
+      <button class="btn icon tour-help" id="btn-tour-help" type="button" title="Abrir o guia do estúdio" aria-label="Abrir o guia do estúdio">?</button>
       <button class="btn" id="btn-panel" title="Abrir painel de controle (mídia, banners, jornal...)" aria-expanded="false">Painel</button>
       <button class="btn oa-multi" id="btn-multirec" type="button" title="Multi-Rec: grave cada câmera ou fonte em um arquivo separado (ISO), sem alterar Gravar/Transmitir" aria-pressed="false">${icons.record}<span class="mr-lbl">Multi-Rec</span></button>
       <button class="btn oa-rec" id="btn-record" title="Gravar o programa localmente em MP4 (independente da transmissão)" aria-pressed="false"><span class="oa-dot"></span><span class="lbl">Gravar</span></button>

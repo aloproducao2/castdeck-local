@@ -10100,7 +10100,11 @@ async function startVertical({ destinationIds, record, linked = false }) {
     if (destinationIds?.length) await prepareConnectedDestinations(destinationIds);
     try { vview?.render(); } catch {}
     const id = vPresetId();
-    const startOnce = (encoder = S.encoder) => vBroadcaster.start({ studioId, stream: vStream, destinationIds, record, preset: id, presetInfo: S.system.presets[id], encoder, vertical: true });
+    // AMD (AMF) costuma aceitar só uma sessão de encoder por vez. Quando o
+    // horizontal já usa h264_amf, o vertical vai para CPU em vez de disputar o
+    // hardware e encerrar com "no packets" (RX 580 e afins).
+    const verticalEncoder = S.encoder === 'h264_amf' ? 'libx264' : S.encoder;
+    const startOnce = (encoder = verticalEncoder) => vBroadcaster.start({ studioId, stream: vStream, destinationIds, record, preset: id, presetInfo: S.system.presets[id], encoder, vertical: true });
     let st;
     try {
       st = await startOnce();

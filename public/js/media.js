@@ -610,41 +610,28 @@ export function lobby({ mount, title, subtitle, askName = true, defaultName = ''
     if (models) {
       const box = $('#lb-models-list', el);
       const fmt = (n) => (!n ? '0 MB' : n >= 1073741824 ? `${(n / 1073741824).toFixed(2)} GB` : `${(n / 1048576).toFixed(0)} MB`);
-      const paint = async () => {
+      const paintModels = async () => {
         try {
           const j = await (await fetch('/api/caption/models', { cache: 'no-store' })).json();
           const list = j.models || [];
-          box.innerHTML = list
-            .map(
-              (m) => `<div class="lb-model" data-id="${esc(m.id)}" style="display:flex;align-items:center;gap:8px;padding:5px 0;border-top:1px solid var(--line)">
-                <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(m.label)}</span>
-                <b style="font-size:11.5px;color:var(--text-2)">${m.ready ? fmt(m.size) : 'não baixado'}</b>
-                ${m.ready ? `<button class="btn sm" data-del="${esc(m.id)}" title="Apagar este modelo do disco">Apagar</button>` : ''}
-              </div>`,
-            )
-            .join('');
-        } catch (e) {
-          box.textContent = 'Não foi possível listar os modelos: ' + e.message;
-        }
+          box.innerHTML = list.map((m) => `<div class="lb-model" data-id="${esc(m.id)}" style="display:flex;align-items:center;gap:8px;padding:5px 0;border-top:1px solid var(--line)">
+            <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(m.label)}</span>
+            <b style="font-size:11.5px;color:var(--text-2)">${m.ready ? fmt(m.size) : 'não baixado'}</b>
+            ${m.ready ? `<button class="btn sm" data-del="${esc(m.id)}" title="Apagar este modelo do disco">Apagar</button>` : ''}
+          </div>`).join('');
+        } catch (e) { box.textContent = 'Não foi possível listar os modelos: ' + e.message; }
       };
       box.addEventListener('click', async (ev) => {
-        const b = ev.target.closest('[data-del]');
-        if (!b) return;
-        const id = b.dataset.del;
-        const row = b.closest('.lb-model');
-        const name = row?.querySelector('span')?.textContent || id;
+        const b = ev.target.closest('[data-del]'); if (!b) return;
+        const id = b.dataset.del; const row = b.closest('.lb-model'); const name = row?.querySelector('span')?.textContent || id;
         if (!confirm(`Apagar o modelo "${name}"? Ele será baixado de novo quando você ligar a legenda.`)) return;
         b.disabled = true;
         try {
           const r = await fetch('/api/caption/models/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) });
-          const j = await r.json();
-          if (!r.ok) throw new Error(j.error || 'falha ao apagar');
-          await paint();
-        } catch (e) {
-          box.textContent = e.message;
-        }
+          const j = await r.json(); if (!r.ok) throw new Error(j.error || 'falha ao apagar'); await paintModels();
+        } catch (e) { box.textContent = e.message; }
       });
-      paint();
+      paintModels();
     }
 
     const video = $('video', el);
@@ -659,13 +646,11 @@ export function lobby({ mount, title, subtitle, askName = true, defaultName = ''
     let micOn = prefs.micOn !== false;
     let stopMeter = () => {};
 
-    // Feedback de carregamento: spinner + dicas que mudam com o tempo (a permissão do navegador costuma ser o motivo da espera)
     const goBtn = $('#lb-go', el);
     const goLabel = goBtn.textContent;
     let loadTimers = [];
     const loading = (on, title = 'Carregando câmeras…', allowGo = false) => {
-      loadTimers.forEach(clearTimeout);
-      loadTimers = [];
+      loadTimers.forEach(clearTimeout); loadTimers = [];
       $('#lb-loading', el).hidden = !on;
       goBtn.disabled = on && !allowGo;
       goBtn.textContent = on && !allowGo ? 'Aguarde…' : goLabel;
@@ -676,7 +661,6 @@ export function lobby({ mount, title, subtitle, askName = true, defaultName = ''
       loadTimers.push(setTimeout(() => hint('Se o navegador perguntar, toque em “Permitir” para usar câmera e microfone.'), 2500));
       loadTimers.push(setTimeout(() => hint('Está demorando… feche outros apps que usam a câmera (Zoom, Meet, Teams).'), 9000));
     };
-
     const fillDevices = async () => {
       const { cams, mics } = await listDevices();
       camSel.innerHTML = cams.map((d, i) => `<option value="${d.deviceId}">${esc(d.label || 'Câmera ' + (i + 1))}</option>`).join('') || '<option value="">Nenhuma câmera</option>';
@@ -684,88 +668,48 @@ export function lobby({ mount, title, subtitle, askName = true, defaultName = ''
       if (prefs.camId && cams.some((c) => c.deviceId === prefs.camId)) camSel.value = prefs.camId;
       if (prefs.micId && mics.some((c) => c.deviceId === prefs.micId)) micSel.value = prefs.micId;
     };
-
-    // Mostra a câmera no <video> de forma garantida: força play() e só considera falha
-    // depois de um tempo real de inicialização. Com muitos dispositivos o primeiro quadro
-    // pode levar vários segundos; o watchdog antigo de 1,8 s reiniciava a câmera no meio
-    // da abertura e produzia o erro que aparecia antes de funcionar.
     let camRetries = 0;
     let camWatch = null;
     let camReq = 0;
     const showCam = (stream) => {
-      video.muted = true;
-      video.playsInline = true;
-      video.srcObject = stream;
-      video.play?.().catch(() => {});
-      clearTimeout(camWatch);
-      camWatch = null;
+      video.muted = true; video.playsInline = true; video.srcObject = stream; video.play?.().catch(() => {});
+      clearTimeout(camWatch); camWatch = null;
       const frameOk = () => {
         if (camStream !== stream || !video.videoWidth || video.readyState < 2) return;
-        clearTimeout(camWatch);
-        camWatch = null;
-        camRetries = 0;
+        clearTimeout(camWatch); camWatch = null; camRetries = 0;
         if (err.textContent.startsWith('Câmera')) err.textContent = '';
       };
-      video.onloadeddata = frameOk;
-      video.onplaying = frameOk;
-      video.oncanplay = frameOk;
+      video.onloadeddata = frameOk; video.onplaying = frameOk; video.oncanplay = frameOk;
       const check = () => {
         if (!camStream || camStream !== stream) return;
-        if (document.hidden) {
-          camWatch = setTimeout(check, 3000);
-          return;
-        }
+        if (document.hidden) { camWatch = setTimeout(check, 3000); return; }
         const t = stream.getVideoTracks()[0];
         const dead = !t || t.readyState === 'ended';
         const black = video.readyState < 2 || !video.videoWidth;
-        if (!dead && !black) {
-          camRetries = 0;
-          return;
-        }
-        if (camRetries++ < 2) {
-          console.warn('[lobby] prévia ainda sem imagem; reabrindo a câmera (' + camRetries + ')');
-          startCam('Ajustando a câmera…');
-        } else {
-          err.textContent = 'A câmera não enviou imagem. Escolha outra câmera na lista ou recarregue a página.';
-        }
+        if (!dead && !black) { camRetries = 0; return; }
+        if (camRetries++ < 2) { console.warn('[lobby] prévia ainda sem imagem; reabrindo a câmera (' + camRetries + ')'); startCam('Ajustando a câmera…'); }
+        else err.textContent = 'A câmera não enviou imagem. Escolha outra câmera na lista ou recarregue a página.';
       };
-      stream.getVideoTracks()[0]?.addEventListener('ended', () => {
-        clearTimeout(camWatch);
-        check();
-      });
-      // 7 s: tempo suficiente para drivers com muitos dispositivos abrirem sem falso erro.
+      stream.getVideoTracks()[0]?.addEventListener('ended', () => { clearTimeout(camWatch); check(); });
       camWatch = setTimeout(check, 7000);
     };
     const startCam = async (title = 'Trocando de câmera…') => {
       const req = ++camReq;
-      camStream?.getTracks().forEach((t) => t.stop());
-      camStream = null;
+      camStream?.getTracks().forEach((t) => t.stop()); camStream = null;
       loading(true, typeof title === 'string' ? title : 'Trocando de câmera…', true);
       try {
         const lbl = camSel.selectedOptions[0]?.textContent || '';
         const stream = await getCamera(camSel.value || undefined, qSel.value, { label: lbl });
-        if (req !== camReq) {
-          stream.getTracks().forEach((t) => t.stop());
-          return;
-        }
-        camStream = stream;
-        showCam(camStream);
-        // Se o ID salvo não existia mais, o navegador abriu a câmera padrão:
-        // reflete a escolha real na lista em vez de continuar num item fantasma.
+        if (req !== camReq) { stream.getTracks().forEach((t) => t.stop()); return; }
+        camStream = stream; showCam(camStream);
         if (camSel.options.length <= 1) await fillDevices().catch(() => {});
         const actual = stream.getVideoTracks()[0]?.getSettings?.().deviceId;
         if (actual && [...camSel.options].some((o) => o.value === actual)) camSel.value = actual;
         prefs.camId = actual || camSel.value || '';
         savePrefs({ camId: prefs.camId, quality: qSel.value });
         err.textContent = '';
-      } catch (e) {
-        if (req === camReq) err.textContent = 'Câmera indisponível: ' + e.message;
-      } finally {
-        if (req === camReq) {
-          loading(false);
-          paint();
-        }
-      }
+      } catch (e) { if (req === camReq) err.textContent = 'Câmera indisponível: ' + e.message; }
+      finally { if (req === camReq) { loading(false); paint(); } }
     };
     const setVu = (v) => {
       const lv = micOn ? Math.min(1, v) : 0;
@@ -774,15 +718,9 @@ export function lobby({ mount, title, subtitle, askName = true, defaultName = ''
       $('#lb-vu-r', el)?.style.setProperty('--v', (lv * 0.92).toFixed(3));
     };
     const startMic = async () => {
-      stopMeter();
-      micStream?.getTracks().forEach((t) => t.stop());
-      micStream = null;
-      try {
-        micStream = await getMic(micSel.value || undefined);
-        stopMeter = levelMeter(micStream, setVu);
-      } catch (e) {
-        err.textContent = 'Microfone indisponível: ' + e.message;
-      }
+      stopMeter(); micStream?.getTracks().forEach((t) => t.stop()); micStream = null;
+      try { micStream = await getMic(micSel.value || undefined); stopMeter = levelMeter(micStream, setVu); }
+      catch (e) { err.textContent = 'Microfone indisponível: ' + e.message; }
       paint();
     };
     const paint = () => {
@@ -793,8 +731,6 @@ export function lobby({ mount, title, subtitle, askName = true, defaultName = ''
       $('.cam-off', el).hidden = camOn && !!camStream;
       video.style.visibility = camOn ? 'visible' : 'hidden';
     };
-
-    // Handlers ativos desde já: o host pode entrar sem esperar a câmera carregar.
     const conn = navigator.connection;
     const netHint = $('#lb-net', el);
     if (netHint && conn) {
@@ -814,48 +750,25 @@ export function lobby({ mount, title, subtitle, askName = true, defaultName = ''
     camSel.onchange = () => ((camRetries = 0), startCam());
     qSel.onchange = () => { syncAdvSum(); camRetries = 0; startCam(); };
     micSel.onchange = startMic;
-    $('#lb-raw', el).onchange = (e) => {
-      savePrefs({ rawMic: e.target.checked });
-      startMic();
-    };
+    $('#lb-raw', el).onchange = (e) => { savePrefs({ rawMic: e.target.checked }); startMic(); };
     $('#lb-spk', el).onclick = async (e) => {
-      const b = e.currentTarget;
-      b.disabled = true;
-      const ok = await testSpeaker();
-      b.disabled = false;
-      if (!ok) {
-        const err = $('#lb-err', el);
-        if (err) err.textContent = 'Não foi possível tocar o teste de áudio neste navegador.';
-      }
+      const b = e.currentTarget; b.disabled = true;
+      const ok = await testSpeaker(); b.disabled = false;
+      if (!ok) { const er = $('#lb-err', el); if (er) er.textContent = 'Não foi possível tocar o teste de áudio neste navegador.'; }
     };
     $('#lb-echo-help', el).onclick = () => openEchoHelp();
-    $('#lb-cam', el).onclick = () => {
-      camOn = !camOn;
-      paint();
-    };
-    $('#lb-mic', el).onclick = () => {
-      micOn = !micOn;
-      if (!micOn) setVu(0);
-      paint();
-    };
+    $('#lb-cam', el).onclick = () => { camOn = !camOn; paint(); };
+    $('#lb-mic', el).onclick = () => { micOn = !micOn; if (!micOn) setVu(0); paint(); };
     $('#lb-go', el).onclick = () => {
       const name = askName ? $('#lb-name', el).value.trim() : defaultName;
-      if (askName && !name) {
-        $('#lb-name', el).focus();
-        err.textContent = 'Informe seu nome.';
-        return;
-      }
-      entered = true;
-      stopMeter();
-      goBtn.disabled = true;
-      goBtn.textContent = 'Entrando\u2026';
+      if (askName && !name) { $('#lb-name', el).focus(); err.textContent = 'Informe seu nome.'; return; }
+      entered = true; stopMeter(); goBtn.disabled = true; goBtn.textContent = 'Entrando…';
       const effectiveCamId = camSel.value || camStream?.getVideoTracks?.()[0]?.getSettings?.().deviceId || prefs.camId || '';
       const effectiveMicId = micSel.value || micStream?.getAudioTracks?.()[0]?.getSettings?.().deviceId || prefs.micId || '';
       const p = { name, camId: effectiveCamId, micId: effectiveMicId, quality: qSel.value, camOn, micOn };
       savePrefs(p);
       resolve({ camStream, micStream, name, camOn, micOn, prefs: p, media: mediaPromise });
     };
-
     // Pede câmera/microfone aqui no lobby (é aqui que a permissão aparece), mas NÃO bloqueia o botão Entrar.
     // A promessa `media` entrega os tracks depois, para quem entrar antes de a câmera abrir.
     const mediaPromise = (async () => {

@@ -321,3 +321,97 @@ body, .lobby, .hero-main {
 .toast { background-color: var(--bg-2) !important; }
 .hero h1 .grad { background-image: none !important; color: var(--accent-2) !important; -webkit-text-fill-color: currentColor !important; }
 .brand-mark, .brand-mark svg { background-image: none !important; }
+
+
+/* ---------- Guia de primeira configuração (estúdio) ---------- */
+.lb-head { display:flex; align-items:flex-start; gap:10px; }
+.lb-head h2 { flex:1; min-width:0; }
+.lb-help {
+  flex:0 0 auto; width:34px; height:34px; border-radius:50%;
+  border:1px solid var(--line); background:var(--bg-3); color:var(--text-2);
+  font:700 16px/1 var(--body); cursor:pointer; display:grid; place-items:center;
+  transition:background .16s ease, color .16s ease, border-color .16s ease, transform .16s ease;
+}
+.lb-help:hover { background:var(--bg-4); color:#fff; border-color:var(--accent); transform:translateY(-1px); }
+.lb-tour {
+  position:fixed; inset:0; z-index:10010; pointer-events:none;
+  background:hsl(230 35% 3% / .72); backdrop-filter:blur(2px);
+  display:flex; align-items:flex-end; justify-content:flex-end; padding:24px;
+}
+.lb-tour[hidden] { display:none !important; }
+.lb-tour.has-target { background:transparent; backdrop-filter:none; }
+.lb-tour-card {
+  pointer-events:auto; width:min(430px, calc(100vw - 32px)); padding:18px 18px 14px;
+  border:1px solid color-mix(in srgb, var(--accent) 38%, var(--line));
+  box-shadow:0 18px 60px hsl(230 40% 2% / .72), 0 0 0 1px color-mix(in srgb, var(--accent) 12%, transparent);
+  background:var(--bg-2) !important;
+}
+.lb-tour-card.lb-tour-anim { animation:lbTourCardIn .24s cubic-bezier(.2,.8,.2,1); }
+.lb-tour-top { display:flex; align-items:center; gap:8px; margin-bottom:10px; }
+.lb-tour-kicker { flex:1; font:600 10.5px var(--mono, ui-monospace, monospace); letter-spacing:.12em; text-transform:uppercase; color:var(--accent-2); }
+.lb-tour-x { border:0; background:transparent; color:var(--text-2); font-size:20px; line-height:1; cursor:pointer; padding:2px 5px; border-radius:6px; }
+.lb-tour-x:hover { background:var(--bg-4); color:#fff; }
+.lb-tour-dots { display:flex; gap:5px; margin:0 0 10px; }
+.lb-tour-dots i { width:18px; height:4px; border-radius:99px; background:var(--bg-4); transition:background .2s ease, width .2s ease; }
+.lb-tour-dots i.on { width:28px; background:var(--accent); }
+.lb-tour-card h3 { margin:0 0 6px; font-size:18px; color:#fff; }
+.lb-tour-card .sub { margin:0 0 14px; font-size:13px; line-height:1.55; color:var(--text-2); }
+.lb-tour-actions { display:flex; align-items:center; gap:8px; }
+.lb-tour-actions .grow { flex:1; }
+.lb-tour-target {
+  position:relative !important; z-index:10005 !important;
+  border-radius:10px;
+  box-shadow:0 0 0 3px var(--accent), 0 0 0 9999px hsl(230 35% 3% / .72) !important;
+  transition:box-shadow .18s ease, background-color .18s ease;
+  animation:lbTourTargetPulse 1.8s ease-in-out infinite;
+}
+.lb-tour-card { position:relative; z-index:10020; }
+.lb-tour-card.at-top { align-self:flex-start; }
+@keyframes lbTourCardIn { from { opacity:0; transform:translateY(14px) scale(.985); } to { opacity:1; transform:none; } }
+@keyframes lbTourTargetPulse { 0%,100% { box-shadow:0 0 0 3px var(--accent), 0 0 0 9999px hsl(230 35% 3% / .72); } 50% { box-shadow:0 0 0 4px color-mix(in srgb, var(--accent) 75%, #fff), 0 0 0 9999px hsl(230 35% 3% / .72); } }
+@media (max-width: 640px) {
+  .lb-tour { padding:10px; align-items:flex-end; justify-content:center; }
+  .lb-tour-card { width:100%; padding:15px 14px 12px; }
+  .lb-tour-card h3 { font-size:16px; }
+  .lb-tour-actions { flex-wrap:wrap; }
+  .lb-tour-actions .grow { display:none; }
+  .lb-tour-actions .btn { flex:1 1 auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lb-tour-card.lb-tour-anim, .lb-tour-target { animation:none; }
+}
+.btn.tour-help {
+  width:34px; min-width:34px; height:34px; padding:0; border-radius:50%;
+  font:800 16px/1 var(--body); color:var(--accent-2); border-color:color-mix(in srgb, var(--accent) 42%, var(--line));
+  background:color-mix(in srgb, var(--accent) 12%, var(--bg-3)) !important;
+}
+.btn.tour-help:hover { color:#fff; border-color:var(--accent); transform:translateY(-1px); }
+
+/* Finalização do guia: selo + confete */
+.lb-tour.finishing { background:hsl(230 35% 3% / .84) !important; backdrop-filter:blur(3px); pointer-events:auto; }
+.lb-tour.finishing .lb-tour-card { opacity:0; transform:scale(.96); pointer-events:none; }
+.lb-tour-done { position:absolute; inset:0; z-index:10030; display:grid; place-items:center; padding:22px; pointer-events:none; }
+.lb-tour-done-card { width:min(380px,calc(100vw - 32px)); padding:24px 22px 20px; text-align:center; pointer-events:auto;
+  border:1px solid color-mix(in srgb, var(--accent) 45%, var(--line));
+  background:linear-gradient(180deg, color-mix(in srgb, var(--accent) 10%, var(--bg-2)), var(--bg-2)) !important;
+  box-shadow:0 24px 80px hsl(230 40% 2% / .8), 0 0 45px color-mix(in srgb, var(--accent) 25%, transparent);
+  animation:lbTourDoneIn .55s cubic-bezier(.2,.9,.2,1) both;
+}
+.lb-tour-check { position:relative; width:64px; height:64px; margin:0 auto 14px; border-radius:50%; display:grid; place-items:center;
+  color:#fff; font:800 34px/1 var(--body); background:linear-gradient(145deg,#9b76ff,#6d3ff0);
+  border:2px solid #d9cbff; box-shadow:0 0 0 8px color-mix(in srgb, var(--accent) 16%, transparent), 0 12px 28px #0008;
+  animation:lbTourCheck .6s .12s cubic-bezier(.2,1.5,.4,1) both;
+}
+.lb-tour-check::before, .lb-tour-check::after { content:''; position:absolute; inset:-10px; border-radius:50%; border:1px solid color-mix(in srgb, var(--accent) 55%, transparent); animation:lbTourRing 1.2s ease-out both; }
+.lb-tour-check::after { inset:-20px; animation-delay:.12s; }
+@keyframes lbTourRing { from { opacity:.75; transform:scale(.55); } to { opacity:0; transform:scale(1.45); } }
+.lb-tour-done-card h3 { margin:0 0 6px; font-size:21px; color:#fff; }
+.lb-tour-done-card .sub { margin:0; font-size:13px; line-height:1.55; color:var(--text-2); }
+.lb-confetti { position:absolute; top:var(--y); left:var(--x); width:7px; height:12px; border-radius:2px; background:var(--c);
+  opacity:0; pointer-events:none; z-index:10025;
+}
+@keyframes lbTourDoneIn { from { opacity:0; transform:translateY(18px) scale(.92); } to { opacity:1; transform:none; } }
+@keyframes lbTourCheck { from { opacity:0; transform:scale(.3) rotate(-25deg); } to { opacity:1; transform:none; } }
+@media (prefers-reduced-motion: reduce) {
+  .lb-tour-done-card, .lb-tour-check { animation:none; }
+}

@@ -14515,8 +14515,8 @@
   ],
   "Mesa de corte": [
     "Switcher",
-    "Mesa de corte",
-    "Mélangeur",
+    "Mesa de mezclas",
+    "Régie",
     "Bildmischer"
   ],
   "Mesa de corte (como OBS/vMix): prévia + programa, corte entre câmeras com CORTE/AUTO e atalhos de teclado": [
@@ -36418,5 +36418,227 @@
     "Área dedicada a la app CastLink: escanea el QR de Internet, conecta la cámara por WebRTC y ponla en el escenario. El retorno de audio es IFB con mix-minus.",
     "Espace dédié à l’app CastLink : scannez le QR Internet, connectez la caméra via WebRTC et placez-la sur scène. Le retour audio est IFB avec mix-minus.",
     "Bereich für die CastLink-App: Internet-QR scannen, Kamera über WebRTC verbinden und auf die Bühne legen. Die Audio-Rückleitung ist IFB mit Mix-minus."
+  ],
+  "Primeira configuração": [
+    "First-time setup",
+    "Primera configuración",
+    "Première configuration",
+    "Erste Einrichtung"
+  ],
+  "Fechar guia": [
+    "Close guide",
+    "Cerrar guía",
+    "Fermer le guide",
+    "Anleitung schließen"
+  ],
+  "Pular guia": [
+    "Skip guide",
+    "Saltar guía",
+    "Passer le guide",
+    "Anleitung überspringen"
+  ],
+  "Abrir o guia de primeira configuração": [
+    "Open the first-time setup guide",
+    "Abrir la guía de primera configuración",
+    "Ouvrir le guide de première configuration",
+    "Anleitung zur Ersteinrichtung öffnen"
+  ],
+  "Bem-vindo ao CastDeck": [
+    "Welcome to CastDeck",
+    "Bienvenido a CastDeck",
+    "Bienvenue dans CastDeck",
+    "Willkommen bei CastDeck"
+  ],
+  "Vamos deixar seu estúdio pronto em poucos passos. Você pode refazer este guia quando quiser pelo botão ?.": [
+    "Let’s get your studio ready in a few steps. You can reopen this guide anytime with the ? button.",
+    "Vamos a dejar tu estudio listo en pocos pasos. Puedes repetir esta guía cuando quieras con el botón ?.",
+    "Préparons votre studio en quelques étapes. Vous pouvez relancer ce guide à tout moment avec le bouton ?.",
+    "Machen wir Ihr Studio in wenigen Schritten bereit. Sie können diese Anleitung jederzeit über die Schaltfläche ? erneut öffnen."
+  ],
+  "Seu nome e idioma": [
+    "Your name and language",
+    "Tu nombre e idioma",
+    "Votre nom et votre langue",
+    "Ihr Name und Ihre Sprache"
+  ],
+  "Escolha como você aparece na tela e o idioma da interface. A troca de idioma é imediata.": [
+    "Choose how you appear on screen and the interface language. Language changes immediately.",
+    "Elige cómo apareces en pantalla y el idioma de la interfaz. El cambio es inmediato.",
+    "Choisissez votre nom à l’écran et la langue de l’interface. Le changement est immédiat.",
+    "Wählen Sie Ihren Anzeigenamen und die Sprache der Oberfläche. Die Änderung wirkt sofort."
+  ],
+  "Sua câmera": [
+    "Your camera",
+    "Tu cámara",
+    "Votre caméra",
+    "Ihre Kamera"
+  ],
+  "Escolha a câmera e confira a prévia. O botão de câmera liga e desliga a imagem sem sair do lobby.": [
+    "Choose the camera and check the preview. The camera button turns the image on and off without leaving the lobby.",
+    "Elige la cámara y comprueba la vista previa. El botón de cámara activa y desactiva la imagen sin salir del lobby.",
+    "Choisissez la caméra et vérifiez l’aperçu. Le bouton caméra active et désactive l’image sans quitter le lobby.",
+    "Wählen Sie die Kamera und prüfen Sie die Vorschau. Die Kamera-Schaltfläche schaltet das Bild ein und aus, ohne die Lobby zu verlassen."
+  ],
+  "Seu microfone": [
+    "Your microphone",
+    "Tu micrófono",
+    "Votre microphone",
+    "Ihr Mikrofon"
+  ],
+  "Fale algo para ver o medidor. Prefira fone: com caixa de som o microfone pode captar o programa e gerar eco.": [
+    "Say something to see the meter. Prefer headphones: with speakers the microphone can pick up the program and cause echo.",
+    "Di algo para ver el medidor. Prefiere auriculares: con altavoces el micrófono puede captar el programa y generar eco.",
+    "Parlez pour voir le vumètre. Préférez un casque : avec des haut-parleurs, le micro peut capter le programme et créer un écho.",
+    "Sprechen Sie etwas, um den Pegel zu sehen. Bevorzugen Sie Kopfhörer: Mit Lautsprechern kann das Mikrofon das Programm aufnehmen und Echo erzeugen."
+  ],
+  "Áudio e vídeo": [
+    "Audio and video",
+    "Audio y vídeo",
+    "Audio et vidéo",
+    "Audio und Video"
+  ],
+  "Abra os ajustes para escolher a qualidade, testar o alto-falante e ativar o áudio puro quando precisar.": [
+    "Open the settings to choose quality, test the speaker and enable raw audio when needed.",
+    "Abre los ajustes para elegir la calidad, probar el altavoz y activar el audio puro cuando lo necesites.",
+    "Ouvrez les réglages pour choisir la qualité, tester le haut-parleur et activer l’audio brut si besoin.",
+    "Öffnen Sie die Einstellungen, um Qualität zu wählen, den Lautsprecher zu testen und bei Bedarf Rohaudio zu aktivieren."
+  ],
+  "Clique em Entrar no estúdio. O botão ? fica no topo para reabrir este guia quando quiser.": [
+    "Click Enter studio. The ? button stays at the top so you can reopen this guide anytime.",
+    "Haz clic en Entrar al estudio. El botón ? está arriba para repetir esta guía cuando quieras.",
+    "Cliquez sur Entrer dans le studio. Le bouton ? reste en haut pour relancer ce guide à tout moment.",
+    "Klicken Sie auf Studio betreten. Die Schaltfläche ? bleibt oben, um diese Anleitung jederzeit erneut zu öffnen."
+  ],
+  "Abrir o guia do estúdio": [
+    "Open the studio guide",
+    "Abrir la guía del estudio",
+    "Ouvrir le guide du studio",
+    "Studio-Anleitung öffnen"
+  ],
+  "O programa (PGM)": [
+    "The program (PGM)",
+    "El programa (PGM)",
+    "Le programme (PGM)",
+    "Das Programm (PGM)"
+  ],
+  "Esta é a tela que vai ao ar e para a gravação. Tudo que estiver nela aparece para o público.": [
+    "This is the screen that goes live and into the recording. Everything on it is shown to the audience.",
+    "Esta es la pantalla que sale al aire y se graba. Todo lo que está en ella lo ve el público.",
+    "C’est l’écran diffusé et enregistré. Tout ce qui s’y trouve est visible par le public.",
+    "Dies ist der Bildschirm, der live geht und aufgezeichnet wird. Alles darauf sieht das Publikum."
+  ],
+  "Cenas rápidas F1–F6": [
+    "Quick scenes F1–F6",
+    "Escenas rápidas F1–F6",
+    "Scènes rapides F1–F6",
+    "Schnellszenen F1–F6"
+  ],
+  "Salve até seis combinações de palco, layout e GC. Um clique ou F1–F6 muda a cena inteira.": [
+    "Save up to six combinations of stage, layout and lower thirds. One click or F1–F6 changes the whole scene.",
+    "Guarda hasta seis combinaciones de escenario, diseño y GC. Un clic o F1–F6 cambia toda la escena.",
+    "Enregistrez jusqu’à six combinaisons de scène, disposition et GC. Un clic ou F1–F6 change toute la scène.",
+    "Speichern Sie bis zu sechs Kombinationen aus Bühne, Layout und Bauchbinden. Ein Klick oder F1–F6 wechselt die ganze Szene."
+  ],
+  "Bastidores e fontes": [
+    "Backstage and sources",
+    "Bastidores y fuentes",
+    "Coulisses et sources",
+    "Backstage und Quellen"
+  ],
+  "Aqui ficam câmeras, telas, convidados e mídias. Clique ou arraste uma fonte para o palco.": [
+    "Cameras, screens, guests and media live here. Click or drag a source onto the stage.",
+    "Aquí están cámaras, pantallas, invitados y multimedia. Haz clic o arrastra una fuente al escenario.",
+    "Les caméras, écrans, invités et médias sont ici. Cliquez ou glissez une source sur scène.",
+    "Hier befinden sich Kameras, Bildschirme, Gäste und Medien. Klicken oder ziehen Sie eine Quelle auf die Bühne."
+  ],
+  "Para operar como OBS/vMix: prévia, programa, CORTE, AUTO e FTB. Ative quando precisar de troca rápida de câmeras.": [
+    "To work like OBS/vMix: preview, program, CUT, AUTO and FTB. Turn it on when you need fast camera switching.",
+    "Para operar como OBS/vMix: vista previa, programa, CORTE, AUTO y FTB. Actívala cuando necesites cambiar de cámara rápido.",
+    "Pour fonctionner comme OBS/vMix : aperçu, programme, CUT, AUTO et FTB. Activez-la pour changer rapidement de caméra.",
+    "Für OBS/vMix-ähnliches Arbeiten: Vorschau, Programm, CUT, AUTO und FTB. Einschalten, wenn schnelle Kamerwechsel nötig sind."
+  ],
+  "Painel de controle": [
+    "Control panel",
+    "Panel de control",
+    "Panneau de contrôle",
+    "Bedienfeld"
+  ],
+  "Mídia, grafismo, GCs, redes, áudio e ajustes ficam neste painel lateral, sem poluir o programa.": [
+    "Media, graphics, lower thirds, social, audio and settings live in this side panel without cluttering the program.",
+    "Multimedia, grafismo, GC, redes, audio y ajustes están en este panel lateral sin ensuciar el programa.",
+    "Médias, habillage, GC, réseaux, audio et réglages sont dans ce panneau latéral sans encombrer le programme.",
+    "Medien, Grafik, Bauchbinden, Social, Audio und Einstellungen befinden sich in diesem Seitenpanel, ohne das Programm zu überladen."
+  ],
+  "Gravar e transmitir": [
+    "Record and stream",
+    "Grabar y transmitir",
+    "Enregistrer et diffuser",
+    "Aufnehmen und streamen"
+  ],
+  "Grave em MP4 e transmita ao vivo separadamente. O botão ? reabre este guia quando quiser.": [
+    "Record to MP4 and stream live separately. The ? button reopens this guide anytime.",
+    "Graba en MP4 y transmite en directo por separado. El botón ? reabre esta guía cuando quieras.",
+    "Enregistrez en MP4 et diffusez en direct séparément. Le bouton ? relance ce guide à tout moment.",
+    "Nehmen Sie in MP4 auf und streamen Sie getrennt live. Die Schaltfläche ? öffnet diese Anleitung jederzeit erneut."
+  ],
+  "Guia sempre à mão": [
+    "Guide always at hand",
+    "Guía siempre a mano",
+    "Guide toujours à portée de main",
+    "Anleitung immer zur Hand"
+  ],
+  "Pronto! Explore no seu ritmo. Clique no ? no topo para rever esta introdução a qualquer momento.": [
+    "All set! Explore at your own pace. Click ? at the top to review this introduction anytime.",
+    "¡Listo! Explora a tu ritmo. Haz clic en ? arriba para repetir esta introducción cuando quieras.",
+    "C’est prêt ! Explorez à votre rythme. Cliquez sur ? en haut pour revoir cette introduction à tout moment.",
+    "Fertig! Erkunden Sie in Ihrem Tempo. Klicken Sie oben auf ?, um diese Einführung jederzeit erneut anzusehen."
+  ],
+  "Encontre qualquer painel, ação ou atalho pelo nome. Use Ctrl+K a qualquer momento.": [
+    "Find any panel, action or shortcut by name. Use Ctrl+K anytime.",
+    "Encuentra cualquier panel, acción o atajo por nombre. Usa Ctrl+K en cualquier momento.",
+    "Trouvez n’importe quel panneau, action ou raccourci par son nom. Utilisez Ctrl+K à tout moment.",
+    "Finden Sie jedes Panel, jede Aktion oder jeden Shortcut über den Namen. Strg+K jederzeit."
+  ],
+  "Pad de efeitos": [
+    "Effects pad",
+    "Pad de efectos",
+    "Pad d’effets",
+    "Effekt-Pad"
+  ],
+  "Abra o Pad para tocar vinhetas e efeitos; arraste para organizar e use o celular como controle.": [
+    "Open the Pad to play stingers and effects; drag to organize and use your phone as a controller.",
+    "Abre el Pad para reproducir cortinillas y efectos; arrastra para organizar y usa el móvil como control.",
+    "Ouvrez le Pad pour jouer des virgules et effets ; glissez pour organiser et utilisez le téléphone comme télécommande.",
+    "Öffnen Sie das Pad für Jingles und Effekte; ziehen Sie zum Sortieren und nutzen Sie das Handy als Fernbedienung."
+  ],
+  "Busca rápida de funções": [
+    "Quick function search",
+    "Búsqueda rápida de funciones",
+    "Recherche rapide de fonctions",
+    "Schnellsuche für Funktionen"
+  ],
+  "Boas-vindas ao CastDeck": [
+    "Welcome to CastDeck",
+    "Bienvenido a CastDeck",
+    "Bienvenue dans CastDeck",
+    "Willkommen bei CastDeck"
+  ],
+  "Bem-vindo! Este é o painel principal do seu estúdio. Vamos conhecer as áreas essenciais sem precisar decorar todos os botões.": [
+    "Welcome! This is your studio’s main panel. Let’s go over the essential areas without memorizing every button.",
+    "¡Bienvenido! Este es el panel principal de tu estudio. Vamos a conocer las áreas esenciales sin memorizar todos los botones.",
+    "Bienvenue ! Voici le panneau principal de votre studio. Découvrons les zones essentielles sans mémoriser chaque bouton.",
+    "Willkommen! Dies ist das Hauptpanel Ihres Studios. Wir zeigen die wichtigsten Bereiche, ohne dass Sie jeden Button auswendig lernen müssen."
+  ],
+  "Tudo pronto!": [
+    "All set!",
+    "¡Todo listo!",
+    "Tout est prêt !",
+    "Alles bereit!"
+  ],
+  "Você concluiu a primeira configuração. O botão ? fica no topo para voltar aqui quando quiser.": [
+    "You finished the first-time setup. The ? button stays at the top whenever you want to come back.",
+    "Has terminado la primera configuración. El botón ? está arriba para volver cuando quieras.",
+    "Vous avez terminé la première configuration. Le bouton ? reste en haut pour revenir quand vous voulez.",
+    "Sie haben die Ersteinrichtung abgeschlossen. Die Schaltfläche ? bleibt oben, wenn Sie zurückkehren möchten."
   ]
 }

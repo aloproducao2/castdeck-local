@@ -90,7 +90,7 @@ export class AudioMixer {
     this.sources = new Map();
     this.outputs = new Map(); // guestId -> { bus, dest }
     this.intercomOutputs = new Map(); // participantId -> { bus, dest, talk, program, host }
-    this.ifbOutputs = new Map(); // camKey -> { bus, dest, talk, program, host, sends }
+    this.ifbOutputs = new Map(); // camKey -> { bus, dest, talk, program, host, hostProgram, sends }
     this._ifbLevel = 0.18;
     this.isos = new Map(); // fonte de vídeo (stageKey) -> destino com só o áudio dela (sinais para OBS/vMix)
     this.onStage = new Set();
@@ -441,7 +441,7 @@ export class AudioMixer {
     talk.connect(bus);
     program.connect(bus);
     bus.connect(dest);
-    const out = { bus, dest, talk, program, host: null, sends: new Map() };
+    const out = { bus, dest, talk, program, host: null, hostProgram: null, sends: new Map() };
     this._connectIntercomHost(out, this.sources.get('host:mic'));
     for (const src of this.sources.values()) this._connectIfbSource(src, camKey, out);
     this.ifbOutputs.set(camKey, out);
@@ -456,14 +456,15 @@ export class AudioMixer {
       src.id === camKey + ':cam:audio' || src.stageKey === camKey + ':cam' ||
       src.ownerId === camKey || src.id === camKey;
     if (own) return;
-    // O host mic já entra por talk; não duplicar no programa.
-    if (src.id === 'host:mic') return;
+    // O microfone da direção entra no programa (como qualquer fonte no palco) e é
+    // "duckado" quando o PTT abre o talk, para não duplicar.
     if (src.ifbOuts?.has(camKey)) return;
     const g = this.ctx.createGain();
     g.gain.value = 1;
     try { src.toProgram.connect(g).connect(out.program); } catch {}
     src.ifbOuts?.set(camKey, g);
     out.sends.set(src.id, g);
+    if (src.id === 'host:mic') out.hostProgram = g;
   }
 
   removeIfbOutput(camKey) {
@@ -488,7 +489,10 @@ export class AudioMixer {
   setIfbTalk(camKey, on) {
     const out = this.ifbOutputs.get(camKey);
     if (!out) return false;
-    out.talk.gain.setTargetAtTime(on ? 1 : 0, this.ctx.currentTime, 0.015);
+    const t = this.ctx.currentTime;
+    out.talk.gain.setTargetAtTime(on ? 1 : 0, t, 0.015);
+    // programa e talk carregam o mesmo mic da direção: ao abrir o PTT, tira do programa
+    try { out.hostProgram?.gain.setTargetAtTime(on ? 0 : 1, t, 0.015); } catch {}
     return true;
   }
 

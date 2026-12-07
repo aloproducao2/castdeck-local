@@ -11368,7 +11368,7 @@ async function showRemoteCam({ mochi = false } = {}) {
   const lanHttpUrl = () => linkFor(lans[lanIndex]?.httpUrl);
   const apkUrl = () => {
     const baseUrl = base(sys?.tunnel?.url || lans[lanIndex]?.httpUrl || lans[lanIndex]?.url || '');
-    return baseUrl ? `${baseUrl}/downloads/CastLink-2.0.0.apk` : '';
+    return baseUrl ? `${baseUrl}/downloads/CastLink-2.1.0.apk` : '';
   };
   const netUrl = () => linkFor(sys.tunnel?.url);
   const netMessage = () => {

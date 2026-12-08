@@ -9,7 +9,7 @@ export const CDP = process.env.CDP || 'http://127.0.0.1:9335';
 export const BASE = process.env.BASE || 'http://localhost:3200';
 export const W = 1600;
 export const H = 900;
-export const DIR = 'D:/REA/build/tmp/tutorial';
+export const DIR = process.env.TUTORIAL_DIR || 'D:/REA/build/tmp/tutorial';
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const img = (n) => 'data:image/jpeg;base64,' + fs.readFileSync(path.join(DIR, 'img', `${n}-720.jpg`)).toString('base64');

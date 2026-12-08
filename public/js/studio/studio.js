@@ -551,7 +551,7 @@ async function buildStudio() {
       <button class="tool-row tool-help" id="tools-help" type="button"><span class="tool-ico">?</span><span>Atalhos e ajuda</span></button>
     </div>
 
-    <section class="stage-wrap">
+    <section class="stage-wrap" data-deck-tab="sources">
       <div class="stage-row" id="stage-row">
         <div class="sw-pvw-box" id="sw-pvw-box" hidden></div>
         <div class="sw-tcol" id="sw-tcol" hidden aria-label="Transição"></div>
@@ -574,6 +574,12 @@ async function buildStudio() {
       <div class="deck-toggle-row">
         <div class="qscenes" id="qscenes" role="toolbar" aria-label="Atalhos de cena (F1–F6)"></div>
         <button class="deck-chip" id="btn-deck" type="button" aria-expanded="true" title="Recolher o deck de cenas e fontes para dar mais altura ao programa"><span class="deck-chev" aria-hidden="true">▾</span><span>Recolher deck</span></button>
+      </div>
+      <div class="deck-tabs" id="deck-tabs" role="tablist" aria-label="Deck do celular">
+        <button class="deck-tab active" type="button" role="tab" aria-selected="true" data-deck-tab="sources">Fontes</button>
+        <button class="deck-tab" type="button" role="tab" aria-selected="false" data-deck-tab="scenes">Cenas</button>
+        <button class="deck-tab" type="button" role="tab" aria-selected="false" data-deck-tab="layouts">Layout</button>
+        <button class="deck-tab" type="button" role="tab" aria-selected="false" data-deck-tab="gc">GC</button>
       </div>
       <div class="gcbar deck" id="gcbar"></div>
       <div class="switcher" id="switcher" hidden></div>
@@ -2441,6 +2447,22 @@ async function buildStudio() {
       const next = !wrap.classList.contains('deck-collapsed');
       try { localStorage.setItem('castdeck.deckCollapsed', next ? '1' : '0'); } catch { }
       applyDeckState();
+    });
+
+    // No celular deitado o deck vira abas: uma faixa de cada vez, com alvos
+    // grandes, em vez de cinco linhas espremidas cortadas pela barra inferior.
+    $('#deck-tabs')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-deck-tab]');
+      if (!btn) return;
+      const wrap = $('.stage-wrap');
+      const tab = btn.dataset.deckTab;
+      if (!wrap || !tab) return;
+      wrap.dataset.deckTab = tab;
+      $$('#deck-tabs [data-deck-tab]').forEach((b) => {
+        const on = b === btn;
+        b.classList.toggle('active', on);
+        b.setAttribute('aria-selected', String(on));
+      });
     });
     $('#btn-safe-cfg')?.addEventListener('click', openSafeConfig);
     $('#btn-safe')?.addEventListener('contextmenu', (e) => {
@@ -5123,6 +5145,12 @@ $('#c-intercom').onclick = () => toggleIntercomMini();
     if (side && getComputedStyle(side).position === 'fixed') st.classList.toggle('panel-open');
     else if (st.classList.contains('side-closed')) { setSideMini(false, { save: false }); setSideClosed(false); }
     else setSideClosed(true);
+    // Ao abrir a gaveta no celular, pinta a aba ativa; sem isso o corpo da gaveta
+    // aparecia vazio até o usuário tocar em um grupo.
+    if (st.classList.contains('panel-open')) {
+      const tab = $('#side .tab.active')?.dataset.tab || S.tab || 'media';
+      try { switchTab(tab); } catch {}
+    }
     syncPanelState();
   };
   const btnModeStudio = $('#btn-mode-studio');

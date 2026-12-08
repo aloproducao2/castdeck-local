@@ -141,7 +141,7 @@ function connectionCard() {
     </div>
     ${t.error ? `<div class="hint db-err">${esc(t.error)}</div>` : ''}
     <label class="field db-field"><span>Provedor${t.providerLabel && t.status !== 'off' ? ` · em uso: ${esc(t.providerLabel)}` : ''}</span>
-      <select class="input" id="tun-provider">${[['cloudflare', 'Cloudflare (padrão)'], ['auto', 'Automático (Cloudflare + reserva)'], ['localhostrun', 'localhost.run (SSH)']].map(([v, l]) => `<option value="${v}" ${v === (D.system.settings?.tunnelProvider || 'cloudflare') ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <select class="input" id="tun-provider">${[['cloudflare', 'Cloudflare (padrão)'], ['auto', 'Automático (Cloudflare + reserva)'], ['vps', 'CastDeck Server'], ['localhostrun', 'localhost.run (SSH)']].map(([v, l]) => `<option value="${v}" ${v === (D.system.settings?.tunnelProvider || 'cloudflare') ? 'selected' : ''}>${l}</option>`).join('')}</select>
     </label>
     <details>
       <summary>Servidor TURN próprio (opcional, para redes muito restritas)</summary>

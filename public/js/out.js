@@ -5,7 +5,9 @@
 // Opções: &muted=1 (sem áudio), &fill=1 (preenche cortando), &bg=transparent.
 import { Signaling, Peer, loadIce } from './rtc.js';
 
-const studioId = decodeURIComponent(location.pathname.split('/').filter(Boolean)[1] || '');
+// A Ponte VPS serve a página em /b/<token>/out/<id>; o id é sempre o último
+// segmento, não o segundo (que antes era o id no caminho /out/<id>).
+const studioId = decodeURIComponent(location.pathname.split('/').filter(Boolean).pop() || '');
 const q = new URLSearchParams(location.search);
 const src = q.get('src') || 'pgm';
 const video = document.getElementById('out-video');

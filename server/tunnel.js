@@ -8,14 +8,23 @@
 import { spawn } from 'node:child_process';
 import dns from 'node:dns/promises';
 import { EventEmitter } from 'node:events';
+import fs from 'node:fs';
 import https from 'node:https';
+import os from 'node:os';
+import path from 'node:path';
 import { NULL_DEVICE } from './platform.js';
+
+// Ponte de fallback hospedada na VPS do CastDeck. O PC abre um SSH reverso
+// para uma porta local da VPS; o nginx entrega a página/sinalização por HTTPS.
+// Não depende do quick tunnel do Cloudflare e não transporta vídeo.
+const VPS_BRIDGE = process.env.CASTDECK_BRIDGE_URL || 'https://bridge.189.126.111.48.sslip.io';
 
 export const PROVIDERS = {
   localhostrun: { label: 'localhost.run (SSH)', re: /https:\/\/[a-z0-9-]+\.lhr\.life/i },
   cloudflare: { label: 'Cloudflare', re: /https:\/\/[a-z0-9-]+\.trycloudflare\.com/i },
+  vps: { label: 'CastDeck Server', re: /https:\/\/bridge\.189\.126\.111\.48\.sslip\.io\/b\/[a-f0-9]+/i },
 };
-const AUTO_ORDER = ['cloudflare', 'localhostrun'];
+const AUTO_ORDER = ['cloudflare', 'vps', 'localhostrun'];
 const STARTUP_TIMEOUT = 90000;
 const HEALTH_EVERY = 45000;
 const CF_FAILS_BEFORE_FALLBACK = 2; // falhas seguidas do Cloudflare antes de tentar localhost.run uma vez
@@ -35,6 +44,7 @@ export class Tunnel extends EventEmitter {
     this.attempts = 0;
     this.idx = 0;
     this.timers = [];
+    this.bridge = null; // chave/estado temporário da Ponte VPS
   }
 
   info() {
@@ -56,8 +66,10 @@ export class Tunnel extends EventEmitter {
 
   order() {
     const p = this.getProvider();
-    // Cloudflare limitou (429) ou falhou seguidas vezes: usa o outro provedor por um tempo, mesmo se Cloudflare foi o escolhido
-    if (Date.now() < (this.cfBlockedUntil || 0)) return ['localhostrun', 'cloudflare'];
+    if (p === 'vps') return ['vps'];
+    // Cloudflare limitou (429) ou falhou seguidas vezes: tenta a Ponte VPS
+    // primeiro e depois o localhost.run, sem insistir no Cloudflare.
+    if (Date.now() < (this.cfBlockedUntil || 0)) return ['vps', 'localhostrun', 'cloudflare'];
     return PROVIDERS[p] ? [p] : AUTO_ORDER;
   }
 
@@ -82,15 +94,41 @@ export class Tunnel extends EventEmitter {
         cmd = await this.deps.ensure('cloudflared');
         // http2: funciona em redes que bloqueiam UDP/QUIC
         args = ['tunnel', '--url', `http://127.0.0.1:${port}`, '--no-autoupdate', '--protocol', 'http2'];
+      } else if (provider === 'vps') {
+        const reg = await fetch(`${VPS_BRIDGE}/register`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: '{}',
+          signal: AbortSignal.timeout(15000),
+        });
+        if (!reg.ok) throw new Error(`Ponte VPS respondeu HTTP ${reg.status}`);
+        const data = await reg.json();
+        if (!data?.ok || !data.url || !data.key) throw new Error(data?.error || 'Ponte VPS não liberou a sessão.');
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'castdeck-bridge-'));
+        const keyPath = path.join(dir, 'id_ed25519');
+        fs.writeFileSync(keyPath, data.key, { mode: 0o600 });
+        this.bridge = { token: data.token, dir, keyPath, url: data.url };
+        cmd = 'ssh';
+        args = [
+          '-N', '-T',
+          '-o', 'StrictHostKeyChecking=accept-new',
+          '-o', `UserKnownHostsFile=${NULL_DEVICE}`,
+          '-o', 'ServerAliveInterval=20',
+          '-o', 'ServerAliveCountMax=3',
+          '-i', keyPath,
+          '-R', `127.0.0.1:${data.localPort}:127.0.0.1:${port}`,
+          `${data.user}@${data.host}`,
+        ];
       } else {
         cmd = 'ssh';
         args = [
-          '-T', '-o', 'StrictHostKeyChecking=no', '-o', `UserKnownHostsFile=${NULL_DEVICE}`, 
+          '-T', '-o', 'StrictHostKeyChecking=no', '-o', `UserKnownHostsFile=${NULL_DEVICE}`,
           '-o', 'ServerAliveInterval=20', '-o', 'ServerAliveCountMax=3',
           '-R', `80:127.0.0.1:${port}`, 'nokey@localhost.run',
         ];
       }
     } catch (e) {
+      this.cleanupBridge();
       this.set('error', { error: `Não foi possível preparar ${PROVIDERS[provider].label}: ${e.message}` });
       return this.failover();
     }
@@ -101,13 +139,14 @@ export class Tunnel extends EventEmitter {
     this.killReason = null;
     this.verifying = false;
     let buf = '';
-    let candidate = null;
+    let candidate = provider === 'vps' ? (this.bridge?.url || null) : null;
     // Cloudflare: só testa o link depois que o cloudflared registrou a conexão com a borda (antes disso o link não
     // responde de jeito nenhum). localhost.run já está conectado quando imprime a URL.
     let registered = provider !== 'cloudflare';
     const tryVerify = () => {
       if (candidate && registered && !this.verifying) this.verify(proc, candidate);
     };
+    if (provider === 'vps') setTimeout(tryVerify, 800);
     const onData = (d) => {
       // procura a URL antes de aparar o buffer (a saída do QR code pode ser grande)
       const full = buf + d;
@@ -133,6 +172,7 @@ export class Tunnel extends EventEmitter {
       this.proc = null;
       this.verifying = false;
       this.clearTimers();
+      this.cleanupBridge();
       const wasOn = this.status === 'on';
       if (!this.wanted) return this.set('off', { url: null });
       const last = buf.trim().split(/\r?\n/).filter(Boolean).pop() || '';
@@ -224,6 +264,18 @@ export class Tunnel extends EventEmitter {
   }
 
   async probe(url, allowSystemDns = true) {
+    // Ponte VPS: o link já é o path assinado da sessão; não usa SNI/edge IP.
+    if (this.provider === 'vps') {
+      try {
+        const r = await fetch(`${url}/api/public/ice`, {
+          signal: AbortSignal.timeout(8000),
+          headers: { 'ngrok-skip-browser-warning': '1' },
+        });
+        return r.ok;
+      } catch {
+        return false;
+      }
+    }
     const host = new URL(url).host;
     const ips = await this.edgeIps(host);
     for (const ip of ips) {
@@ -260,12 +312,28 @@ export class Tunnel extends EventEmitter {
     }
   }
 
+  cleanupBridge() {
+    const b = this.bridge;
+    this.bridge = null;
+    if (!b) return;
+    try { fs.rmSync(b.dir, { recursive: true, force: true }); } catch {}
+    if (b.token) {
+      fetch(`${VPS_BRIDGE}/release`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ token: b.token }),
+        signal: AbortSignal.timeout(5000),
+      }).catch(() => {});
+    }
+  }
+
   stop() {
     this.wanted = false;
     this.clearTimers();
     const p = this.proc;
     this.proc = null;
     if (p) p.kill();
+    this.cleanupBridge();
     this.set('off', { url: null });
   }
 

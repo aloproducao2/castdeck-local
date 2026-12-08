@@ -13,10 +13,16 @@ export function createRemote({ S, comp, mixer, getSig, studioId, getSwitcher, ge
   let showQr = true;
   let lastJson = '';
   let frameTimer = 0;
-  let allowVideo = localStorage.getItem('cd.remote.video') !== '0';
+  let allowVideo = true; // PGM/PVW liberados por padrão; o painel do Diretor pode desligar nesta sessão
   let replaySpeed = 0.5; // velocidade escolhida no celular; vale para o próximo replay e para o que está no ar
   const off = document.createElement('canvas');
+  const thumbCanvas = document.createElement('canvas');
+  thumbCanvas.width = 160;
+  thumbCanvas.height = 90;
   const audioPeers = new Map(); // clientId -> { peer, as }
+  const videoPeers = new Map(); // clientId -> { peer, pgmStream, pvwStream }
+  let thumbTimer = 0;
+  let lastSwitcherState = false;
 
   const httpPort = () => S.system?.httpPort || Number(location.port) || 3000;
   function bases() {
@@ -181,6 +187,11 @@ export function createRemote({ S, comp, mixer, getSig, studioId, getSwitcher, ge
   }
   function sync() {
     const sig = getSig();
+    if (!!S.switcher !== lastSwitcherState) {
+      lastSwitcherState = !!S.switcher;
+      // a prévia WebRTC só existe quando a mesa é ligada: renegocia os controles ativos
+      for (const from of [...videoPeers.keys()]) addPreviewTrack(from);
+    }
     if (!sig || !remotes) return;
     const snap = snapshot();
     const j = JSON.stringify(snap);
@@ -189,21 +200,128 @@ export function createRemote({ S, comp, mixer, getSig, studioId, getSwitcher, ge
     sig.send({ type: 'remote-state', state: snap });
   }
 
-  // ---- vídeo de prévia (quadros JPEG pequenos do programa) ----
+  // ---- vídeo de prévia em tempo real (WebRTC) ----
+  function closeVideoPeer(from) {
+    const v = videoPeers.get(from);
+    if (!v) return;
+    try { v.peer.close(); } catch {}
+    try { if (v.ownsPgm) v.pgmStream?.getTracks?.().forEach((t) => t.stop()); } catch {}
+    try { v.pvwStream?.getTracks?.().forEach((t) => t.stop()); } catch {}
+    videoPeers.delete(from);
+  }
+  function closeAllVideoPeers() {
+    for (const from of [...videoPeers.keys()]) closeVideoPeer(from);
+  }
+  function addPreviewTrack(from) {
+    const v = videoPeers.get(from);
+    if (!v || v.pvwStream) return;
+    const pvw = getSwitcher()?.getPreviewView?.();
+    if (!pvw?.canvas?.width) return;
+    try {
+      const stream = pvw.canvas.captureStream(30);
+      const track = stream.getVideoTracks()[0];
+      const tr = v.peer.pc.addTransceiver(track, { direction: 'sendonly', streams: [stream] });
+      v.pvwStream = stream;
+      v.pvwTransceiver = tr;
+      v.pvwTrack = track;
+      sigSendMap(from);
+      if (v.connected) v.peer.setMaxBitrate(tr.sender, 1_500_000, { maxFramerate: 30, degradationPreference: 'maintain-resolution' }).catch(() => {});
+    } catch (e) {
+      console.warn('[remote] PVW WebRTC indisponível:', e?.message || e);
+    }
+  }
+  function sigSendMap(from) {
+    const v = videoPeers.get(from);
+    const sig = getSig();
+    if (!v || !sig) return;
+    sig.send({ type: 'remote-video-map', map: { pgm: v.pgmTrack?.id || '', pvw: v.pvwTrack?.id || '' } });
+  }
+  function onRemoteView({ from, on }) {
+    if (!from) return;
+    if (!on || !allowVideo) { closeVideoPeer(from); return; }
+    if (videoPeers.has(from)) { addPreviewTrack(from); return; }
+    const sig = getSig();
+    if (!sig || !comp?.canvas?.width) return;
+    try {
+      const peer = new Peer({ id: from, polite: false, signal: (data) => sig.send({ type: 'signal', to: from, data }) });
+      // Usa o stream já existente do compositor; criar um captureStream novo a cada peer
+      // piscava em alguns navegadores/placas.
+      const pgmStream = comp.stream || comp.canvas.captureStream(30);
+      const pgmTrack = pgmStream.getVideoTracks()[0];
+      const t1 = peer.pc.addTransceiver(pgmTrack, { direction: 'sendonly', streams: [pgmStream] });
+      const video = { peer, pgmStream, pgmTrack, pgmTransceiver: t1, pvwStream: null, pvwTrack: null, pvwTransceiver: null, connected: false, ownsPgm: !comp.stream };
+      peer.addEventListener('state', (e) => {
+        video.connected = e.detail === 'connected';
+        if (!video.connected) return;
+        peer.setMaxBitrate(t1.sender, 4_000_000, { maxFramerate: 30, degradationPreference: 'maintain-resolution' }).catch(() => {});
+        if (video.pvwTransceiver) peer.setMaxBitrate(video.pvwTransceiver.sender, 1_500_000, { maxFramerate: 30, degradationPreference: 'maintain-resolution' }).catch(() => {});
+      });
+      videoPeers.set(from, video);
+      addPreviewTrack(from);
+      sigSendMap(from);
+      lastJson = '';
+      sync();
+    } catch (e) {
+      console.warn('[remote] vídeo WebRTC indisponível:', e?.message || e);
+    }
+  }
+
+  // ---- miniaturas leves das fontes (1 por segundo, JPEG 160x90) ----
+  function sourceThumb(s) {
+    const el = s.el;
+    const c = thumbCanvas;
+    const g = c.getContext('2d');
+    g.fillStyle = '#111522';
+    g.fillRect(0, 0, c.width, c.height);
+    let vw = 0, vh = 0;
+    if (el?.videoWidth) { vw = el.videoWidth; vh = el.videoHeight; }
+    else if (el?.naturalWidth) { vw = el.naturalWidth; vh = el.naturalHeight; }
+    if (vw > 0 && vh > 0) {
+      try {
+        const sc = Math.max(c.width / vw, c.height / vh);
+        const dw = vw * sc, dh = vh * sc;
+        g.drawImage(el, (c.width - dw) / 2, (c.height - dh) / 2, dw, dh);
+      } catch {}
+    } else {
+      g.fillStyle = '#211b3b';
+      g.fillRect(0, 0, c.width, c.height);
+      g.fillStyle = '#c9c2ff';
+      g.font = '700 24px Inter, sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText(String(s.label || '?').trim().slice(0, 2).toUpperCase(), c.width / 2, c.height / 2);
+    }
+    return c.toDataURL('image/jpeg', 0.42);
+  }
+  function sendThumbs() {
+    const sig = getSig();
+    if (!sig || !viewers || !allowVideo || videoPeers.size === 0) return;
+    const data = {};
+    for (const s of [...S.sources.values()].slice(0, 16)) {
+      if (!s || s.kind === 'image' && !s.el?.complete) continue;
+      data[s.id] = sourceThumb(s);
+    }
+    if (Object.keys(data).length) sig.send({ type: 'remote-thumbs', data });
+  }
   function frame() {
+    // Fallback JPEG só quando o WebRTC não está entregando o vídeo.
     const sig = getSig();
     const cv = comp?.canvas;
-    if (!sig || !cv || !cv.width || !viewers || !allowVideo) return;
-    const w = 480;
+    if (!sig || !cv || !cv.width || !viewers || !allowVideo || videoPeers.size) return;
+    const w = 640;
     off.width = w;
     off.height = Math.round((w * cv.height) / cv.width);
     off.getContext('2d').drawImage(cv, 0, 0, off.width, off.height);
-    sig.send({ type: 'remote-frame', data: off.toDataURL('image/jpeg', 0.55) });
+    sig.send({ type: 'remote-frame', data: off.toDataURL('image/jpeg', 0.6) });
   }
   function setViewers(n) {
     viewers = n;
     clearInterval(frameTimer);
-    frameTimer = viewers && allowVideo ? setInterval(frame, 250) : 0;
+    clearInterval(thumbTimer);
+    frameTimer = 0;
+    thumbTimer = viewers && allowVideo ? setInterval(sendThumbs, 1100) : 0;
+    if (viewers && allowVideo) setTimeout(sendThumbs, 300);
+    if (!remotes) closeAllVideoPeers();
   }
 
   // ---- comandos vindos do celular ----
@@ -481,6 +599,11 @@ export function createRemote({ S, comp, mixer, getSig, studioId, getSwitcher, ge
       ap.peer.handle(m.data);
       return true;
     }
+    const vp = videoPeers.get(m.from);
+    if (vp) {
+      vp.peer.handle(m.data);
+      return true;
+    }
     return false;
   }
 
@@ -595,12 +718,14 @@ export function createRemote({ S, comp, mixer, getSig, studioId, getSwitcher, ge
     run,
     sync,
     onRemoteAudio,
+    onRemoteView,
     handleSignal,
     setKey: (k) => ((key = k || key), paint()),
     onCount: (m) => {
       remotes = m.n || 0;
       lastJson = '';
       setViewers(m.viewers || 0);
+      if (!remotes) closeAllVideoPeers();
       paint();
     },
   };

@@ -425,10 +425,32 @@ export class SignalingHub {
         for (const o of r.clients.values()) if (o.role === 'remote' && o.view) this.send(o, { type: 'remote-frame', data: msg.data });
         break;
       }
+      case 'remote-thumbs': {
+        // miniaturas leves das fontes (JPEG pequeno), só para quem ligou o vídeo
+        if (c.role !== 'host' || !msg.data || typeof msg.data !== 'object') return;
+        const data = {};
+        for (const [id, url] of Object.entries(msg.data)) {
+          if (typeof url !== 'string' || url.length > 60000 || !/^data:image\/(jpeg|webp);base64,/i.test(url)) continue;
+          data[String(id).slice(0, 120)] = url;
+          if (Object.keys(data).length >= 24) break;
+        }
+        for (const o of r.clients.values()) if (o.role === 'remote' && o.view) this.send(o, { type: 'remote-thumbs', data });
+        break;
+      }
+      case 'remote-video-map': {
+        // mapa explícito trackId -> PGM/PVW; evita depender da ordem do SDP
+        if (c.role !== 'host' || !msg.map || typeof msg.map !== 'object') return;
+        const map = { pgm: String(msg.map.pgm || '').slice(0, 120), pvw: String(msg.map.pvw || '').slice(0, 120) };
+        for (const o of r.clients.values()) if (o.role === 'remote' && o.view) this.send(o, { type: 'remote-video-map', map });
+        break;
+      }
       case 'remote-view': {
         if (c.role !== 'remote') return;
         c.view = !!msg.on;
-        if (r.host) this.send(r.host, this.remoteStats(r));
+        if (r.host) {
+          this.send(r.host, { type: 'remote-view', from: c.id, on: c.view });
+          this.send(r.host, this.remoteStats(r));
+        }
         break;
       }
       case 'remote-cmd': {
@@ -560,6 +582,7 @@ export class SignalingHub {
       r.remoteState = null;
       for (const g of r.clients.values()) this.send(g, { type: 'host-offline' });
     } else if (r.host) {
+      if (c.role === 'remote') this.send(r.host, { type: 'remote-view', from: c.id, on: false });
       this.send(r.host, c.role === 'output' ? { type: 'output-left', id: c.id } : c.role === 'remote' ? this.remoteStats(r) : { type: 'guest-left', id: c.id });
     }
     if (r.clients.size === 0) this.rooms.delete(r.id);

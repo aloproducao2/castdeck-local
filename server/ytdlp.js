@@ -72,6 +72,7 @@ export class Ytdlp {
       totalText: job.totalText || '',
       stage: job.stage || '',
       recordingName: job.recordingName || '',
+      audioOnly: !!job.audioOnly,
       error: job.error || null,
     };
   }
@@ -84,7 +85,7 @@ export class Ytdlp {
     }
     const id = crypto.randomUUID().slice(0, 12);
     const dir = path.join(this.root, id);
-    const job = { id, url, dir, status: 'starting', progress: 0, createdAt: Date.now(), title: '', filename: '', recordingName: '', duration: 0, size: 0, mime: 'video/mp4', speed: '', eta: '', totalText: '', stage: '', error: null, proc: null };
+    const job = { id, url, dir, status: 'starting', progress: 0, createdAt: Date.now(), title: '', filename: '', recordingName: '', duration: 0, size: 0, mime: 'video/mp4', speed: '', eta: '', totalText: '', stage: '', audioOnly: false, error: null, proc: null };
     this.jobs.set(id, job);
     this.run(job).catch((e) => {
       job.status = 'error';
@@ -153,6 +154,7 @@ export class Ytdlp {
     job.filename = chosen.f;
     const kind = fileKind(chosen.f);
     job.mime = kind.mime;
+    job.audioOnly = !!job.audioOnly || !!kind.audio;
     try {
       const infoFile = entries.find((f) => f.endsWith('.info.json'));
       if (infoFile) {
@@ -203,39 +205,78 @@ export class Ytdlp {
     const bin = await this.deps.ensure('yt-dlp');
     job.status = 'downloading';
     job.stage = 'downloading';
-    const args = [
+    const common = [
       '--no-playlist',
       '--newline',
       '--no-colors',
       '--no-warnings',
       '--restrict-filenames',
       '--write-info-json',
-      // MP4 quando os codecs permitem; WebM (VP9/Opus) como alternativa nativa, sem recodificar.
-      '--merge-output-format', 'mp4/webm',
       '--max-filesize', '512M',
       '--match-filter', 'duration <= 7200',
       '--socket-timeout', '20',
       '--ffmpeg-location', this.ffmpegInfo.path,
-      '-f', 'bv*[vcodec^=avc1]+ba[acodec^=mp4a]/bv*[vcodec^=vp9]+ba[acodec^=opus]/b[ext=mp4]/b[ext=webm]/bv*+ba/b',
       '-o', path.join(job.dir, 'media.%(ext)s'),
       '--', job.url,
     ];
-    for (let attempt = 0; attempt < 3; attempt++) {
-      if (attempt > 0) {
-        job.stage = 'downloading';
-        job.progress = Math.max(0, job.progress - 1);
-        await new Promise((r) => setTimeout(r, 1200 * attempt));
+    // Fase 1: exige uma faixa de vídeo. "b" sozinho pode resolver para áudio em alguns vídeos;
+    // por isso o fallback perigoso foi removido. "bv*" garante vídeo mesmo sem áudio.
+    const videoArgs = [
+      ...common.slice(0, -2),
+      // MP4 quando os codecs permitem; WebM (VP9/Opus) como alternativa nativa, sem recodificar.
+      '--merge-output-format', 'mp4/webm',
+      // 720p primeiro: evita o formato 1080p Premium em m3u8 (1,2 GB) e arquivos acima do limite,
+      // mantendo vídeo de verdade. Se o site não tiver 720p, aceita o melhor vídeo disponível.
+      '-f', 'bv*[height<=720][protocol^=https][vcodec^=avc1]+ba[protocol^=https][acodec^=mp4a]/bv*[height<=720][protocol^=https][vcodec^=vp9]+ba[protocol^=https][acodec^=opus]/bv*[height<=720][protocol^=https]+ba[protocol^=https]/bv*[height<=720]+ba/bv*+ba/bv*',
+      ...common.slice(-2),
+    ];
+    // Fase 2: só depois de o YouTube confirmar que não existe vídeo disponível. Áudio vira .m4a
+    // e o cliente o trata como áudio (animação no palco), nunca como vídeo preto.
+    const audioArgs = [
+      ...common.slice(0, -2),
+      '-x', '--audio-format', 'm4a', '--audio-quality', '0',
+      '-f', 'ba/b',
+      ...common.slice(-2),
+    ];
+    const attempt = async (args, audioOnly) => {
+      for (let n = 0; n < 3; n++) {
+        if (n > 0) {
+          job.stage = 'downloading';
+          job.progress = Math.max(0, job.progress - 1);
+          await new Promise((r) => setTimeout(r, 1200 * n));
+        }
+        const { code, err } = await this._spawnOnce(bin, args, job);
+        if (job.status === 'cancelled') return { ok: false, cancelled: true, err: '' };
+        if (code === 0) {
+          if (audioOnly) job.audioOnly = true;
+          return { ok: true, err: '' };
+        }
+        // Falha de extração do PyInstaller (antivírus/temp) ou crash: tenta de novo antes de desistir.
+        const crashy = (typeof code === 'number' && code < 0) || /Failed to extract|decompression resulted|Cannot extract|PYI-/i.test(err || '');
+        if (crashy && n < 2) continue;
+        return { ok: false, err: err || `yt-dlp saiu com código ${code}` };
       }
-      const { code, err } = await this._spawnOnce(bin, args, job);
-      if (job.status === 'cancelled') return;
-      if (code === 0) break;
-      // Falha de extração do PyInstaller (antivírus/temp) ou crash: tenta de novo antes de desistir.
-      const crashy = (typeof code === 'number' && code < 0) || /Failed to extract|decompression resulted|Cannot extract|PYI-/i.test(err || '');
-      if (crashy && attempt < 2) continue;
-      job.status = 'error';
-      const last = (err || '').trim().split(/\r?\n/).filter(Boolean).slice(-1)[0] || `yt-dlp saiu com código ${code}`;
-      job.error = last.slice(0, 500);
-      return;
+      return { ok: false, err: 'Falha ao executar o yt-dlp.' };
+    };
+    const video = await attempt(videoArgs, false);
+    if (video.cancelled) return;
+    if (!video.ok) {
+      const last = (video.err || '').trim().split(/\r?\n/).filter(Boolean).slice(-1)[0] || 'vídeo indisponível';
+      const noVideo = /requested format is not available|no video formats|only images|video.*not available|format.*not available/i.test(video.err || '');
+      if (!noVideo) {
+        job.status = 'error';
+        job.error = last.slice(0, 500);
+        return;
+      }
+      // O link realmente não tem faixa de vídeo: entrega áudio, marcado como áudio.
+      job.audioOnly = true;
+      const audio = await attempt(audioArgs, true);
+      if (audio.cancelled) return;
+      if (!audio.ok) {
+        job.status = 'error';
+        job.error = ((audio.err || '').trim().split(/\r?\n/).filter(Boolean).slice(-1)[0] || 'áudio indisponível').slice(0, 500);
+        return;
+      }
     }
     try {
       await this._finalize(job);

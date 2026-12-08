@@ -1,6 +1,6 @@
 {
   "name": "castdeck-local",
-  "version": "2.1.35",
+  "version": "2.1.36",
   "description": "EstÃºdio de transmissÃ£o ao vivo 100% local para Windows: chamadas de vÃ­deo com convidados, composiÃ§Ã£o de cena e multistream RTMP via FFmpeg.",
   "type": "module",
   "main": "server/index.js",
@@ -96,7 +96,7 @@
   "license": "AGPL-3.0-only",
   "author": "Miguel Kallemback / flue.live (https://cast.flue.live)",
   "dependencies": {
-    "@whiskeysockets/baileys": "6.7.24",
+    "@whiskeysockets/baileys": "7.1.1",
     "express": "^5.3.0",
     "franc": "^6.2.0",
     "grandiose": "file:native/grandiose",

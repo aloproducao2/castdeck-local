@@ -53,14 +53,14 @@ check('estado chegou ao painel', await waitFor(guest, `document.querySelectorAll
 check('painel abre direto em Produção (desktop)', await guest.ev(`innerWidth<=1000 || document.querySelector('#panel-prod').classList.contains('active')`));
 check('selo co-host no topo', await guest.ev(`!document.querySelector('#g-role').hidden`));
 check('layouts com miniatura', await guest.ev(`document.querySelectorAll('#cp-layouts .cp-lay svg rect').length>=6 && document.querySelectorAll('#cp-layouts .cp-lay').length>=6`));
-const clickBtn = (txt) => guest.ev(`[...document.querySelectorAll('#prod-live button')].find(b=>b.textContent.trim()==='${txt}').click()`);
+const clickBtn = (txt, sel = 'button') => guest.ev(`[...document.querySelectorAll('#prod-live ${sel}')].find(b=>b.textContent.trim()==='${txt}')?.click()`);
 await clickBtn('PiP');
 check('layout mudou no host', await waitFor(host, `__castdeck.S.layout==='pip'`));
 await clickBtn('Lado a lado');
 check('layout 2', await waitFor(host, `__castdeck.S.layout==='split'`));
 await waitFor(guest, `[...document.querySelectorAll('#prod-live button')].some(b=>b.textContent.trim()==='Palco')`);
 const stageBefore = await host.ev(`__castdeck.S.stage.length`);
-await clickBtn('Palco');
+await clickBtn('Palco', '.ch-stage');
 check('item foi ao palco', await waitFor(host, `__castdeck.S.stage.length===${stageBefore + 1}`));
 check('painel reflete palco', await waitFor(guest, `[...document.querySelectorAll('#prod-live button')].some(b=>b.textContent.trim()==='No palco')`));
 await guest.ev(`document.querySelector('#qb-title').value='Ola mundo';document.querySelector('#qb-send').click()`);

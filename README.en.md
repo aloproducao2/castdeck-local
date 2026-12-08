@@ -162,7 +162,7 @@ code in closed products. Third-party components keep their own licenses; see
 
 ## Status
 
-**Version 2.1.35** — local-first streaming with browser guests, a four-column news layout, customizable OBS/vMix-style shortcuts, Companion/API v1, live captions and NDI. Builds for Windows, Linux, macOS and Android are on the [releases](https://github.com/aloproducao2/castdeck-local/releases) page.
+**Version 2.1.36** — local-first streaming with browser guests, a four-column news layout, customizable OBS/vMix-style shortcuts, Companion/API v1, live captions and NDI. Builds for Windows, Linux, macOS and Android are on the [releases](https://github.com/aloproducao2/castdeck-local/releases) page.
 
 
 If CastDeck saves you a subscription, **a star helps more creators find it**.

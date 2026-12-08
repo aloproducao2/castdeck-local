@@ -415,3 +415,7 @@ body, .lobby, .hero-main {
 @media (prefers-reduced-motion: reduce) {
   .lb-tour-done-card, .lb-tour-check { animation:none; }
 }
+
+/* Estrela no GitHub — discreta, no padrão dos ícones do topo */
+.btn.github-star { color:var(--text-2); }
+.btn.github-star:hover { color:var(--accent-2); border-color:color-mix(in srgb, var(--accent) 45%, var(--line)); background:color-mix(in srgb, var(--accent) 10%, var(--bg-3)) !important; }

@@ -682,14 +682,6 @@ async function buildStudio() {
   lp = new LongpipeFx();
   {
     const fxPrefs = loadPrefs().fx || {};
-    const legacy = Object.entries(fxPrefs).find(([id, c]) => id.startsWith('host:') && c?.engine !== 'longpipe' && c?.track);
-    if (!S.brand.fxFollow && legacy) {
-      // Quem já usava "seguir rosto" por fonte passa para o rastreio global,
-      // que é o único que enquadra corretamente a saída 9:16.
-      S.brand.fxFollow = true;
-      S.brand.fxFraming = legacy[1]?.framing || S.brand.fxFraming || 'medium';
-      saveStudio();
-    }
     for (const [id, c] of Object.entries(fxPrefs)) {
       if (!id.startsWith('host:')) continue;
       if (c?.engine === 'longpipe') continue; // restaurado quando a câmera subir (addVideoSource)
@@ -4583,12 +4575,18 @@ async function openFx(id) {
        <div class="fx-opt" data-for="image"><div class="fx-gal" id="fx-gal"></div></div>
        <div class="fx-opt" data-for="color"><label class="fx-range"><span>Cor do fundo</span><input type="color" id="fx-color"></label></div>
      </div>
-     <div class="fx-sec" id="fx-global-sec">
-       <label class="check" style="justify-content:space-between"><span>🎯 Seguir rosto em todas as câmeras <small class="hint">(global)</small></span><span class="switch"><input type="checkbox" id="fx-global-track"><span></span></span></label>
-       <div class="seg" id="fx-global-fr" style="margin-top:8px">${fr.map(([k, l]) => `<button type="button" data-k="${k}">${l}</button>`).join('')}</div>
-       <p class="fx-hint">Reenquadra pelo rosto em qualquer motor, inclusive no vertical 9:16. Usa o rastreador rápido (MediaPipe), não o reframe interno do Longpipe.</p>
-     </div>
-     <div class="fx-sec" id="fx-enhance-sec">
+           <div class="fx-sec" id="fx-follow-sec">
+        <div class="fx-lbl">🎯 Seguir rosto</div>
+        <label class="check" style="justify-content:space-between"><span>Ativar enquadramento automático</span><span class="switch"><input type="checkbox" id="fx-follow-on"><span></span></span></label>
+        <div class="fx-lbl" style="margin:10px 0 5px">Aplicar em</div>
+        <div class="seg" id="fx-follow-scope">
+          <button type="button" data-scope="global">Todas as câmeras</button>
+          <button type="button" data-scope="source">Somente esta fonte</button>
+        </div>
+        <div class="seg" id="fx-follow-fr" style="margin-top:7px">${fr.map(([k, l]) => `<button type="button" data-k="${k}">${l}</button>`).join('')}</div>
+        <p class="fx-hint" id="fx-follow-hint"></p>
+      </div>
+<div class="fx-sec" id="fx-enhance-sec">
        <label class="check" style="justify-content:space-between"><span>Melhorar imagem <small class="hint">(luz, cor e nitidez)</small></span><span class="switch"><input type="checkbox" id="fx-enhance"><span></span></span></label>
        <label class="fx-range" id="fx-enhance-row"><span>Intensidade da melhoria</span><input type="range" id="fx-enhance-str" min="0" max="100"><b id="fx-enhance-v"></b></label>
        <p class="fx-hint">Realce suave de contraste/cor, redução de ruído e nitidez. Indicado para câmeras com imagem “lavada” ou com pouca luz.</p>
@@ -4596,15 +4594,6 @@ async function openFx(id) {
      <div class="fx-sec" id="fx-touch-sec" hidden>
        <label class="check" style="justify-content:space-between"><span>Suavizar pele (beleza)</span><span class="switch"><input type="checkbox" id="fx-touch"><span></span></span></label>
        <label class="fx-range" id="fx-touch-row"><span>Intensidade da suavização</span><input type="range" id="fx-touch-str" min="0" max="100"><b id="fx-touch-v"></b></label>
-     </div>
-     <div class="fx-sec" id="fx-lp-frame-sec" hidden>
-       <label class="check" style="justify-content:space-between"><span>Enquadramento automático (segue o rosto)</span><span class="switch"><input type="checkbox" id="fx-lp-reframe"><span></span></span></label>
-       <div class="seg" id="fx-lp-fr" style="margin-top:8px">${fr.map(([k, l]) => `<button type="button" data-k="${k}">${l}</button>`).join('')}</div>
-       <p class="fx-hint">Centraliza e aproxima o sujeito com zona morta: fica parado e só move quando precisa.</p>
-     </div>
-     <div class="fx-sec" id="fx-fr-sec">
-       <label class="check" style="justify-content:space-between"><span>Enquadramento automático (segue o rosto)</span><span class="switch"><input type="checkbox" id="fx-track"><span></span></span></label>
-       <div class="seg" id="fx-fr" style="margin-top:8px">${fr.map(([k, l]) => `<button data-k="${k}">${l}</button>`).join('')}</div>
      </div>
      <p class="fx-hint">Tudo roda neste computador, sem internet. Para manter o estúdio leve, use efeitos em até 2–3 câmeras ao mesmo tempo.</p>
      <div class="row" style="justify-content:space-between;margin-top:12px;gap:8px"><button class="btn ghost" id="fx-reset">Desligar efeitos</button><button class="btn primary" data-close>Pronto</button></div>`,
@@ -4616,7 +4605,10 @@ async function openFx(id) {
         const apply = async (patch) => {
           // O reenquadramento por fonte foi substituído pelo global (compositor):
           // o motor não deve aplicar um segundo crop, que é o que quebrava o vertical.
-          patch = { ...patch, ...(engine === 'longpipe' ? { reframe: false } : { track: false }) };
+          // Com o global ligado ele manda no enquadramento e evita duplo crop.
+          // Com o global desligado, a fonte pode ter o próprio "seguir rosto".
+          const globalOn = !!S.brand.fxFollow;
+          patch = { ...patch, ...(globalOn ? (engine === 'longpipe' ? { reframe: false } : { track: false }) : {}) };
           if (engine === 'longpipe') {
             if (!lp.active(id)) {
               try {
@@ -4640,6 +4632,7 @@ async function openFx(id) {
           sync();
           renderTiles();
         };
+        let followScope = S.brand.fxFollow ? 'global' : (S.brand.fxFollowScope === 'source' ? 'source' : 'global');
         const sync = () => {
           const c = cur();
           $$('#fx-bg button', m).forEach((b) => b.classList.toggle('active', b.dataset.k === c.bg));
@@ -4647,37 +4640,33 @@ async function openFx(id) {
           $('#fx-blur', m).value = c.blur ?? 55;
           $('#fx-blur-v', m).textContent = (c.blur ?? 55) + '%';
           $('#fx-color', m).value = c.color || '#141a33';
-          $('#fx-track', m).checked = !!c.track;
-          $$('#fx-fr button', m).forEach((b) => {
-            b.classList.toggle('active', b.dataset.k === c.framing);
-            b.disabled = !c.track;
-          });
           $$('#fx-gal .fx-img', m).forEach((t) => t.classList.toggle('active', t.dataset.url === c.image));
           $$('#fx-engine button', m).forEach((b) => b.classList.toggle('active', b.dataset.k === engine));
           const gOn = !!S.brand.fxFollow;
-          $('#fx-global-track', m).checked = gOn;
-          $$('#fx-global-fr button', m).forEach((b) => {
-            b.classList.toggle('active', b.dataset.k === (S.brand.fxFraming || 'medium'));
-            b.disabled = !gOn;
+          const localOn = engine === 'longpipe' ? !!c.reframe : !!c.track;
+          if (gOn) followScope = 'global';
+          else if (localOn) followScope = 'source';
+          const followOn = gOn || localOn;
+          const framing = gOn ? (S.brand.fxFraming || 'medium') : (c.framing || 'medium');
+          $('#fx-follow-on', m).checked = followOn;
+          $$('#fx-follow-scope button', m).forEach((b) => b.classList.toggle('active', b.dataset.scope === followScope));
+          $$('#fx-follow-fr button', m).forEach((b) => {
+            b.classList.toggle('active', b.dataset.k === framing);
+            b.disabled = !followOn;
           });
+          $('#fx-follow-hint', m).textContent = followScope === 'global'
+            ? 'Reenquadra todas as câmeras do estúdio, inclusive o vertical 9:16.'
+            : 'Vale apenas para esta fonte; o restante do estúdio fica no enquadramento normal.';
           $('#fx-enhance-sec', m).hidden = engine === 'longpipe';
           $('#fx-enhance', m).checked = !!c.enhance;
           $('#fx-enhance-str', m).value = c.enhanceStrength ?? 35;
           $('#fx-enhance-v', m).textContent = (c.enhanceStrength ?? 35) + '%';
           $('#fx-enhance-row', m).style.opacity = c.enhance ? '1' : '.5';
           $('#fx-touch-sec', m).hidden = engine !== 'longpipe';
-          // O antigo reframe por motor fica oculto: o controle único é o global.
-          $('#fx-lp-frame-sec', m).hidden = true;
-          $('#fx-fr-sec', m).hidden = true;
           $('#fx-touch', m).checked = !!c.touchup;
           $('#fx-touch-str', m).value = c.touchupStrength ?? 60;
           $('#fx-touch-v', m).textContent = (c.touchupStrength ?? 60) + '%';
           $('#fx-touch-row', m).style.opacity = c.touchup ? '1' : '.5';
-          $('#fx-lp-reframe', m).checked = !!c.reframe;
-          $$('#fx-lp-fr button', m).forEach((b) => {
-            b.classList.toggle('active', b.dataset.k === (c.framing || 'medium'));
-            b.disabled = !c.reframe;
-          });
         };
         const applyGlobalReframe = async (on, framing = S.brand.fxFraming || 'medium') => {
           S.brand.fxFollow = !!on;
@@ -4697,6 +4686,24 @@ async function openFx(id) {
           }
           sync();
           renderTiles();
+        };
+        const followCurrent = () => !!S.brand.fxFollow || (engine === 'longpipe' ? !!cur().reframe : !!cur().track);
+        const followFraming = () => (S.brand.fxFollow ? (S.brand.fxFraming || 'medium') : (cur().framing || 'medium'));
+        const setFollowScope = async (scope) => {
+          const wasOn = followCurrent();
+          const framing = followFraming();
+          followScope = scope === 'source' ? 'source' : 'global';
+          S.brand.fxFollowScope = followScope;
+          saveStudio();
+          if (!wasOn) { sync(); return; }
+          if (followScope === 'global') {
+            await apply(engine === 'longpipe' ? { reframe: false } : { track: false });
+            await applyGlobalReframe(true, framing);
+          } else {
+            if (S.brand.fxFollow) await applyGlobalReframe(false, S.brand.fxFraming || 'medium');
+            await apply(engine === 'longpipe' ? { reframe: true, framing } : { track: true, framing });
+          }
+          sync();
         };
         const setEngine = async (next) => {
           if (!isCam || next === engine) return;
@@ -4745,24 +4752,27 @@ async function openFx(id) {
         gallery();
         $$('#fx-engine button', m).forEach((b) => (b.onclick = () => setEngine(b.dataset.k)));
         $$('#fx-bg button', m).forEach((b) => (b.onclick = () => apply({ bg: b.dataset.k })));
-        $$('#fx-fr button', m).forEach((b) => (b.onclick = () => apply({ framing: b.dataset.k })));
         $('#fx-blur', m).oninput = (e) => apply({ blur: +e.target.value });
         $('#fx-color', m).oninput = (e) => apply({ color: e.target.value });
-        $('#fx-track', m).onchange = (e) => apply({ track: e.target.checked });
         $('#fx-enhance', m).onchange = (e) => apply({ enhance: e.target.checked });
         $('#fx-enhance-str', m).oninput = (e) => apply({ enhanceStrength: +e.target.value });
         $('#fx-touch', m).onchange = (e) => apply({ touchup: e.target.checked });
         $('#fx-touch-str', m).oninput = (e) => apply({ touchupStrength: +e.target.value });
-        $('#fx-lp-reframe', m).onchange = (e) => apply({ reframe: e.target.checked });
-        $$('#fx-lp-fr button', m).forEach((b) => (b.onclick = () => apply({ framing: b.dataset.k })));
-        $('#fx-global-track', m).onchange = (e) => applyGlobalReframe(e.target.checked);
-        $$('#fx-global-fr button', m).forEach((b) => (b.onclick = () => applyGlobalReframe(!!S.brand.fxFollow, b.dataset.k)));
+        $('#fx-follow-on', m).onchange = async (e) => {
+          const on = e.target.checked;
+          const framing = followFraming();
+          S.brand.fxFollowScope = followScope;
+          saveStudio();
+          if (followScope === 'global') await applyGlobalReframe(on, framing);
+          else await apply(engine === 'longpipe' ? { reframe: on, framing } : { track: on, framing });
+        };
+        $$('#fx-follow-scope button', m).forEach((b) => (b.onclick = () => setFollowScope(b.dataset.scope)));
+        $$('#fx-follow-fr button', m).forEach((b) => (b.onclick = async () => {
+          if (followScope === 'global') await applyGlobalReframe(!!S.brand.fxFollow, b.dataset.k);
+          else await apply({ framing: b.dataset.k });
+        }));
         $('#fx-reset', m).onclick = () => apply(engine === 'longpipe' ? { bg: 'off', touchup: false } : { bg: 'off', track: false, enhance: false });
         sync();
-        // Migração transparente: quem já usava "seguir rosto" por fonte passa a
-        // usar o rastreio global (o mesmo do modo rápido, correto no vertical).
-        const legacyFollow = engine === 'longpipe' ? !!cur().reframe : !!cur().track;
-        if (!S.brand.fxFollow && legacyFollow) applyGlobalReframe(true, cur().framing || 'medium').catch(() => { });
         // prévia ao vivo (para sozinha quando o modal fecha)
         const loop = () => {
           if (!cv.isConnected) return;

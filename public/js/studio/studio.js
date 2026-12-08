@@ -7414,6 +7414,7 @@ function connectSignaling() {
   sig.on('remote-cmd', (m) => remote?.run(m));
   sig.on('remote-count', (m) => remote?.onCount(m));
   sig.on('remote-audio', (m) => remote?.onRemoteAudio(m));
+  sig.on('remote-view', (m) => remote?.onRemoteView(m));
   setInterval(cohostSync, 250);
   sig.on('error', (m) => {
     toast(m.message, 'err');

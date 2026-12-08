@@ -10,11 +10,17 @@ const room = decodeURIComponent(location.pathname.split('/').filter(Boolean).pop
 const key = new URLSearchParams(location.search).get('k') || '';
 let st = null; // último remote-state do estúdio
 let hostOnline = true;
-let wantVideo = localStorage.getItem('cd.remote.watch') === '1';
+let wantVideo = true; // o controle abre com PGM/PVW; o botão de vídeo ainda permite desligar na sessão
 let wantAudio = localStorage.getItem('cd.remote.audio') === '1';
 let audioPeer = null;
 let hostId = null;
 let lastFrame = '';
+let pgmStream = null;
+let pvwStream = null;
+let videoPeer = null;
+let thumbs = {};
+let videoMap = {};
+const videoTrackById = new Map();
 let tab = new URLSearchParams(location.search).get('tab') || 'mesa';
 if (!['mesa', 'audio', 'replay', 'playout', 'conteudo', 'mais'].includes(tab)) tab = 'mesa';
 let tapCut = localStorage.getItem('cd.remote.tapcut') === '1';
@@ -68,6 +74,79 @@ const nameOf = (id) => st?.items.find((i) => i.id === id)?.label || (id ? 'Fonte
 const kindTag = (i) => (i.kind === 'screen' ? 'tela' : i.kind === 'media' ? 'vídeo' : i.kind === 'image' ? 'imagem' : i.ownerId === 'host' ? 'host' : 'convidado');
 const rank = (i) => (i.kind === 'camera' ? (i.ownerId === 'host' ? 0 : 1) : i.kind === 'screen' ? 2 : 3);
 const items = () => [...(st?.items || [])].sort((a, b) => rank(a) - rank(b));
+
+// ---------- PGM/PVW em tempo real (WebRTC) ----------
+function closeVideoPeer() {
+  if (videoPeer) {
+    try { videoPeer.close(); } catch {}
+    videoPeer = null;
+  }
+  pgmStream = null;
+  pvwStream = null;
+  for (const id of ['#pgm-video', '#pvw-video']) {
+    const el = $(id);
+    if (el) el.srcObject = null;
+  }
+}
+
+function attachVideoStreams() {
+  const pv = $('#pgm-video');
+  const vv = $('#pvw-video');
+  const fb = $('#pgm-fallback');
+  if (fb && pgmStream) fb.hidden = true;
+  if (pv && pgmStream && pv.srcObject !== pgmStream) {
+    pv.srcObject = pgmStream;
+    pv.play().catch(() => {});
+  }
+  if (vv && pvwStream && vv.srcObject !== pvwStream) {
+    vv.srcObject = pvwStream;
+    vv.play().catch(() => {});
+  }
+}
+
+function paintThumbs() {
+  for (const img of $$('.src-thumb[data-thumb]')) {
+    const url = thumbs[img.dataset.thumb];
+    if (url && img.src !== url) img.src = url;
+  }
+}
+
+function assignVideoTrack(track, stream) {
+  if (!track || !stream) return;
+  videoTrackById.set(track.id, stream);
+  let kind = '';
+  if (videoMap.pvw === track.id) kind = 'pvw';
+  else if (videoMap.pgm === track.id) kind = 'pgm';
+  else kind = !pgmStream ? 'pgm' : 'pvw';
+  if (kind === 'pvw') { if (pvwStream !== stream) pvwStream = stream; }
+  else if (pgmStream !== stream) pgmStream = stream;
+  attachVideoStreams();
+}
+
+function startVideoPeer() {
+  if (!wantVideo || !hostId || st?.allowVideo === false) return;
+  if (videoPeer) return;
+  try {
+    videoPeer = new Peer({
+      id: hostId,
+      polite: true,
+      signal: (data) => sig.send({ type: 'signal', to: hostId, data }),
+    });
+    videoPeer.addEventListener('track', (e) => {
+      const ev = e.detail;
+      const stream = ev.streams?.[0] || (ev.track ? new MediaStream([ev.track]) : null);
+      if (!stream || !ev.track) return;
+      assignVideoTrack(ev.track, stream);
+      // Só redesenha se a tela ainda não tiver os elementos; trocar o HTML a cada track pisca o vídeo.
+      if (!document.querySelector('#pgm-video')) { lastHtml = {}; render(); }
+      else attachVideoStreams();
+    });
+    sig.send({ type: 'remote-view', on: true });
+  } catch (e) {
+    videoPeer = null;
+    console.warn('[remote] vídeo:', e?.message || e);
+  }
+}
 
 // ---------- monitoramento de áudio do PGM (WebRTC) ----------
 function closeAudioPeer() {
@@ -124,14 +203,17 @@ function sceneBar() {
 function mesa() {
   const s = st;
   const list = items();
-  const screen = wantVideo && s.allowVideo
-    ? `<div class="screen"><span class="tag">PGM</span><img id="frame" alt="Programa" ${lastFrame ? `src="${lastFrame}"` : ''}></div>`
-    : `<div class="screen off"><span class="tag">PGM</span><b>${esc(s.switcher ? nameOf(s.take) : 'Palco (cena)')}</b></div>`;
-  let controls = screen + sceneBar();
+  const videoOn = !!(wantVideo && s.allowVideo);
+  // PVW sempre à esquerda; PGM sempre à direita (padrão de mesa de corte).
+  const monitors = `<div class="monitors">
+    <div class="mon pvw"><span class="tag">PVW</span><video id="pvw-video" autoplay muted playsinline></video><span class="mon-name">${esc(s.pvw ? nameOf(s.pvw) : 'Prévia')}</span><span class="mon-off" ${videoOn && s.switcher ? 'hidden' : ''}>${s.switcher ? 'Sem prévia' : 'Mesa desligada'}</span></div>
+    <div class="mon pgm"><span class="tag">PGM</span><video id="pgm-video" autoplay muted playsinline></video><img class="fallback" id="pgm-fallback" alt="" ${videoOn ? 'hidden' : ''}><span class="mon-name">${esc(nameOf(s.take) || 'Programa')}</span><span class="mon-off" ${videoOn ? 'hidden' : ''}>PGM no ar</span></div>
+  </div>`;
+  let controls = monitors + sceneBar();
   if (!s.switcher) {
     controls += `<div class="note">A mesa de corte está desligada neste estúdio.<br>Ligue para escolher PRÉVIA e PROGRAMA.<br><button class="btn" data-act="sw-on">Ligar mesa de corte</button></div>`;
   } else {
-    controls += `<div class="bus"><div class="busbox pgm"><small>NO AR</small><b>${esc(nameOf(s.take))}</b></div><div class="busbox pvw"><small>PRÉVIA</small><b>${esc(s.pvw ? nameOf(s.pvw) : '—')}</b></div></div>
+    controls += `<div class="bus"><div class="busbox pvw"><small>PRÉVIA</small><b>${esc(s.pvw ? nameOf(s.pvw) : '—')}</b></div><div class="busbox pgm"><small>NO AR</small><b>${esc(nameOf(s.take))}</b></div></div>
       <div class="trans"><button class="cut" data-act="cut">CORTE</button><button class="auto" data-act="auto">AUTO</button><button class="ftb ${s.ftb ? 'on' : ''}" data-act="ftb">FTB</button></div>`;
   }
 
@@ -139,14 +221,14 @@ function mesa() {
   for (const i of list) {
     const pgm = s.switcher && s.take === i.id;
     const pvw = s.switcher && s.pvw === i.id;
-    sources += `<button class="src ${pgm ? 'pgm' : pvw ? 'pvw' : ''} ${i.muted ? 'muted' : ''}" data-act="src" data-id="${esc(i.id)}"><b>${esc(i.label || 'Fonte')}</b><small>${kindTag(i)}${i.camOff ? ' · câmera off' : ''}${i.hasAudio && i.muted ? ' · mudo' : ''}</small>${pgm ? '<span class="pill">NO AR</span>' : pvw ? '<span class="pill">PRÉVIA</span>' : ''}</button>`;
+    sources += `<button class="src ${pgm ? 'pgm' : pvw ? 'pvw' : ''} ${i.muted ? 'muted' : ''}" data-act="src" data-id="${esc(i.id)}"><img class="src-thumb empty" data-thumb="${esc(i.id)}" alt=""><b>${esc(i.label || 'Fonte')}</b><small>${kindTag(i)}${i.camOff ? ' · câmera off' : ''}${i.hasAudio && i.muted ? ' · mudo' : ''}</small>${pgm ? '<span class="pill">NO AR</span>' : pvw ? '<span class="pill">PRÉVIA</span>' : ''}</button>`;
   }
   if (!list.length) sources += '<div class="note" style="grid-column:1/-1">Nenhuma fonte no estúdio ainda.</div>';
   sources += '</div>';
 
   return `<div class="mesa-cols">
-    <div class="mesa-left">${controls}</div>
-    <div class="mesa-right">${sources}${layoutsBlock()}${stageBlock()}</div>
+    <div class="mesa-left">${controls}${sources}</div>
+    <div class="mesa-right">${layoutsBlock()}${stageBlock()}</div>
   </div>`;
 }
 
@@ -482,6 +564,8 @@ function render() {
   bv.hidden = !st.allowVideo;
   bv.classList.toggle('on', wantVideo && st.allowVideo);
   $('#btn-audio')?.classList.toggle('on', wantAudio);
+  attachVideoStreams();
+  paintThumbs();
   setDot();
   updateMiniPlayer();
 }
@@ -574,6 +658,7 @@ document.addEventListener('click', (e) => {
     wantVideo = !wantVideo;
     localStorage.setItem('cd.remote.watch', wantVideo ? '1' : '0');
     sig.send({ type: 'remote-view', on: wantVideo });
+    if (wantVideo) startVideoPeer(); else closeVideoPeer();
     lastHtml = {};
     render();
     return;
@@ -670,6 +755,7 @@ document.addEventListener('click', (e) => {
       wantVideo = !wantVideo;
       localStorage.setItem('cd.remote.watch', wantVideo ? '1' : '0');
       sig.send({ type: 'remote-view', on: wantVideo });
+      if (wantVideo) startVideoPeer(); else closeVideoPeer();
       lastHtml = {};
       render();
       return;
@@ -761,14 +847,13 @@ document.addEventListener('change', (e) => {
 sig.on('welcome', (m) => {
   hostOnline = true;
   hostId = m.hostId;
-  if (wantVideo) sig.send({ type: 'remote-view', on: true });
+  if (wantVideo) startVideoPeer();
   if (wantAudio) startAudioPeer();
   setDot();
 });
 sig.on('signal', (m) => {
-  if (audioPeer && m.from === hostId) {
-    audioPeer.handle(m.data);
-  }
+  if (audioPeer && m.from === hostId) audioPeer.handle(m.data);
+  if (videoPeer && m.from === hostId) videoPeer.handle(m.data);
 });
 sig.on('remote-state', (e) => {
   st = e.state;
@@ -777,7 +862,8 @@ sig.on('remote-state', (e) => {
   if (st?.chat) {
     localChat = [...st.chat];
   }
-  if (!st?.allowVideo) lastFrame = '';
+  if (st?.allowVideo === false) { lastFrame = ''; closeVideoPeer(); }
+  else if (wantVideo && !videoPeer) startVideoPeer();
   render();
 });
 sig.on('chat', (m) => {
@@ -800,17 +886,36 @@ sig.on('chat', (m) => {
 });
 sig.on('remote-frame', (e) => {
   lastFrame = e.data;
-  const img = $('#frame');
-  if (img) img.src = lastFrame;
+  const img = $('#pgm-fallback');
+  if (img && !pgmStream) { img.src = lastFrame; img.hidden = false; }
+});
+sig.on('remote-video-map', (e) => {
+  if (!e?.map) return;
+  videoMap = e.map;
+  // se o mapa chegou depois dos tracks, reatribui PGM/PVW sem recriar vídeos
+  for (const [id, stream] of videoTrackById) {
+    const track = stream.getVideoTracks().find((t) => t.id === id);
+    if (track) assignVideoTrack(track, stream);
+  }
+  attachVideoStreams();
+  if (!document.querySelector('#pgm-video')) { lastHtml = {}; render(); }
+});
+sig.on('remote-thumbs', (e) => {
+  if (!e?.data || typeof e.data !== 'object') return;
+  thumbs = { ...thumbs, ...e.data };
+  paintThumbs();
 });
 sig.on('host-offline', () => {
   hostOnline = false;
   closeAudioPeer();
+  closeVideoPeer();
   setDot();
 });
-sig.on('host-online', () => {
+sig.on('host-online', (m) => {
   hostOnline = true;
-  if (wantVideo) sig.send({ type: 'remote-view', on: true });
+  if (m?.hostId) hostId = m.hostId;
+  closeVideoPeer();
+  if (wantVideo) startVideoPeer();
   if (wantAudio) startAudioPeer();
   setDot();
 });
@@ -837,4 +942,5 @@ async function keepAwake() {
 }
 keepAwake();
 document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && keepAwake());
+window.addEventListener('pagehide', () => { try { closeVideoPeer(); } catch {} });
 

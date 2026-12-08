@@ -144,7 +144,7 @@ export class Store {
     if (typeof patch.apiKey === 'string' && patch.apiKey.trim()) s.apiKey = patch.apiKey.trim().slice(0, 200);
     if (typeof patch.ndiEnabled === 'boolean') s.ndiEnabled = patch.ndiEnabled;
     if (typeof patch.autoTunnel === 'boolean') s.autoTunnel = patch.autoTunnel;
-    if (['auto', 'localhostrun', 'cloudflare'].includes(patch.tunnelProvider)) s.tunnelProvider = patch.tunnelProvider;
+    if (['auto', 'localhostrun', 'cloudflare', 'vps'].includes(patch.tunnelProvider)) s.tunnelProvider = patch.tunnelProvider;
     if (['app', 'browser', 'none'].includes(patch.openMode)) s.openMode = patch.openMode;
     if (['pt', 'en', 'es', 'fr', 'de'].includes(patch.lang)) s.lang = patch.lang;
     if (typeof patch.recordingsDir === 'string') {

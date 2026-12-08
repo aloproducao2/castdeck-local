@@ -161,4 +161,4 @@ incorporar o código em produto fechado. Componentes de terceiros mantêm suas l
 
 ## Status
 
-**Versão 2.1.2** — transmissão local-first com convidados no navegador, layout de jornal em quatro colunas, atalhos personalizáveis OBS/vMix, API/Companion, legendas ao vivo e NDI. Binários na página de [releases](https://github.com/aloproducao2/castdeck-local/releases).
+**Versão 2.1.36** — transmissão local-first com convidados no navegador, layout de jornal em quatro colunas, atalhos personalizáveis OBS/vMix, API/Companion, legendas ao vivo e NDI. Binários na página de [releases](https://github.com/aloproducao2/castdeck-local/releases).

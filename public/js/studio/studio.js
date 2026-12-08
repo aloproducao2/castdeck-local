@@ -434,6 +434,10 @@ async function boot() {
     ],
   });
   $('#btn-tour-help')?.addEventListener('click', () => studioTour.start());
+  $('#btn-github-star')?.addEventListener('click', () => {
+    window.open('https://github.com/aloproducao2/castdeck-local', '_blank', 'noopener');
+    toast('Obrigado por apoiar o CastDeck!', 'ok');
+  });
   window.__castdeck.studioTour = studioTour;
 
   window.CastDeckTelemetry?.bindState?.(() => ({
@@ -532,6 +536,7 @@ async function buildStudio() {
       <button class="btn tools-toggle" id="btn-tools" title="Painel de recursos: NDI, WhatsApp, Multi-Rec, Câmeras, PTZ, Intercom e Controle Remoto" aria-label="Recursos" aria-expanded="false"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><span class="tools-lbl">Recursos</span><span class="tools-chev" aria-hidden="true">▾</span></button>
       <button class="btn send-obs-top" id="btn-send-obs" type="button" title="Enviar o programa (PGM) para o OBS como fonte Browser" aria-label="Enviar PGM ao OBS" ${inObsDock ? '' : 'hidden'}>${icons.broadcast}<span class="send-obs-lbl">OBS</span></button>
       <button class="btn update-obs" id="btn-update-obs" type="button" title="Atualizar o plugin CastDeck para OBS" hidden>Atualizar</button>
+      <button class="btn icon github-star" id="btn-github-star" type="button" title="Deixar uma estrela no GitHub" aria-label="Deixar uma estrela no GitHub"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 2.8 2.9 5.9 6.5.9-4.7 4.6 1.1 6.4-5.8-3-5.8 3 1.1-6.4L2.6 9.6l6.5-.9Z"/></svg></button>
       <button class="btn icon tour-help" id="btn-tour-help" type="button" title="Abrir o guia do estúdio" aria-label="Abrir o guia do estúdio">?</button>
       <button class="btn" id="btn-panel" title="Abrir painel de controle (mídia, banners, jornal...)" aria-expanded="false">Painel</button>
       <button class="btn oa-multi" id="btn-multirec" type="button" title="Multi-Rec: grave cada câmera ou fonte em um arquivo separado (ISO), sem alterar Gravar/Transmitir" aria-pressed="false">${icons.record}<span class="mr-lbl">Multi-Rec</span></button>
@@ -2571,6 +2576,7 @@ async function buildStudio() {
   bindUI();
   initHotkeys();
   bindProgramDrag();
+  installStageFileDrop();
   renderStagebar();
   renderControls();
   renderLayouts();
@@ -3630,6 +3636,39 @@ function bindStageCanvasDrag({ cv, mark, getView, canEditScene, onDropOutsideSce
     }
     placeInSlot(id, slotAt(e));
   };
+}
+
+function installStageFileDrop() {
+  const stage = $('.stage-wrap') || $('#program');
+  if (!stage) return;
+  const isFileDrag = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+  stage.addEventListener('dragover', (e) => {
+    if (!isFileDrag(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = 'copy';
+    stage.classList.add('file-drop-ready');
+  });
+  stage.addEventListener('dragleave', (e) => {
+    if (e.target === stage || !stage.contains(e.relatedTarget)) stage.classList.remove('file-drop-ready');
+  });
+  stage.addEventListener('drop', (e) => {
+    if (!isFileDrag(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    stage.classList.remove('file-drop-ready');
+    const files = [...(e.dataTransfer?.files || [])].filter((f) => /^(video|audio|image)\//.test(f.type) || /\.(mp4|webm|mov|m4v|mkv|mp3|wav|m4a|ogg|png|jpe?g|webp|gif|avif)$/i.test(f.name));
+    if (!files.length) return;
+    const file = files[0];
+    // Deixa o navegador pintar o estado de drop antes de criar/decodificar o vídeo.
+    setTimeout(() => {
+      const antes = S.stage.slice();
+      const fonte = addMediaFile(file, { silent: true });
+      if (!fonte) return;
+      setStage([...new Set([...antes, fonte.id])]);
+      toast(`“${fonte.label}” entrou no palco. Aperte Tocar para iniciar.`, 'ok');
+    });
+  });
 }
 
 function bindProgramDrag() {
@@ -5687,7 +5726,7 @@ function addMediaFile(file, opts = {}) {
   el.playsInline = true;
   // `crossOrigin` em URL blob: atrapalha o carregamento no Safari (o arquivo é local, não precisa de CORS)
   if (!/^blob:/i.test(url)) el.crossOrigin = 'anonymous';
-  const isAudio = file.type.startsWith('audio/');
+  const isAudio = !!opts.audioOnly || file.type.startsWith('audio/');
   const s = {
     id, el, url,
     kind: 'media',
@@ -5728,6 +5767,18 @@ function addMediaFile(file, opts = {}) {
     if (S.playlist.on && !el.loop) playlistStep(id, 1, { auto: true });
   };
   renderTiles();
+  // Rede de segurança: alguns links entregues pelo YouTube vêm em container de vídeo com apenas
+  // áudio (ou codec de vídeo que o navegador não decodifica). Nesse caso vira visualizador de áudio
+  // com animação; evita o palco preto/travado. Servidor já marca audioOnly, mas arquivos antigos também passam aqui.
+  el.addEventListener('loadedmetadata', () => {
+    if (s.audioOnly || el.videoWidth > 0) return;
+    s.audioOnly = true;
+    s.camOff = true;
+    if (!s.label.startsWith('♪ ')) s.label = '♪ ' + s.label;
+    comp.upsertSource(id, { kind: 'media', label: s.label, el, url, camOff: true, adjust: s.adjust || null });
+    renderTiles();
+    if (tabOpen('media')) renderMediaPanel();
+  }, { once: true });
   // só carrega: não entra no palco nem reproduz sozinho. O host usa "Palco" ou Tocar (ou a playlist)
   el.load();
   s.file = file;
@@ -6231,10 +6282,17 @@ async function ytImport(j) {
     const ext = (String(j.filename || '').match(/\.[a-z0-9]{2,5}$/i) || ['.mp4'])[0];
     const base = String(j.title || 'video').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_').trim().slice(0, 80) || 'video';
     const name = `${base}${ext}`;
-    // MIME pela extensão (confiável), com fallback ao que o servidor informou.
+    // MIME pela extensão (confiável), com fallback ao que o servidor informou. Um fallback de
+    // áudio do yt-dlp pode vir como .webm/.mp4; j.audioOnly manda o arquivo para o visualizador
+    // de áudio (com animação), nunca para o caminho de vídeo preto que travava o palco.
     const MIME_BY_EXT = { '.mp4': 'video/mp4', '.mkv': 'video/x-matroska', '.webm': 'video/webm', '.m4a': 'audio/mp4', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.opus': 'audio/ogg' };
-    const file = new File([blob], name, { type: MIME_BY_EXT[ext.toLowerCase()] || j.mime || 'video/mp4' });
-    addMediaFile(file, { recordingName: j.recordingName || '' });
+    const audioOnly = !!j.audioOnly || /^audio\//i.test(j.mime || '');
+    const audioExt = ext.toLowerCase();
+    const type = audioOnly
+      ? (audioExt === '.webm' ? 'audio/webm' : audioExt === '.ogg' || audioExt === '.opus' ? 'audio/ogg' : audioExt === '.mp3' ? 'audio/mpeg' : 'audio/mp4')
+      : (MIME_BY_EXT[ext.toLowerCase()] || j.mime || 'video/mp4');
+    const file = new File([blob], name, { type });
+    addMediaFile(file, { recordingName: j.recordingName || '', audioOnly });
     api('/media/ytdl/' + encodeURIComponent(j.id), { method: 'DELETE' }).catch(() => { });
     ytJob = null;
     ytLastUrl = '';
@@ -6242,7 +6300,7 @@ async function ytImport(j) {
     ytNotice = `“${j.title || name}” entrou na playlist.`;
     ytNoticeKind = 'ok';
     if (tabOpen('media')) renderMediaPanel();
-    toast('Vídeo do YouTube adicionado à playlist', 'ok');
+    toast(j.audioOnly ? 'O YouTube não tinha vídeo; áudio adicionado à playlist' : 'Vídeo do YouTube adicionado à playlist', j.audioOnly ? 'warn' : 'ok');
   } catch (e) {
     ytNotice = 'Baixado, mas não consegui importar: ' + e.message;
     ytNoticeKind = 'err';
@@ -6305,8 +6363,10 @@ async function ytImportRecordings() {
       const res = await fetch('/recordings/' + encodeURIComponent(r.name));
       if (!res.ok) throw new Error(`não foi possível ler ${r.name}`);
       const blob = await res.blob();
-      const file = new File([blob], r.name, { type: 'video/mp4' });
-      addMediaFile(file, { recordingName: r.name, silent: true });
+      const audioOnly = /\.(m4a|mp3|ogg|opus)$/i.test(r.name);
+      const type = audioOnly ? (/\.mp3$/i.test(r.name) ? 'audio/mpeg' : /\.(ogg|opus)$/i.test(r.name) ? 'audio/ogg' : 'audio/mp4') : 'video/mp4';
+      const file = new File([blob], r.name, { type });
+      addMediaFile(file, { recordingName: r.name, silent: true, audioOnly });
     }
     if (tabOpen('media')) renderMediaPanel();
     toast(`${list.length} vídeo(s) importado(s) da pasta Gravações`, 'ok');
@@ -6618,6 +6678,7 @@ function renderMediaPanel() {
     card.ondragstart = (e) => {
       if (e.target.closest?.('button,input')) return e.preventDefault();
       mediaDragId = s.id;
+      startDragSrc(e, s.id);
       card.classList.add('dragging');
       e.dataTransfer.effectAllowed = 'move';
     };

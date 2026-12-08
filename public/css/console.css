@@ -1267,3 +1267,1227 @@ button, input, select, textarea, .hint, .sub, .field, .pill, .db-tab,
   .mochi-steps { grid-template-columns: 1fr; }
   .mochi-steps span { min-height: 0; flex-direction: row; align-items: center; }
 }
+
+
+/* ==========================================================================
+   Mobile / Android console — retrato e paisagem
+   Direção: mesa de mão, grafite fosco, violeta só como comando, tally
+   vermelho/verde. Sem cartões decorativos; a hierarquia é programa, deck,
+   fontes e painel lateral em gaveta.
+   ========================================================================== */
+
+@media (max-width: 1000px) {
+  .studio,
+  .studio.side-mini {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) !important;
+    grid-template-rows: var(--topbar-h) minmax(0, 1fr) auto !important;
+    height: 100dvh !important;
+    min-height: 100dvh !important;
+    overflow: hidden !important;
+    --topbar-h: 48px;
+  }
+  .studio .topbar {
+    grid-column: 1 !important;
+    grid-row: 1 !important;
+    height: var(--topbar-h) !important;
+    min-height: var(--topbar-h) !important;
+    max-height: var(--topbar-h) !important;
+    padding: 0 8px calc(0px + env(safe-area-inset-top)) !important;
+    padding-left: calc(8px + env(safe-area-inset-left)) !important;
+    padding-right: calc(8px + env(safe-area-inset-right)) !important;
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+    gap: 4px !important;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+    scrollbar-width: none;
+    z-index: 60;
+  }
+  .studio .topbar::-webkit-scrollbar { display: none; }
+  .studio .topbar .brand {
+    display: flex !important;
+    flex: 0 0 auto !important;
+    gap: 6px !important;
+    padding: 0 6px 0 0 !important;
+    border-right: 1px solid var(--line) !important;
+  }
+  .studio .topbar .brand-txt { display: block !important; }
+  .studio .topbar .brand-txt strong { font-size: 12px !important; }
+  .studio .topbar .brand-txt small,
+  .studio .topbar .live-stats,
+  .studio .topbar #guest-count,
+  .studio .topbar .save-state,
+  .studio .topbar #btn-vertical,
+  .studio .topbar #btn-pip,
+  .studio .topbar .safe-top-grp,
+  .studio .topbar #btn-github-star,
+  .studio .topbar #btn-tour-help,
+  .studio .topbar #btn-multirec,
+  .studio .topbar .send-obs-top,
+  .studio .topbar #btn-update-obs,
+  .studio .topbar #btn-tools { display: none !important; }
+  .studio .topbar .title {
+    display: block !important;
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    font-size: 12px !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+  }
+  .studio .topbar .btn {
+    flex: 0 0 auto !important;
+    height: 34px !important;
+    min-height: 34px !important;
+    padding: 0 8px !important;
+    font-size: 11px !important;
+  }
+  .studio .topbar .btn .lbl { display: inline !important; }
+  .studio .topbar #btn-panel { display: inline-flex !important; }
+  .studio .topbar #btn-record { font-size: 10px !important; }
+  .studio .topbar #btn-live { font-size: 10px !important; }
+
+  /* Palco: uma coluna, rolagem vertical, nenhum trilho lateral. */
+  .studio .stage-wrap {
+    grid-column: 1 !important;
+    grid-row: 2 !important;
+    display: flex !important;
+    flex-direction: column !important;
+    min-height: 0 !important;
+    height: 100% !important;
+    overflow-x: hidden !important;
+    overflow-y: auto !important;
+    overscroll-behavior: contain;
+    padding: 7px calc(9px + env(safe-area-inset-right)) 8px calc(9px + env(safe-area-inset-left)) !important;
+    gap: 7px !important;
+  }
+  .studio .stage-row,
+  .studio .stage-row.has-v,
+  .studio.has-stage-h .stage-row {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    padding: 0 !important;
+    flex: none !important;
+  }
+  .studio .stage-row .program-box {
+    display: block !important;
+    width: 100% !important;
+    height: auto !important;
+    max-height: none !important;
+    min-height: 0 !important;
+  }
+  .studio .program {
+    width: 100% !important;
+    max-width: none !important;
+    max-height: none !important;
+    aspect-ratio: 16 / 9 !important;
+    margin: 0 auto !important;
+    border-radius: 6px !important;
+  }
+  .studio .program .sw-mon-name { font-size: 9px !important; }
+  .studio .vdock,
+  .studio .rz,
+  .studio #sw-pvw-box,
+  .studio #sw-tcol { display: none !important; }
+
+  /* Deck: faixa de cenas + GC + layouts + bastidores em rolagem curta. */
+  .studio .deck-toggle-row {
+    display: flex !important;
+    align-items: center !important;
+    gap: 4px !important;
+    min-width: 0 !important;
+    width: 100% !important;
+  }
+  .studio .qscenes {
+    display: flex !important;
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    gap: 3px !important;
+    padding: 0 !important;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+    scrollbar-width: none;
+    flex-wrap: nowrap !important;
+  }
+  .studio .qscenes::-webkit-scrollbar { display: none; }
+  .studio .qscenes .qs-lbl { display: none !important; }
+  .studio .qscenes .qs {
+    flex: 0 0 auto !important;
+    height: 27px !important;
+    min-width: 42px !important;
+    padding: 0 6px !important;
+    font-size: 9px !important;
+  }
+  .studio .deck-chip { flex: 0 0 auto !important; height: 27px !important; font-size: 9px !important; padding: 0 7px !important; }
+  .studio .gcbar,
+  .studio .layouts,
+  .studio .backstage {
+    width: 100% !important;
+    min-width: 0 !important;
+    flex: none !important;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+    scrollbar-width: none;
+    flex-wrap: nowrap !important;
+  }
+  .studio .gcbar::-webkit-scrollbar,
+  .studio .layouts::-webkit-scrollbar,
+  .studio .backstage::-webkit-scrollbar { display: none; }
+  .studio .gcbar { padding: 0 !important; gap: 4px !important; }
+  .studio .layouts { padding: 0 !important; gap: 4px !important; justify-content: flex-start !important; }
+  .studio .layout-btn { flex: 0 0 38px !important; width: 38px !important; height: 27px !important; min-height: 27px !important; padding: 2px !important; }
+  .studio .backstage { padding: 0 !important; gap: 5px !important; justify-content: flex-start !important; }
+  .studio .backstage .tile { flex: 0 0 132px !important; width: 132px !important; }
+  .studio .backstage .add-tile { flex: 0 0 92px !important; width: 92px !important; min-height: 76px !important; }
+
+  /* Painel lateral vira gaveta à direita; sem trilho permanente. */
+  .studio .side,
+  .studio.side-mini .side {
+    position: fixed !important;
+    top: var(--topbar-h) !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    left: auto !important;
+    width: min(92vw, 380px) !important;
+    height: auto !important;
+    max-height: none !important;
+    display: flex !important;
+    flex-direction: column !important;
+    transform: translateX(104%) !important;
+    visibility: hidden !important;
+    z-index: 80 !important;
+    border-left: 1px solid var(--line-strong) !important;
+    border-top: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: -18px 0 40px rgb(0 0 0 / .45) !important;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .studio.panel-open .side,
+  .studio.side-mini.panel-open .side {
+    transform: translateX(0) !important;
+    visibility: visible !important;
+  }
+  .studio.panel-open::after {
+    content: '' !important;
+    position: fixed !important;
+    inset: 0 !important;
+    background: rgb(0 0 0 / .55) !important;
+    z-index: 70 !important;
+  }
+  .studio.side-mini .side-head { justify-content: flex-start !important; padding: 7px 9px !important; }
+  .studio.side-mini .side-title,
+  .studio.side-mini .side-cur-badge,
+  .studio.side-mini .side-quick-strip { display: flex !important; }
+  .studio.side-mini .grp-tabs { display: grid !important; grid-template-columns: repeat(3, minmax(0,1fr)) !important; }
+  .studio.side-mini .grp { flex-direction: row !important; min-height: 34px !important; padding: 0 5px !important; }
+  .studio .side .grp { min-height: 36px !important; }
+  .studio .side .subtabs .tab { min-height: 34px !important; }
+
+  /* Barra inferior: fixa, com ícones legíveis e rolagem horizontal. */
+  .studio .bottombar {
+    grid-column: 1 !important;
+    grid-row: 3 !important;
+    position: static !important;
+    width: 100% !important;
+    height: calc(50px + env(safe-area-inset-bottom)) !important;
+    min-height: calc(50px + env(safe-area-inset-bottom)) !important;
+    max-height: calc(50px + env(safe-area-inset-bottom)) !important;
+    padding: 3px 4px calc(3px + env(safe-area-inset-bottom)) !important;
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    justify-content: flex-start !important;
+    align-items: center !important;
+    gap: 0 !important;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+    scrollbar-width: none;
+    border-top: 1px solid var(--line) !important;
+    background: #0d1016 !important;
+  }
+  .studio .bottombar::-webkit-scrollbar { display: none; }
+  .studio .bottombar .ctrl {
+    flex: 0 0 48px !important;
+    min-width: 48px !important;
+    height: 44px !important;
+    padding: 2px 1px !important;
+    gap: 2px !important;
+    font-size: 7.5px !important;
+  }
+  .studio .bottombar .ctrl .ctrl-ico { width: 27px !important; height: 27px !important; }
+  .studio .bottombar .ctrl span:not(.ctrl-ico) {
+    display: block !important;
+    position: static !important;
+    clip: auto !important;
+    width: auto !important;
+    height: auto !important;
+    overflow: visible !important;
+    font-size: 7.5px !important;
+    line-height: 1 !important;
+  }
+  .studio .bottombar .ctrl-sep { display: none !important; }
+}
+
+/* Retrato: programa largo, deck logo abaixo, sem painel fixo. */
+@media (max-width: 1000px) and (orientation: portrait) {
+  .studio .stage-wrap { gap: 8px !important; }
+  .studio .program { max-height: min(56.25vw, 42dvh) !important; }
+  .studio .backstage .tile { flex-basis: 146px !important; width: 146px !important; }
+}
+
+/* Paisagem de celular/tablet: programa à esquerda, controles à direita. */
+@media (orientation: landscape) and (max-height: 620px) and (max-width: 1000px) {
+  .studio,
+  .studio.side-mini { --topbar-h: 44px; }
+  .studio .topbar { padding-left: calc(8px + env(safe-area-inset-left)) !important; padding-right: calc(8px + env(safe-area-inset-right)) !important; }
+  .studio .topbar .brand-txt small,
+  .studio .topbar .title { display: none !important; }
+  .studio .topbar .brand { padding-right: 4px !important; }
+  .studio .stage-wrap {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1.45fr) minmax(250px, .55fr) !important;
+    grid-template-rows: auto auto auto minmax(0, 1fr) !important;
+    gap: 5px 8px !important;
+    overflow: hidden !important;
+    padding: 6px calc(7px + env(safe-area-inset-right)) 6px calc(7px + env(safe-area-inset-left)) !important;
+  }
+  .studio .stage-row,
+  .studio .stage-row.has-v,
+  .studio.has-stage-h .stage-row {
+    grid-column: 1 !important;
+    grid-row: 1 / -1 !important;
+    display: grid !important;
+    place-items: center !important;
+    width: 100% !important;
+    height: 100% !important;
+    min-height: 0 !important;
+  }
+  .studio .stage-row .program-box { width: 100% !important; height: 100% !important; display: grid !important; place-items: center !important; }
+  .studio .program {
+    width: min(100%, calc((100dvh - var(--topbar-h) - 50px - 12px) * 16 / 9)) !important;
+    max-width: 100% !important;
+    max-height: 100% !important;
+    aspect-ratio: 16 / 9 !important;
+  }
+  .studio .deck-toggle-row { grid-column: 2 !important; grid-row: 1 !important; display: flex !important; width: 100% !important; }
+  .studio .qscenes { flex: 1 1 auto !important; }
+  .studio .gcbar { grid-column: 2 !important; grid-row: 2 !important; }
+  .studio .layouts { grid-column: 2 !important; grid-row: 3 !important; }
+  .studio .backstage {
+    grid-column: 2 !important;
+    grid-row: 4 !important;
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-content: flex-start !important;
+    overflow-x: hidden !important;
+    overflow-y: auto !important;
+    padding-bottom: 2px !important;
+  }
+  .studio .backstage .tile { flex: 0 0 112px !important; width: 112px !important; }
+  .studio .backstage .add-tile { flex: 0 0 78px !important; width: 78px !important; min-height: 66px !important; }
+  .studio .backstage .tile .tile-thumb { height: 62px !important; }
+  .studio .layouts { justify-content: flex-start !important; }
+  .studio .layout-btn { flex: 0 0 34px !important; width: 34px !important; height: 25px !important; min-height: 25px !important; }
+  .studio .bottombar { height: calc(44px + env(safe-area-inset-bottom)) !important; min-height: calc(44px + env(safe-area-inset-bottom)) !important; }
+  .studio .bottombar .ctrl { flex-basis: 46px !important; min-width: 46px !important; height: 38px !important; }
+  .studio .bottombar .ctrl .ctrl-ico { width: 24px !important; height: 24px !important; }
+  .studio .bottombar .ctrl span:not(.ctrl-ico) { font-size: 7px !important; }
+}
+
+/* Tablets pequenos/landscape sem pointer coarse: mantém a mesma lógica. */
+@media (max-width: 1000px) and (orientation: landscape) and (min-height: 621px) {
+  .studio .stage-wrap { gap: 7px !important; }
+}
+
+/* Dashboard mobile: rails sem corte e cards legíveis. */
+@media (max-width: 700px) {
+  .dash { padding-left: 12px !important; padding-right: 12px !important; }
+  .dash-top { margin-left: -12px !important; margin-right: -12px !important; padding-left: 12px !important; padding-right: 12px !important; }
+  .dash .hero-compact { border-radius: 10px !important; }
+  .dash .studio-card { border-radius: 8px !important; }
+}
+
+
+/* Correções de orientação: barra em linha, painel acessível e programa contido. */
+@media (max-width: 1000px) {
+  .studio .bottombar { flex-direction: row !important; }
+  .studio #btn-panel,
+  .studio.side-mini .topbar #btn-panel {
+    display: inline-flex !important;
+    position: fixed !important;
+    right: calc(10px + env(safe-area-inset-right)) !important;
+    bottom: calc(58px + env(safe-area-inset-bottom)) !important;
+    z-index: 66 !important;
+    height: 36px !important;
+    min-height: 36px !important;
+    padding: 0 11px !important;
+    border-radius: 7px !important;
+    background: #211a35 !important;
+    border: 1px solid #6a50a8 !important;
+    color: #efe8ff !important;
+    font: 600 10px var(--mono) !important;
+    box-shadow: 0 8px 24px rgb(0 0 0 / .4) !important;
+  }
+  .studio #btn-panel span { display: inline !important; }
+  .studio.panel-open #btn-panel { background: #3b2b58 !important; border-color: #8b5cf6 !important; }
+}
+
+@media (orientation: landscape) and (max-height: 620px) and (max-width: 1000px) {
+  .studio .stage-row,
+  .studio .stage-row.has-v,
+  .studio.has-stage-h .stage-row {
+    height: 100% !important;
+    min-height: 0 !important;
+    display: grid !important;
+    place-items: center !important;
+    overflow: hidden !important;
+  }
+  .studio .stage-row .program-box {
+    height: 100% !important;
+    min-height: 0 !important;
+    display: grid !important;
+    place-items: center !important;
+  }
+  .studio .program {
+    height: calc(100dvh - var(--topbar-h) - 50px - 16px) !important;
+    width: auto !important;
+    max-height: calc(100dvh - var(--topbar-h) - 50px - 16px) !important;
+    max-width: 100% !important;
+    aspect-ratio: 16 / 9 !important;
+    flex: none !important;
+  }
+  .studio .stage-wrap { overflow-x: hidden !important; }
+}
+
+
+/* O programa na paisagem precisa caber pela ALTURA, mantendo 16:9 — não esticar o canvas. */
+@media (orientation: landscape) and (max-height: 620px) and (max-width: 1000px) {
+  .studio .stage-row .program-box { container-type: normal !important; }
+  .studio .program {
+    width: auto !important;
+    height: 100% !important;
+    max-width: 100% !important;
+    max-height: 100% !important;
+    aspect-ratio: 16 / 9 !important;
+    flex: none !important;
+  }
+}
+
+
+/* Fit final do programa na paisagem: usa 100vh (não dvh, que no emulador móvel
+   pode representar a tela física inteira) e preserva 16:9 pelo width. */
+@media (orientation: landscape) and (max-height: 620px) and (max-width: 1000px) {
+  .studio .program {
+    width: min(calc((100vh - var(--topbar-h) - 50px - 16px) * 16 / 9), 100%) !important;
+    height: auto !important;
+    max-width: 100% !important;
+    max-height: 100% !important;
+    aspect-ratio: 16 / 9 !important;
+    flex: none !important;
+  }
+}
+
+
+@media (orientation: landscape) and (max-height: 620px) and (max-width: 1000px) {
+  .studio .program { width: min(60vw, 100%) !important; max-width: min(60vw, 100%) !important; }
+}
+
+
+/* Força final por ID: nenhuma regra de módulo pode esticar o PGM na paisagem. */
+@media (orientation: landscape) and (max-height: 620px) and (max-width: 1000px) {
+  #program {
+    width: min(60vw, 100%) !important;
+    max-width: min(60vw, 100%) !important;
+    height: auto !important;
+    max-height: 100% !important;
+    aspect-ratio: 16 / 9 !important;
+  }
+}
+
+
+@media (max-width: 1000px) {
+  /* A gaveta usa o body normal do painel; o modo side-mini do dock do OBS
+     deixa o body invisível até side-fly. Aqui a abertura é panel-open. */
+  .studio.panel-open .side-body,
+  .studio.side-mini.panel-open .side-body {
+    position: static !important;
+    inset: auto !important;
+    display: flex !important;
+    flex: 1 1 auto !important;
+    width: auto !important;
+    height: auto !important;
+    opacity: 1 !important;
+    visibility: visible !important;
+    pointer-events: auto !important;
+    transform: none !important;
+    overflow: hidden !important;
+  }
+  .studio.side-mini.panel-open .side-fly-head { display: none !important; }
+}
+
+
+@media (max-width: 1000px) {
+  .studio .side .side-drawer-close,
+  .studio.side-mini .side .side-drawer-close {
+    display: grid !important;
+    place-items: center !important;
+    position: absolute !important;
+    top: 7px !important;
+    right: 8px !important;
+    width: 30px !important;
+    height: 30px !important;
+    border-radius: 5px !important;
+    border: 1px solid var(--line) !important;
+    background: #171a22 !important;
+    color: var(--text-1) !important;
+    z-index: 10 !important;
+    font-size: 13px !important;
+  }
+  .studio .side .side-drawer-close:hover { background: #242834 !important; color: #fff !important; }
+}
+
+
+/* Mesa de corte no celular: PVW + PGM + corte/AUTO continuam acessíveis. */
+@media (max-width: 1000px) {
+  .studio #btn-switcher {
+    position: fixed !important;
+    right: calc(78px + env(safe-area-inset-right)) !important;
+    bottom: calc(58px + env(safe-area-inset-bottom)) !important;
+    z-index: 66 !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    height: 36px !important;
+    min-height: 36px !important;
+    padding: 0 10px !important;
+    border-radius: 7px !important;
+    background: #171a22 !important;
+    border: 1px solid var(--line-strong) !important;
+    color: var(--text-0) !important;
+    font: 600 9.5px var(--mono) !important;
+  }
+  .studio #btn-switcher span { display: inline !important; }
+  .studio.sw-on #btn-switcher { display: none !important; }
+  .studio.sw-on #btn-mode-studio {
+    position: fixed !important;
+    right: calc(78px + env(safe-area-inset-right)) !important;
+    bottom: calc(58px + env(safe-area-inset-bottom)) !important;
+    z-index: 66 !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    height: 36px !important;
+    min-height: 36px !important;
+    padding: 0 10px !important;
+    border-radius: 7px !important;
+    background: #211a35 !important;
+    border: 1px solid #6a50a8 !important;
+    color: #efe8ff !important;
+    font: 600 9.5px var(--mono) !important;
+  }
+
+  /* Modo mesa: prévia e programa visíveis; no retrato empilha depois do PGM. */
+  .studio.sw-on #sw-pvw-box:not([hidden]) { display: block !important; }
+  .studio.sw-on #sw-tcol:not([hidden]) { display: grid !important; }
+  .studio.sw-on .stage-row {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: stretch !important;
+    height: auto !important;
+    min-height: 0 !important;
+    gap: 6px !important;
+  }
+  .studio.sw-on .program-box {
+    flex: 1 1 100% !important;
+    width: 100% !important;
+    height: auto !important;
+    display: block !important;
+  }
+  .studio.sw-on #program {
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: none !important;
+    height: auto !important;
+    aspect-ratio: 16 / 9 !important;
+  }
+  .studio.sw-on #sw-pvw-box:not([hidden]) {
+    flex: 0 0 calc(50% - 3px) !important;
+    width: calc(50% - 3px) !important;
+    min-width: 0 !important;
+    order: 2 !important;
+  }
+  .studio.sw-on .sw-pvw { width: 100% !important; height: auto !important; aspect-ratio: 16/9 !important; }
+  .studio.sw-on #sw-tcol:not([hidden]) {
+    flex: 1 1 0 !important;
+    min-width: 0 !important;
+    order: 3 !important;
+    height: auto !important;
+    align-self: stretch !important;
+    grid-template-columns: 1fr 1fr !important;
+    grid-template-rows: minmax(0,1fr) auto !important;
+    gap: 5px !important;
+    padding: 5px !important;
+  }
+  .studio.sw-on .sw-cut, .studio.sw-on .sw-auto { min-height: 42px !important; font-size: 12px !important; }
+  .studio.sw-on .sw-ftb { min-height: 28px !important; }
+
+  /* Paisagem mesa: PVW | PGM | coluna de transição dentro do palco. */
+  @media (orientation: landscape) and (max-height: 620px) {
+    .studio.sw-on .stage-row { flex-wrap: nowrap !important; align-items: center !important; height: 100% !important; }
+    .studio.sw-on .program-box { flex: 1 1 0 !important; width: auto !important; order: 2 !important; height: auto !important; }
+    .studio.sw-on #sw-pvw-box:not([hidden]) { flex: 1 1 0 !important; width: auto !important; order: 1 !important; }
+    .studio.sw-on #program,
+    .studio.sw-on .sw-pvw { width: 100% !important; max-width: 100% !important; height: auto !important; aspect-ratio: 16/9 !important; }
+    .studio.sw-on #sw-tcol:not([hidden]) { flex: 0 0 74px !important; order: 3 !important; height: 100% !important; align-self: stretch !important; display: flex !important; flex-direction: column !important; }
+    .studio.sw-on .sw-cut, .studio.sw-on .sw-auto { flex: 1 1 0 !important; min-height: 0 !important; height: auto !important; }
+    .studio.sw-on .sw-ftb { flex: 0 0 30px !important; }
+    .studio.sw-on .sw-ms button { height: 20px !important; font-size: 8px !important; }
+  }
+}
+
+
+/* O onair.css esconde o botão da mesa no celular; o modo precisa continuar acessível. */
+@media (max-width: 1000px) {
+  #btn-switcher:not(.active) {
+    display: inline-flex !important;
+    position: fixed !important;
+    right: calc(78px + env(safe-area-inset-right)) !important;
+    bottom: calc(58px + env(safe-area-inset-bottom)) !important;
+    z-index: 66 !important;
+    align-items: center !important;
+    justify-content: center !important;
+    height: 36px !important;
+    min-height: 36px !important;
+    padding: 0 10px !important;
+    border-radius: 7px !important;
+    background: #171a22 !important;
+    border: 1px solid var(--line-strong) !important;
+    color: var(--text-0) !important;
+    font: 600 9.5px var(--mono) !important;
+  }
+  .studio.sw-on #btn-switcher { display: none !important; }
+}
+
+
+/* Grupo Estúdio/Mesa de corte: no celular ele sai da topbar e fica fixo,
+   com os dois botões visíveis (o onair.css escondia os filhos no toque). */
+@media (max-width: 1000px) {
+  .studio .topbar-modes {
+    display: inline-flex !important;
+    position: fixed !important;
+    right: calc(78px + env(safe-area-inset-right)) !important;
+    bottom: calc(58px + env(safe-area-inset-bottom)) !important;
+    z-index: 66 !important;
+    background: #0d1016 !important;
+    border: 1px solid var(--line-strong) !important;
+    border-radius: 8px !important;
+    padding: 2px !important;
+    gap: 2px !important;
+  }
+  .studio .topbar-modes #btn-mode-studio,
+  .studio .topbar-modes #btn-switcher {
+    display: inline-flex !important;
+    position: static !important;
+    inset: auto !important;
+    align-items: center !important;
+    justify-content: center !important;
+    height: 32px !important;
+    min-height: 32px !important;
+    padding: 0 8px !important;
+    border-radius: 6px !important;
+    font: 600 9px var(--mono) !important;
+  }
+  .studio .topbar-modes #btn-switcher span,
+  .studio .topbar-modes #btn-mode-studio span { display: inline !important; }
+  .studio .topbar-modes #btn-replay { display: none !important; }
+}
+
+
+@media (orientation: landscape) and (max-height: 620px) and (max-width: 1000px) {
+  .studio .topbar-modes {
+    top: 4px !important;
+    bottom: auto !important;
+    right: calc(154px + env(safe-area-inset-right)) !important;
+  }
+}
+
+
+/* Paisagem como no PC: monitores em cima (PVW | PGM), fontes/miniaturas
+   embaixo em faixas horizontais. O deck deixa de ser coluna à direita. */
+@media (orientation: landscape) and (max-height: 620px) and (max-width: 1000px) {
+  .studio .stage-wrap {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 5px !important;
+    overflow: hidden !important;
+  }
+  .studio .stage-row,
+  .studio .stage-row.has-v,
+  .studio.has-stage-h .stage-row {
+    flex: 0 0 auto !important;
+    height: clamp(120px, calc(100dvh - var(--topbar-h) - 50px - 130px), 190px) !important;
+    min-height: 0 !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 6px !important;
+    width: 100% !important;
+  }
+  .studio .stage-row .program-box {
+    height: 100% !important;
+    min-height: 0 !important;
+    display: grid !important;
+    place-items: center !important;
+    width: 100% !important;
+  }
+  #program {
+    height: 100% !important;
+    width: auto !important;
+    max-width: 100% !important;
+    max-height: 100% !important;
+    aspect-ratio: 16 / 9 !important;
+  }
+  .studio.sw-on .stage-row { flex-wrap: nowrap !important; }
+  .studio.sw-on .program-box { flex: 1 1 0 !important; width: auto !important; }
+  .studio.sw-on #sw-pvw-box:not([hidden]) { flex: 1 1 0 !important; width: auto !important; }
+  .studio.sw-on #program,
+  .studio.sw-on .sw-pvw { height: 100% !important; width: auto !important; max-width: 100% !important; aspect-ratio: 16/9 !important; }
+  .studio.sw-on #sw-tcol:not([hidden]) { flex: 0 0 70px !important; height: 100% !important; }
+
+  .studio .deck-toggle-row { flex: 0 0 27px !important; height: 27px !important; }
+  .studio .gcbar { flex: 0 0 30px !important; height: 30px !important; }
+  .studio .layouts { flex: 0 0 30px !important; height: 30px !important; }
+  .studio .backstage {
+    flex: 1 1 0 !important;
+    min-height: 64px !important;
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    align-items: flex-start !important;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+    gap: 5px !important;
+    padding: 0 !important;
+  }
+  .studio .backstage .tile { flex: 0 0 118px !important; width: 118px !important; }
+  .studio .backstage .add-tile { flex: 0 0 82px !important; width: 82px !important; min-height: 64px !important; }
+  .studio .backstage .tile .tile-thumb { height: 58px !important; }
+  .studio .qscenes { flex: 1 1 auto !important; }
+  .studio .deck-chip { flex: 0 0 auto !important; }
+}
+
+
+/* Paisagem: modo e painel voltam para a topbar (sem FAB sobre o deck). */
+@media (orientation: landscape) and (max-height: 620px) and (max-width: 1000px) {
+  .studio .topbar-modes {
+    position: static !important;
+    inset: auto !important;
+    top: auto !important;
+    right: auto !important;
+    bottom: auto !important;
+    margin-left: auto !important;
+    background: transparent !important;
+    border: 0 !important;
+    padding: 0 !important;
+    height: 36px !important;
+    box-shadow: none !important;
+  }
+  .studio .topbar-modes #btn-mode-studio,
+  .studio .topbar-modes #btn-switcher {
+    height: 34px !important;
+    min-height: 34px !important;
+    padding: 0 8px !important;
+    background: #171a22 !important;
+    border: 1px solid var(--line) !important;
+    border-radius: 6px !important;
+  }
+  .studio .topbar-modes #btn-mode-studio { border-color: #6a50a8 !important; color: #efe8ff !important; }
+  .studio .topbar-modes #btn-switcher { color: var(--text-0) !important; }
+
+  .studio #btn-panel,
+  .studio.side-mini .topbar #btn-panel {
+    position: static !important;
+    inset: auto !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    height: 34px !important;
+    min-height: 34px !important;
+    width: auto !important;
+    padding: 0 9px !important;
+    border-radius: 6px !important;
+    background: #171a22 !important;
+    border: 1px solid var(--line-strong) !important;
+    color: var(--text-0) !important;
+    font: 600 9.5px var(--mono) !important;
+    box-shadow: none !important;
+    z-index: auto !important;
+  }
+}
+
+
+/* Compacta o palco da paisagem para o deck (fontes/miniaturas) caber embaixo. */
+@media (orientation: landscape) and (max-height: 620px) and (max-width: 1000px) {
+  .studio .stage-wrap { gap: 3px !important; }
+  .studio .stage-row,
+  .studio .stage-row.has-v,
+  .studio.has-stage-h .stage-row {
+    height: clamp(118px, calc(100dvh - var(--topbar-h) - 50px - 170px), 160px) !important;
+  }
+  .studio .stage-row .program-box {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    height: 100% !important;
+  }
+  #program {
+    height: 100% !important;
+    width: auto !important;
+    max-width: 100% !important;
+    max-height: 100% !important;
+    flex: none !important;
+  }
+  .studio.sw-on .program-box { flex: 1 1 0 !important; }
+  .studio.sw-on #program,
+  .studio.sw-on .sw-pvw { height: 100% !important; width: auto !important; flex: none !important; }
+  .studio .deck-toggle-row { flex: 0 0 24px !important; height: 24px !important; }
+  .studio .qscenes .qs { height: 24px !important; }
+  .studio .deck-chip { height: 24px !important; }
+  .studio .gcbar { flex: 0 0 26px !important; height: 26px !important; }
+  .studio .layouts { flex: 0 0 26px !important; height: 26px !important; }
+  .studio .layout-btn { height: 24px !important; min-height: 24px !important; }
+  .studio .backstage {
+    flex: 1 1 0 !important;
+    min-height: 48px !important;
+    max-height: 58px !important;
+  }
+  .studio .backstage .tile { flex: 0 0 108px !important; width: 108px !important; }
+  .studio .backstage .tile .tile-thumb { height: 40px !important; }
+  .studio .backstage .add-tile { flex: 0 0 72px !important; width: 72px !important; min-height: 48px !important; }
+  .studio .backstage .tile-name, .studio .backstage .tile-meta { display: none !important; }
+}
+
+
+/* Ajuste fino: monitores um pouco maiores e miniaturas inteiras na faixa de baixo. */
+@media (orientation: landscape) and (max-height: 620px) and (max-width: 1000px) {
+  .studio .stage-row,
+  .studio .stage-row.has-v,
+  .studio.has-stage-h .stage-row {
+    height: clamp(118px, calc(100dvh - var(--topbar-h) - 50px - 162px), 160px) !important;
+  }
+  .studio .backstage {
+    min-height: 52px !important;
+    max-height: 54px !important;
+    align-items: stretch !important;
+  }
+  .studio .backstage .tile {
+    flex: 0 0 112px !important;
+    width: 112px !important;
+    height: 52px !important;
+    min-height: 52px !important;
+    max-height: 52px !important;
+    overflow: hidden !important;
+    padding: 0 !important;
+  }
+  .studio .backstage .tile .tile-thumb {
+    height: 52px !important;
+    min-height: 52px !important;
+    width: 100% !important;
+    border-radius: 5px !important;
+  }
+  .studio .backstage .tile-name,
+  .studio .backstage .tile-meta,
+  .studio .backstage .tile-badge { display: none !important; }
+  .studio .backstage .add-tile {
+    width: 70px !important;
+    flex-basis: 70px !important;
+    height: 52px !important;
+    min-height: 52px !important;
+    max-height: 52px !important;
+  }
+}
+
+
+/* Altura comum dos monitores na paisagem: evita PVW/PGM crescerem e empurrarem o deck. */
+@media (orientation: landscape) and (max-height: 620px) and (max-width: 1000px) {
+  .studio .stage-wrap {
+    --land-mon-h: clamp(118px, calc(100dvh - var(--topbar-h) - 50px - 162px), 160px);
+  }
+  .studio .stage-row,
+  .studio .stage-row.has-v,
+  .studio.has-stage-h .stage-row {
+    height: var(--land-mon-h) !important;
+    max-height: var(--land-mon-h) !important;
+    overflow: hidden !important;
+  }
+  .studio .stage-row .program-box {
+    height: var(--land-mon-h) !important;
+    max-height: var(--land-mon-h) !important;
+    min-height: 0 !important;
+  }
+  .studio.sw-on .program-box,
+  .studio.sw-on #sw-pvw-box:not([hidden]) {
+    height: var(--land-mon-h) !important;
+    max-height: var(--land-mon-h) !important;
+    min-height: 0 !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+  }
+  .studio.sw-on #program,
+  .studio.sw-on .sw-pvw,
+  #program {
+    height: var(--land-mon-h) !important;
+    max-height: var(--land-mon-h) !important;
+    width: auto !important;
+    max-width: 100% !important;
+    flex: none !important;
+  }
+  .studio.sw-on #sw-tcol:not([hidden]) {
+    height: var(--land-mon-h) !important;
+    max-height: var(--land-mon-h) !important;
+  }
+}
+
+
+@media (orientation: landscape) and (max-height: 620px) and (max-width: 1000px) {
+  .studio.sw-on .stage-wrap > .switcher { display: none !important; }
+}
+
+
+/* Deck do celular deitado: abas + uma faixa grande por vez. */
+@media (orientation: landscape) and (max-height: 620px) and (max-width: 1000px) {
+  .studio .stage-wrap { --land-mon-h: clamp(150px, calc(100dvh - var(--topbar-h) - 50px - 110px), 190px); }
+  .studio .deck-tabs {
+    display: flex !important;
+    order: 1 !important;
+    flex: 0 0 30px !important;
+    height: 30px !important;
+    gap: 3px !important;
+    padding: 0 !important;
+    min-width: 0 !important;
+  }
+  .studio .deck-tab {
+    flex: 1 1 0 !important;
+    min-width: 0 !important;
+    height: 28px !important;
+    border: 1px solid var(--line) !important;
+    border-radius: 5px !important;
+    background: #11151d !important;
+    color: var(--text-2) !important;
+    font: 600 9px var(--mono) !important;
+    letter-spacing: .06em !important;
+    text-transform: uppercase !important;
+  }
+  .studio .deck-tab.active {
+    background: #241b38 !important;
+    border-color: #6d55a5 !important;
+    color: #fff !important;
+  }
+  .studio .deck-toggle-row,
+  .studio .gcbar,
+  .studio .switcher,
+  .studio .layouts,
+  .studio .backstage {
+    order: 2 !important;
+  }
+  /* Só a faixa escolhida aparece. */
+  .studio .stage-wrap[data-deck-tab="sources"] .deck-toggle-row,
+  .studio .stage-wrap[data-deck-tab="sources"] .gcbar,
+  .studio .stage-wrap[data-deck-tab="sources"] .switcher,
+  .studio .stage-wrap[data-deck-tab="sources"] .layouts,
+  .studio .stage-wrap[data-deck-tab="scenes"] .gcbar,
+  .studio .stage-wrap[data-deck-tab="scenes"] .switcher,
+  .studio .stage-wrap[data-deck-tab="scenes"] .layouts,
+  .studio .stage-wrap[data-deck-tab="scenes"] .backstage,
+  .studio .stage-wrap[data-deck-tab="layouts"] .deck-toggle-row,
+  .studio .stage-wrap[data-deck-tab="layouts"] .gcbar,
+  .studio .stage-wrap[data-deck-tab="layouts"] .switcher,
+  .studio .stage-wrap[data-deck-tab="layouts"] .backstage,
+  .studio .stage-wrap[data-deck-tab="gc"] .deck-toggle-row,
+  .studio .stage-wrap[data-deck-tab="gc"] .switcher,
+  .studio .stage-wrap[data-deck-tab="gc"] .layouts,
+  .studio .stage-wrap[data-deck-tab="gc"] .backstage {
+    display: none !important;
+  }
+  .studio .stage-wrap[data-deck-tab="sources"] .backstage {
+    display: flex !important;
+    flex: 1 1 0 !important;
+    height: auto !important;
+    min-height: 58px !important;
+    max-height: none !important;
+    align-items: stretch !important;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+    gap: 5px !important;
+    padding: 0 !important;
+  }
+  .studio .stage-wrap[data-deck-tab="sources"] .backstage .tile {
+    flex: 0 0 132px !important;
+    width: 132px !important;
+    height: 64px !important;
+    min-height: 64px !important;
+    max-height: 64px !important;
+    padding: 0 !important;
+    overflow: hidden !important;
+  }
+  .studio .stage-wrap[data-deck-tab="sources"] .backstage .tile-thumb {
+    height: 44px !important;
+    min-height: 44px !important;
+  }
+  .studio .stage-wrap[data-deck-tab="sources"] .backstage .tile-name {
+    display: block !important;
+    font-size: 9px !important;
+    line-height: 1.2 !important;
+    padding: 1px 3px !important;
+  }
+  .studio .stage-wrap[data-deck-tab="sources"] .backstage .tile-meta,
+  .studio .stage-wrap[data-deck-tab="sources"] .backstage .tile-badge { display: none !important; }
+  .studio .stage-wrap[data-deck-tab="sources"] .backstage .add-tile {
+    flex: 0 0 86px !important; width: 86px !important; height: 64px !important; min-height: 64px !important;
+  }
+  .studio .stage-wrap[data-deck-tab="scenes"] .deck-toggle-row {
+    display: flex !important;
+    flex: 1 1 0 !important;
+    height: auto !important;
+    min-height: 58px !important;
+    align-items: center !important;
+  }
+  .studio .stage-wrap[data-deck-tab="scenes"] .qscenes {
+    display: flex !important;
+    flex: 1 1 auto !important;
+    flex-wrap: wrap !important;
+    align-content: center !important;
+    gap: 4px !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+  .studio .stage-wrap[data-deck-tab="scenes"] .qscenes .qs {
+    flex: 0 0 calc(16.666% - 4px) !important;
+    height: 28px !important;
+    min-width: 0 !important;
+    font-size: 10px !important;
+  }
+  .studio .stage-wrap[data-deck-tab="scenes"] .deck-chip { display: none !important; }
+  .studio .stage-wrap[data-deck-tab="layouts"] .layouts {
+    display: flex !important;
+    flex: 1 1 0 !important;
+    height: auto !important;
+    min-height: 58px !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    gap: 5px !important;
+    overflow-x: auto !important;
+    flex-wrap: nowrap !important;
+  }
+  .studio .stage-wrap[data-deck-tab="layouts"] .layout-btn {
+    flex: 0 0 44px !important; width: 44px !important; height: 34px !important; min-height: 34px !important;
+  }
+  .studio .stage-wrap[data-deck-tab="gc"] .gcbar {
+    display: flex !important;
+    flex: 1 1 0 !important;
+    height: auto !important;
+    min-height: 58px !important;
+    align-items: center !important;
+    overflow-x: auto !important;
+    flex-wrap: nowrap !important;
+    gap: 5px !important;
+    padding: 0 !important;
+  }
+  .studio .stage-wrap[data-deck-tab="gc"] .gcbar .deck-sec { flex: 0 0 auto !important; min-height: 46px !important; }
+  .studio .stage-wrap[data-deck-tab="gc"] .gcbar .deck-lbl { display: block !important; }
+}
+
+
+/* Abas do deck só existem no celular deitado. */
+.studio .deck-tabs { display: none; }
+
+
+/* Trava por ID: garante que só a aba escolhida ocupe a faixa do deck. */
+@media (orientation: landscape) and (max-height: 620px) and (max-width: 1000px) {
+  .studio .stage-wrap:not([data-deck-tab="sources"]) #backstage { display: none !important; }
+  .studio .stage-wrap:not([data-deck-tab="scenes"]) #qscenes { display: none !important; }
+  .studio .stage-wrap:not([data-deck-tab="scenes"]) .deck-toggle-row { display: none !important; }
+  .studio .stage-wrap:not([data-deck-tab="layouts"]) #layouts { display: none !important; }
+  .studio .stage-wrap:not([data-deck-tab="gc"]) #gcbar { display: none !important; }
+  .studio .stage-wrap[data-deck-tab="sources"] #backstage { display: flex !important; }
+}
+
+
+@media (orientation: landscape) and (max-height: 620px) and (max-width: 1000px) {
+  .studio .deck-tabs { width: 100% !important; align-self: stretch !important; }
+}
+
+
+/* Barra inferior mais confortável no celular e Fontes mais altas no horizontal. */
+@media (max-width: 1000px) {
+  .studio .bottombar {
+    height: calc(54px + env(safe-area-inset-bottom)) !important;
+    min-height: calc(54px + env(safe-area-inset-bottom)) !important;
+    max-height: calc(54px + env(safe-area-inset-bottom)) !important;
+    padding-top: 3px !important;
+    padding-bottom: calc(3px + env(safe-area-inset-bottom)) !important;
+  }
+  .studio .bottombar .ctrl {
+    flex-basis: 51px !important;
+    min-width: 51px !important;
+    height: 48px !important;
+  }
+  .studio .bottombar .ctrl .ctrl-ico { width: 29px !important; height: 29px !important; }
+  .studio .bottombar .ctrl span:not(.ctrl-ico) { font-size: 8px !important; line-height: 1.05 !important; }
+}
+
+@media (orientation: landscape) and (max-height: 620px) and (max-width: 1000px) {
+  .studio .bottombar { height: calc(52px + env(safe-area-inset-bottom)) !important; min-height: calc(52px + env(safe-area-inset-bottom)) !important; max-height: calc(52px + env(safe-area-inset-bottom)) !important; }
+  .studio .bottombar .ctrl { flex-basis: 50px !important; min-width: 50px !important; height: 46px !important; }
+  .studio .bottombar .ctrl .ctrl-ico { width: 28px !important; height: 28px !important; }
+  .studio .bottombar .ctrl span:not(.ctrl-ico) { font-size: 8px !important; }
+
+  .studio .stage-wrap[data-deck-tab="sources"] .backstage {
+    min-height: 82px !important;
+    align-items: stretch !important;
+  }
+  .studio .stage-wrap[data-deck-tab="sources"] .backstage .tile {
+    flex: 0 0 148px !important;
+    width: 148px !important;
+    height: 100% !important;
+    min-height: 76px !important;
+    max-height: none !important;
+    display: flex !important;
+    flex-direction: column !important;
+  }
+  .studio .stage-wrap[data-deck-tab="sources"] .backstage .tile-thumb {
+    height: calc(100% - 16px) !important;
+    min-height: 58px !important;
+    flex: 1 1 auto !important;
+  }
+  .studio .stage-wrap[data-deck-tab="sources"] .backstage .tile-name {
+    height: 16px !important;
+    min-height: 16px !important;
+    font-size: 9.5px !important;
+    line-height: 16px !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+  }
+  .studio .stage-wrap[data-deck-tab="sources"] .backstage .add-tile {
+    flex: 0 0 92px !important;
+    width: 92px !important;
+    height: 100% !important;
+    min-height: 76px !important;
+  }
+}
+
+
+/* Barra inferior e Fontes: altura confortável, sem rótulos invadindo o vizinho. */
+@media (max-width: 1000px) {
+  .studio .bottombar .ctrl span:not(.ctrl-ico) {
+    display: block !important;
+    max-width: 100% !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
+  }
+  .studio .bottombar .ctrl#c-cam-recover { flex-basis: 42px !important; min-width: 42px !important; }
+  .studio .bottombar .ctrl#c-cam-recover span:not(.ctrl-ico) { display: none !important; }
+}
+
+@media (orientation: landscape) and (max-height: 620px) and (max-width: 1000px) {
+  .studio {
+    grid-template-rows: var(--topbar-h) minmax(0, 1fr) calc(56px + env(safe-area-inset-bottom)) !important;
+  }
+  .studio .bottombar {
+    height: calc(56px + env(safe-area-inset-bottom)) !important;
+    min-height: calc(56px + env(safe-area-inset-bottom)) !important;
+    max-height: calc(56px + env(safe-area-inset-bottom)) !important;
+    padding-left: 5px !important;
+    padding-right: 5px !important;
+  }
+  .studio .bottombar .ctrl { flex-basis: 53px !important; min-width: 53px !important; height: 50px !important; }
+  .studio .bottombar .ctrl .ctrl-ico { width: 29px !important; height: 29px !important; }
+  .studio .bottombar .ctrl span:not(.ctrl-ico) { font-size: 8px !important; }
+
+  .studio .stage-wrap { --land-mon-h: clamp(138px, calc(100dvh - var(--topbar-h) - 56px - 160px), 175px); }
+  .studio .stage-row,
+  .studio .stage-row.has-v,
+  .studio.has-stage-h .stage-row {
+    height: var(--land-mon-h) !important;
+    max-height: var(--land-mon-h) !important;
+  }
+  .studio .stage-wrap[data-deck-tab="sources"] .backstage {
+    flex: 1 1 0 !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    height: auto !important;
+  }
+  .studio .stage-wrap[data-deck-tab="sources"] .backstage .tile {
+    height: 100% !important;
+    min-height: 0 !important;
+    max-height: none !important;
+  }
+  .studio .stage-wrap[data-deck-tab="sources"] .backstage .tile-thumb {
+    height: calc(100% - 16px) !important;
+    min-height: 0 !important;
+  }
+}
+
+
+/* Card de fonte da aba Fontes: thumbnail alta + nome, sem barra de botões
+   espremida dentro do card (toque = prévia, duplo toque = corte). */
+@media (orientation: landscape) and (max-height: 620px) and (max-width: 1000px) {
+  .studio .stage-wrap[data-deck-tab="sources"] .backstage .tile {
+    display: flex !important;
+    flex-direction: column !important;
+    position: relative !important;
+    overflow: hidden !important;
+  }
+  .studio .stage-wrap[data-deck-tab="sources"] .backstage .tile .tv {
+    flex: 1 1 auto !important;
+    height: auto !important;
+    min-height: 0 !important;
+    width: 100% !important;
+    border-radius: 4px !important;
+    overflow: hidden !important;
+  }
+  .studio .stage-wrap[data-deck-tab="sources"] .backstage .tile .tv canvas {
+    width: 100% !important;
+    height: 100% !important;
+    object-fit: cover !important;
+  }
+  .studio .stage-wrap[data-deck-tab="sources"] .backstage .tile .tbar {
+    flex: 0 0 24px !important;
+    height: 24px !important;
+    min-height: 24px !important;
+    padding: 0 4px !important;
+    display: flex !important;
+    align-items: center !important;
+    overflow: hidden !important;
+  }
+  .studio .stage-wrap[data-deck-tab="sources"] .backstage .tile .tbar-head {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+  }
+  .studio .stage-wrap[data-deck-tab="sources"] .backstage .tile .nm {
+    display: block !important;
+    font-size: 9.5px !important;
+    line-height: 1.2 !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+  }
+  .studio .stage-wrap[data-deck-tab="sources"] .backstage .tile .tbar-controls {
+    display: none !important;
+  }
+  .studio .stage-wrap[data-deck-tab="sources"] .backstage .add-tile {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    text-align: center !important;
+    height: 100% !important;
+  }
+}

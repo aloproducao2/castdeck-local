@@ -37,6 +37,9 @@ try {
   const p = await openPage(`${BASE}/`, { cam: 'host', left: 0 });
   await p.waitFor(`!!document.querySelector('#ns-name')`);
   await sleep(1200);
+  await p.ev(`fetch('/api/tunnel/stop',{method:'POST'}).catch(()=>{})`);
+  await sleep(1400);
+  await p.ev(`document.querySelector('.tun-card.err')?.remove()`);
   recStart();
   await recFocus(p);
   await p.step('1/7 · Painel inicial');
@@ -67,7 +70,11 @@ try {
   await sleep(700);
   await p.click('#lb-go', { after: 300 });
   await p.waitFor(`!!document.querySelector('#program-canvas')`);
-  await sleep(2500);
+  await sleep(1200);
+  await p.ev(`document.querySelector('#studio-tour-skip')?.click()`);
+  await sleep(800);
+  await p.ev(`(()=>{const s=document.querySelector('.studio');const b=document.querySelector('#btn-side-mini');if(s?.classList.contains('side-mini'))b?.click()})()`);
+  await sleep(900);
   await p.cap('Este é o estúdio: o programa no centro, os controles embaixo e os recursos na lateral');
   await sleep(4500);
 

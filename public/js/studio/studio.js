@@ -345,7 +345,8 @@ async function boot() {
   if (S.layout.startsWith('c-') && !(S.brand.customLayouts || []).some((c) => c.id === S.layout)) S.layout = 'grid';
   S.preset = S.system.presets[S.brand.preset] ? S.brand.preset : '720p30';
   const encs = S.system.ffmpeg.encoders;
-  S.encoder = encs.some((e) => e.id === S.brand.encoder) ? S.brand.encoder : encs.find((e) => e.hw)?.id || 'libx264';
+  // NVENC foi retirado (quebrava o clock do áudio). O padrão é CPU; AMF continua disponível.
+  S.encoder = encs.some((e) => e.id === S.brand.encoder) ? S.brand.encoder : 'libx264';
   S.bitrate = Number(S.brand.bitrate) || 0;
 
   const res = await lobby({

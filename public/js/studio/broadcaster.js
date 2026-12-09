@@ -8,10 +8,13 @@ const MIME_CANDIDATES = [
   'video/webm;codecs=vp9,opus',
   'video/webm',
 ];
-// Acima disso o navegador estaria guardando vídeo demais em memória. Pausa o MediaRecorder
-// e retoma quando o WebSocket drenar; o servidor também pausa a leitura do socket.
-const MAX_WS_BUFFER = 24 * 1024 * 1024;
-const RESUME_WS_BUFFER = 8 * 1024 * 1024;
+// Acima disso o navegador estaria guardando vídeo demais em memória. O MediaRecorder NÃO
+// é pausado: pausar/retomar cria descontinuidade de timestamps no WebM e o áudio estala.
+// Só avisamos; o servidor também pausa a leitura do socket para drenar o FFmpeg.
+// Acima disso o navegador estaria guardando vídeo demais em memória. O MediaRecorder NÃO
+// é pausado: pausar/retomar cria descontinuidade de timestamps no WebM e o áudio estala.
+// Só avisamos; o servidor também pausa a leitura do socket para drenar o FFmpeg.
+const MAX_WS_BUFFER = 96 * 1024 * 1024;
 
 export function pickMime() {
   return MIME_CANDIDATES.find((m) => window.MediaRecorder?.isTypeSupported(m)) || '';
@@ -24,6 +27,7 @@ export class Broadcaster extends EventTarget {
     this.recorder = null;
     this.active = false;
     this._resumeT = null;
+    this._bufferWarned = false;
   }
 
   on(type, fn) {
@@ -87,7 +91,14 @@ export class Broadcaster extends EventTarget {
     this.recorder = rec;
     rec.ondataavailable = (e) => {
       if (!e.data.size || this.ws?.readyState !== 1) return;
-      if (this.ws.bufferedAmount > MAX_WS_BUFFER) this._pauseRecorder();
+      if (this.ws.bufferedAmount > MAX_WS_BUFFER) {
+        if (!this._bufferWarned) {
+          this._bufferWarned = true;
+          this.emit('error', 'Buffer local alto: o destino está atrasado. O áudio continua contínuo para não fritar; se persistir, reduza a qualidade ou verifique a conexão.');
+        }
+      } else if (this._bufferWarned) {
+        this._bufferWarned = false;
+      }
       this.ws.send(e.data); // Blobs são enviados em ordem
     };
     rec.onstop = () => {
@@ -95,29 +106,6 @@ export class Broadcaster extends EventTarget {
     };
     rec.onerror = (e) => this.emit('error', 'MediaRecorder: ' + (e.error?.message || 'erro'));
     rec.start(200);
-  }
-
-  _pauseRecorder() {
-    const rec = this.recorder;
-    if (!rec || rec.state !== 'recording' || this._resumeT) return;
-    try {
-      rec.pause();
-    } catch {
-      return;
-    }
-    this.emit('error', 'Servidor local não está acompanhando; pausando o envio para não travar.');
-    const tick = () => {
-      this._resumeT = null;
-      if (!this.recorder || this.recorder.state === 'inactive') return;
-      if ((this.ws?.bufferedAmount || 0) <= RESUME_WS_BUFFER) {
-        try {
-          this.recorder.resume();
-        } catch {}
-        return;
-      }
-      this._resumeT = setTimeout(tick, 250);
-    };
-    this._resumeT = setTimeout(tick, 250);
   }
 
   stopRecorder() {

@@ -13,12 +13,15 @@ export class AudioMixer {
     this.programBus.channelCount = 2;
     this.programBus.channelCountMode = 'explicit';
     this.programBus.channelInterpretation = 'speakers';
+    // Limiter do programa: o compressor antigo (-3 dB / 12:1 / 5 ms) deixava
+    // transientes passarem quando uma fonte estava acima de 100% (ex.: áudio do PC
+    // em 200%). Isso saturava o WebM antes do AAC e soava como "fritando".
     const limiter = ctx.createDynamicsCompressor();
-    limiter.threshold.value = -3;
-    limiter.knee.value = 3;
-    limiter.ratio.value = 12;
-    limiter.attack.value = 0.005;
-    limiter.release.value = 0.25;
+    limiter.threshold.value = -6;
+    limiter.knee.value = 0;
+    limiter.ratio.value = 20;
+    limiter.attack.value = 0.001;
+    limiter.release.value = 0.12;
     this.programDest = ctx.createMediaStreamDestination();
     this.programBus.connect(limiter).connect(this.programDest);
     // Destino independente para a saída vertical: duas tracks separadas com o mesmo áudio.

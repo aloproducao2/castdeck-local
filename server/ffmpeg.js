@@ -41,6 +41,7 @@ function run(cmd, args, timeoutMs = 8000) {
   });
 }
 
+export const DISABLED_ENCODERS = new Set(); // NVENC reabilitado após a saída FLV direta
 export const ENCODERS = {
   libx264: { label: 'CPU (x264)', hw: false },
   h264_nvenc: { label: 'NVIDIA NVENC', hw: true },
@@ -176,6 +177,7 @@ export async function resolveFfmpeg({ dataBin = '', embedded = '', probeFile = '
       }
     }
     if (!info.available) continue;
+    info.encoders = (info.encoders || []).filter((e) => !DISABLED_ENCODERS.has(e.id));
     if (atualizado && probeFile) gravarCache(probeFile, cache);
     const escolhido = bestEncoder(soc, info).id;
     if (!info.encoders.some((e) => e.id === 'libx264')) info.encoders.unshift({ id: 'libx264', label: 'CPU (x264)', hw: false });
@@ -188,7 +190,9 @@ export async function resolveFfmpeg({ dataBin = '', embedded = '', probeFile = '
 // Encoder preferido para o SoC, considerando só o que passou no teste real.
 export function bestEncoder(soc, info) {
   const tem = new Set((info?.encoders || []).map((e) => e.id));
-  const ordem = soc?.prefers?.length ? soc.prefers : ['h264_nvenc', 'h264_qsv', 'h264_amf', 'h264_videotoolbox', 'h264_vaapi', 'h264_v4l2m2m', 'libx264'];
+  // CPU é o padrão seguro; AMF/hardware continuam disponíveis para escolha manual.
+  const ordem = ['libx264', ...(soc?.prefers?.length ? soc.prefers : ['h264_amf', 'h264_qsv', 'h264_videotoolbox', 'h264_vaapi', 'h264_v4l2m2m'])]
+    .filter((id, i, a) => !DISABLED_ENCODERS.has(id) && a.indexOf(id) === i);
   for (const id of ordem) if (tem.has(id)) return { id, ...(ENCODERS[id] || { label: id, hw: false }) };
   return { id: 'libx264', ...ENCODERS.libx264 };
 }
@@ -198,6 +202,8 @@ export function videoEncoderArgs(encoder, kbps, fps, gopSec = 2) {
   const rate = ['-b:v', `${kbps}k`, '-maxrate', `${kbps}k`, '-bufsize', `${kbps * 2}k`];
   switch (encoder) {
     case 'h264_nvenc':
+      // Args clássicos do NVENC (como no AMF/CPU), agora com saída FLV direta.
+      // Não forçar enc_time_base/fps_mode aqui: isso fazia o NVENC sair com FPS acima do selecionado.
       return ['-c:v', 'h264_nvenc', '-preset', 'p4', '-tune', 'll', '-rc', 'cbr', ...rate, '-g', gop, '-bf', '0', '-profile:v', 'high'];
     case 'h264_qsv':
       return ['-c:v', 'h264_qsv', '-preset', 'veryfast', ...rate, '-g', gop, '-profile:v', 'high'];

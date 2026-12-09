@@ -71,7 +71,9 @@ class Output extends EventEmitter {
   }
 
   args() {
-    const base = ['-hide_banner', '-loglevel', 'error', '-f', 'mpegts', '-i', 'pipe:0'];
+    // O encoder principal já entrega FLV (H.264/AAC). Não passamos por MPEG-TS
+    // intermediário: isso evita uma demuxagem/remuxagem extra que deslocava o clock do áudio.
+    const base = ['-hide_banner', '-loglevel', 'error', '-f', 'flv', '-i', 'pipe:0'];
     if (this.kind === 'record') {
       // Gravação sempre em H.264/AAC: Windows Media Player (e vários players de TV) não abrem Opus em MP4.
       // O vídeo continua em cópia; só o áudio é garantido em AAC.
@@ -80,12 +82,11 @@ class Output extends EventEmitter {
         '-map', '0:v:0?', '-map', '0:a:0?',
         '-c:v', 'copy',
         '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2',
-        '-bsf:a', 'aac_adtstoasc',
         '-movflags', '+frag_keyframe+empty_moov+default_base_moof',
         '-f', 'mp4', '-y', this.file,
       ];
     }
-    return [...base, '-map', '0', '-c', 'copy', '-bsf:a', 'aac_adtstoasc', '-flvflags', 'no_duration_filesize', '-f', 'flv', this.url];
+    return [...base, '-map', '0', '-c', 'copy', '-flvflags', 'no_duration_filesize', '-f', 'flv', this.url];
   }
 
   start() {
@@ -385,12 +386,13 @@ export class Broadcast extends EventEmitter {
       ...videoEncoderArgs(this.encoder, videoKbps, fps),
       '-c:a', 'aac', '-b:a', `${finalAudioKbps}k`, '-ar', '48000', '-ac', '2',
       // O WebM do MediaRecorder chega com timestamps de blocos e pode ter pequenas
-      // descontinuidades (backpressure/pausa do recorder). Sem async o resampler
-      // concatena os blocos e o AAC estala; async=1 preenche/corta amostras para
-      // manter o relógio. O alimiter segura picos antes do encoder AAC.
-      '-af', 'aresample=async=1:first_pts=0:min_hard_comp=0.100,alimiter=limit=0.95:level=false',
-      '-max_muxing_queue_size', '4096',
-      '-muxdelay', '0', '-f', 'mpegts', 'pipe:1',
+      // descontinuidades (backpressure/rede). Sem async o resampler concatena os
+      // blocos e o AAC estala; async=1 preenche/corta amostras para manter o relógio.
+      // 48 kHz explícito + alimiter em -1 dBFS deixa headroom para o AAC e evita
+      // que o pico inter-sample vire clipping no decoder do player.
+      '-af', 'aresample=48000:async=1:first_pts=0:min_hard_comp=0.100,alimiter=limit=0.89:level=false:attack=1:release=50',
+      '-max_muxing_queue_size', '8192',
+      '-muxdelay', '0', '-flvflags', 'no_duration_filesize', '-f', 'flv', 'pipe:1',
     ];
     console.log(`[broadcast] ${this.studio.name}: ${this.presetId} via ${this.encoder} -> ${this.outputs.map((o) => o.kind === 'record' ? 'gravação' : redact(o.url)).join(', ')}`);
 

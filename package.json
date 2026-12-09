@@ -1,6 +1,6 @@
 {
   "name": "castdeck-local",
-  "version": "2.1.40",
+  "version": "2.1.49",
   "description": "EstÃºdio de transmissÃ£o ao vivo 100% local para Windows: chamadas de vÃ­deo com convidados, composiÃ§Ã£o de cena e multistream RTMP via FFmpeg.",
   "type": "module",
   "main": "server/index.js",
@@ -88,7 +88,8 @@
     "test:overlay": "node test/overlay-fit.mjs",
     "test:vertical": "node test/overlay-fit.mjs && node test/vertical-pad.mjs",
     "test:plugins:publico": "node test/plugins-catalogo-publico.mjs",
-    "test:ifb": "node test/ifb-e2e.mjs"
+    "test:ifb": "node test/ifb-e2e.mjs",
+    "test:audio-stream": "node test/audio-stream-guard.mjs"
   },
   "engines": {
     "node": ">=20"

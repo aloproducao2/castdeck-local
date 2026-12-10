@@ -702,7 +702,9 @@ export function createReplayEngine({ S, comp, getProgramStream, toast, mixer = n
     try {
       const meta = {
         title: metadata.title || 'Lance Gravado',
-        tag: metadata.tag || 'LANCE',
+        tag: metadata.tag !== undefined ? String(metadata.tag || '') : (Array.isArray(metadata.categoryIds) && metadata.categoryIds.length ? '' : 'LANCE'),
+        categoryIds: Array.isArray(metadata.categoryIds) ? metadata.categoryIds : [],
+        listId: metadata.listId || 'main',
         duration: clip.duration || 10,
         speed: metadata.speed || 0.5,
         sourceId: currentCaptureSourceId,

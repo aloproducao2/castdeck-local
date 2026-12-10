@@ -180,10 +180,18 @@ export class AudioMixer {
     const gain = ctx.createGain();
     const analyser = ctx.createAnalyser();
     analyser.fftSize = 1024;
+    const p = this.prefs.get(id) || {};
+    const savedRoute = p.route && typeof p.route === 'object'
+      ? {
+          program: typeof p.route.program === 'boolean' ? p.route.program : null,
+          monitor: typeof p.route.monitor === 'boolean' ? p.route.monitor : null,
+        }
+      : null;
+    const route = savedRoute && (savedRoute.program !== null || savedRoute.monitor !== null) ? savedRoute : null;
     const toProgram = ctx.createGain();
-    toProgram.gain.value = this.onStage.has(stageKey) ? 1 : 0;
+    toProgram.gain.value = (route && typeof route.program === 'boolean' ? route.program : this.onStage.has(stageKey)) ? 1 : 0;
     const toMonitor = ctx.createGain();
-    toMonitor.gain.value = monitor ? 1 : 0;
+    toMonitor.gain.value = (route && typeof route.monitor === 'boolean' ? route.monitor : !!monitor) ? 1 : 0;
     const toCaption = ctx.createGain();
     toCaption.gain.value = 0;
     // Separar volume de mute permite ao Solo ouvir o canal mesmo mudo (pós-fader, pré-mute), como no vMix.
@@ -205,9 +213,6 @@ export class AudioMixer {
     const pull = ctx.createGain();
     pull.gain.value = 0;
     analyser.connect(pull).connect(ctx.destination);
-    // Rota fixa opcional (independente do palco): o Replay usa para decidir se o clipe
-    // entra no programa e/ou no fone sem depender de S.stage/mixer.onStage.
-    const route = null;
 
     input.connect(pre);
     pre.connect(gain);
@@ -219,7 +224,6 @@ export class AudioMixer {
     muteGain.connect(toMonitor).connect(this.monitorBus);
     muteGain.connect(toCaption).connect(this.captionBus);
 
-    const p = this.prefs.get(id) || {};
     const src = { id, input, pre, nr: null, gain, muteGain, toCue, sends, analyser, pull, toProgram, toMonitor, toCaption, cc: typeof p.cc === 'boolean' ? p.cc : null, ownerId, stageKey, keepAlive, persistent, monitor, route, volume: p.volume ?? 1, muted: !!p.muted, nrOn: !!p.nrOn, nrAmount: p.nrAmount ?? 0.8, solo: false, outs: new Map(), ifbOuts: new Map(), meter: { peak: -90, hold: -90, holdT: 0, clipT: 0 } };
     gain.gain.value = src.volume;
     muteGain.gain.value = src.muted ? 0 : 1;
@@ -573,12 +577,15 @@ export class AudioMixer {
     }
   }
 
-  // Fixa a rota de uma fonte fora do palco. `null` devolve o controle ao setStage.
-  // Usado pelo Replay: CUE (só fone) / PGM (só programa) / ambos / mudo.
-  setRoute(id, { program = null, monitor = null } = {}) {
+  // Fixa a rota de programa/monitoramento de qualquer canal. Campos omitidos preservam o estado anterior.
+  // `null` em `program` devolve o controle do PGM ao palco (`setStage`).
+  setRoute(id, patch = {}, { save = false } = {}) {
     const s = this.sources.get(id);
     if (!s) return false;
-    s.route = { program, monitor };
+    const prev = s.route || { program: null, monitor: null };
+    const program = 'program' in patch ? patch.program : prev.program;
+    const monitor = 'monitor' in patch ? patch.monitor : prev.monitor;
+    s.route = program === null && monitor === null ? null : { program, monitor };
     const t = this.ctx.currentTime;
     const onProgram = program === null ? this.onStage.has(s.stageKey) : !!program;
     const onMonitor = monitor === null ? !!s.monitor : !!monitor;
@@ -587,9 +594,28 @@ export class AudioMixer {
     // rotas de áudio avulsas precisam entrar no PGM já no primeiro quadro
     s.toProgram.gain.value = onProgram ? 1 : 0;
     s.toMonitor.gain.value = onMonitor ? 1 : 0;
+    if (save) this._savePref(id, { route: s.route ? { ...s.route } : null });
     this._ccApply(s, t);
     this.onChange?.(id, 'route');
     return true;
+  }
+
+  isInProgram(id) {
+    return this.isOnAir(id);
+  }
+
+  isMonitored(id) {
+    const s = this.sources.get(id);
+    if (!s) return false;
+    return s.route && typeof s.route.monitor === 'boolean' ? s.route.monitor : !!s.monitor;
+  }
+
+  setProgram(id, on, { save = true } = {}) {
+    return this.setRoute(id, { program: on === null ? null : !!on }, { save });
+  }
+
+  setMonitor(id, on, { save = true } = {}) {
+    return this.setRoute(id, { monitor: on === null ? null : !!on }, { save });
   }
 
   setVolume(id, v, { save = true } = {}) {

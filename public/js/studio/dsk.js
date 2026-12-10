@@ -643,7 +643,7 @@ export function createDsk({ S, comp, mixer, $, $$, esc, toast, modal, api, studi
           return `<button class="btn sm dsk-btn ${st[i].on ? 'onair' : ''} ${configured(x) ? '' : 'empty'} ${configured(x) && !x.power ? 'off' : ''} ${err && x.power ? 'err' : ''}" id="dsk-btn-${i + 1}" data-i="${i}" title="${esc(tip)}"><span class="dsk-dot"></span>DSK ${i + 1}</button>${imgNav}`;
         })
         .join('') +
-      `<button class="btn sm icon dsk-cfg" id="dsk-cfg" title="Configurar DSK 1 e 2">⚙</button></div>`;
+      `<button class="btn sm icon dsk-cfg" id="dsk-cfg" title="Configurar DSK 1 e 2" aria-label="Configurar DSK 1 e 2"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg></button></div>`;
     for (const b of $$('.dsk-btn', box)) {
       const i = +b.dataset.i;
       b.onclick = (e) => toggle(i, { cut: e.shiftKey });

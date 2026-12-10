@@ -184,6 +184,22 @@ for (const key of list) {
       if (r2.status === 0) { fs.copyFileSync(captureVendor, captureDist); console.log('  castdeck-decklink-capture: ' + (fs.statSync(captureVendor).size / 1024).toFixed(0) + ' KB'); }
       else console.warn('  ⚠ castdeck-decklink-capture nao compilou (csc ' + r2.status + ')');
     } else console.warn('  ⚠ castdeck-decklink-capture: csc ou fonte ausente');
+    const apSrc = path.resolve('native', 'airplay-bridge', 'target', 'release', 'castdeck-airplay.exe');
+    if (fs.existsSync(apSrc)) {
+      fs.copyFileSync(apSrc, path.join(vdir, 'castdeck-airplay.exe'));
+      fs.copyFileSync(apSrc, path.join('dist', 'castdeck-airplay.exe'));
+      console.log(`  castdeck-airplay: ${(fs.statSync(apSrc).size / 1048576).toFixed(1)} MB`);
+    } else {
+      console.warn('  ⚠ castdeck-airplay não compilado: compile native/airplay-bridge antes do build.');
+    }
+    const mcSrc = path.resolve('native', 'miracast-bridge', 'bin', 'Release', 'net8.0-windows10.0.19041.0', 'win-x64', 'publish', 'castdeck-miracast.exe');
+    if (fs.existsSync(mcSrc)) {
+      fs.copyFileSync(mcSrc, path.join(vdir, 'castdeck-miracast.exe'));
+      fs.copyFileSync(mcSrc, path.join('dist', 'castdeck-miracast.exe'));
+      console.log(`  castdeck-miracast: ${(fs.statSync(mcSrc).size / 1048576).toFixed(1)} MB`);
+    } else {
+      console.warn('  ⚠ castdeck-miracast não compilado: compile native/miracast-bridge antes do build.');
+    }
   }
   // helper CEF (BrowserSource nativo no Windows): mantém dist/browser-host-cef atualizado junto do executável
   if (key === 'win-x64' && key === host) {
@@ -216,7 +232,9 @@ for (const key of list) {
   }
   const sfx = key.startsWith('win-') ? '.exe' : '';
   const ortMain = key.startsWith('win-') ? 'onnxruntime.dll' : key.startsWith('macos-') ? 'libonnxruntime.dylib' : 'libonnxruntime.so';
-  for (const b of ['castdeck-ndi' + sfx, 'castdeck-caption' + sfx, 'castdeck-parakeet' + sfx, ortMain]) {
+  const vendorList = ['castdeck-ndi' + sfx, 'castdeck-caption' + sfx, 'castdeck-parakeet' + sfx, ortMain];
+  if (key === 'win-x64') vendorList.push('castdeck-airplay.exe', 'castdeck-miracast.exe');
+  for (const b of vendorList) {
     const vp = path.join(vdir, b);
     if (fs.existsSync(vp)) {
       if (key.startsWith('macos-') && process.platform !== 'darwin' && fs.existsSync(LDID_BIN)) {

@@ -30,7 +30,33 @@ let unreadChat = 0;
 let localChat = []; // mensagens de chat recebidas/enviadas
 let prevMasterVol = 1;
 let connectTimer = 0;
+let rpCatalog = { profileName: 'Jogo Padrão', categories: [], clips: [], activeCat: '__all__', loadedAt: 0, loading: false };
 const sig = new Signaling();
+
+async function fetchReplayCatalog(force = false) {
+  if (rpCatalog.loading) return;
+  if (!force && Date.now() - rpCatalog.loadedAt < 5000) return;
+  rpCatalog.loading = true;
+  try {
+    const [profRes, clipsRes] = await Promise.all([
+      fetch('/api/replay/profiles').then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      fetch('/api/replay/clips').then((r) => (r.ok ? r.json() : null)).catch(() => null),
+    ]);
+    if (profRes) {
+      const act = (profRes.profiles || []).find((p) => p.id === profRes.activeProfileId);
+      rpCatalog.profileName = act?.name || profRes.activeData?.name || 'Jogo Padrão';
+      rpCatalog.categories = Array.isArray(profRes.activeData?.categories) ? profRes.activeData.categories : [];
+    }
+    if (Array.isArray(clipsRes)) rpCatalog.clips = clipsRes;
+    rpCatalog.loadedAt = Date.now();
+    if (tab === 'replay') {
+      lastHtml.replay = '';
+      render();
+    }
+  } finally {
+    rpCatalog.loading = false;
+  }
+}
 
 function fmtTime(sec) {
   if (!Number.isFinite(sec) || sec < 0) return '0:00';
@@ -277,7 +303,7 @@ function msgs() {
       : '<div class="note">Nenhuma mensagem recebida ainda.</div>'}</div>
     <h2>Chat dos bastidores</h2>
     <div class="chat-box" id="chat-box">`;
-  
+
   const allMsgs = localChat.length ? localChat : (s.chat || []);
   if (!allMsgs.length) {
     h += `<div class="chat-empty">Nenhuma mensagem no chat ainda.<br>Envie avisos rápidos para o estúdio.</div>`;
@@ -431,45 +457,90 @@ function replayTab() {
   const speed = Number(rp.speed) || 1;
   const rev = speed < 0;
   const pct = rp.max > 0 ? Math.min(100, (Math.abs(rp.duration) / rp.max) * 100) : 0;
+  if (!rpCatalog.loadedAt || Date.now() - rpCatalog.loadedAt > 10000) {
+    setTimeout(() => fetchReplayCatalog(false), 30);
+  }
+  const cats = rpCatalog.categories || [];
+  const catMap = new Map(cats.map((c) => [c.id, c]));
+  const visibleClips = rpCatalog.activeCat === '__all__'
+    ? rpCatalog.clips
+    : rpCatalog.clips.filter((c) => Array.isArray(c.categoryIds) && c.categoryIds.includes(rpCatalog.activeCat));
+
   return `
-    <div class="rp-head ${onAir ? 'on-air' : ''}">
-      <div class="rp-head-top">
-        <span class="rp-badge">${onAir ? 'NO AR' : 'REPLAY'}</span>
-        <b>${onAir ? (rp.paused ? 'PAUSADO' : (rev ? 'REV · ' + Math.round(Math.abs(speed) * 100) + '%' : Math.round(speed * 100) + '% · ' + fmtTime(rp.time || 0))) : 'Buffer de replay'}</b>
-        <small>${rp.active ? `${Math.round(rp.duration || 0)}s / ${rp.max || 45}s em RAM` : 'Buffer parado'}</small>
+    <div class="rp-tablet-grid">
+      <div class="rp-desk-col">
+        <div class="rp-head ${onAir ? 'on-air' : ''}">
+          <div class="rp-head-top">
+            <span class="rp-badge">${onAir ? 'NO AR · PGM' : 'BUFFER · CUE'}</span>
+            <b>${onAir ? (rp.paused ? 'PAUSADO' : (rev ? 'REV · ' + Math.round(Math.abs(speed) * 100) + '%' : Math.round(speed * 100) + '% · ' + fmtTime(rp.time || 0))) : 'Buffer de replay'}</b>
+            <small>${rp.active ? `${Math.round(rp.duration || 0)}s / ${rp.max || 45}s RAM` : 'Buffer parado'}</small>
+          </div>
+          <div class="rp-bar"><i style="width:${pct.toFixed(1)}%"></i></div>
+        </div>
+
+        <h2>Instant replay</h2>
+        <div class="rp-triggers">
+          ${[5, 10, 15, 30].map((s) => `<button class="rp-trig" data-act="replay-trigger" data-sec="${s}" ${rp.active ? '' : 'disabled'}><b>${s}s</b><small>disparar</small></button>`).join('')}
+        </div>
+
+        <div class="rp-deck-surface">
+          <div>
+            <div class="rp-controls">
+              ${onAir ? `<button class="btn ${rp.paused ? '' : 'ghost'}" data-act="replay-pause">${rp.paused ? 'Tocar' : 'Pausar'}</button>` : ''}
+              <button class="btn ${rev ? 'on' : 'ghost'}" data-act="replay-rev" ${onAir ? '' : 'disabled'} title="Reprodução reversa">REV</button>
+              <button class="btn danger" data-act="replay-stop">Voltar ao vivo</button>
+            </div>
+            <div class="rp-controls cols-3" style="margin-bottom:0">
+              <button class="btn ghost sm" data-act="replay-step" data-dir="-1" ${onAir ? '' : 'disabled'} title="Voltar 1 quadro">-1F</button>
+              <button class="btn ghost sm" data-act="replay-step" data-dir="1" ${onAir ? '' : 'disabled'} title="Avançar 1 quadro">+1F</button>
+              <button class="btn ghost sm" data-act="replay-save" data-sec="10" title="Salva os últimos 10 s como evento">Salvar lance</button>
+            </div>
+          </div>
+          <div class="rp-touch-jog-wrap">
+            <div class="rp-touch-jog" id="rp-touch-jog" title="Arraste horizontalmente para avançar/recuar quadro a quadro"><i></i></div>
+            <span class="rp-touch-jog-lbl">JOG TOUCH</span>
+          </div>
+        </div>
+
+        <h2>Velocidade</h2>
+        <div class="rp-speed">
+          ${[0.25, 0.5, 0.75, 1].map((v) => `<button class="btn sm ${Math.abs(Math.abs(speed) - v) < 0.01 ? 'on' : 'ghost'}" data-act="replay-speed" data-speed="${v}">${Math.round(v * 100)}%</button>`).join('')}
+        </div>
+
+        <h2>Buffer &amp; Gatilho</h2>
+        <button class="row ${rp.active ? 'on' : ''}" data-act="replay-buffer">
+          <span><b>Buffer circular</b><small>${rp.active ? `${Math.round(rp.duration || 0)}s gravados` : 'Parado — inicie para gravar lances'}</small></span><i class="sw"></i>
+        </button>
+        <button class="row ${rp.autoTake !== false ? 'on' : ''}" data-act="replay-auto-take" data-on="${rp.autoTake !== false ? 0 : 1}">
+          <span><b>Ir ao ar direto (AUTO TAKE)</b><small>${rp.autoTake !== false ? 'O gatilho envia direto ao PGM' : 'Prepara apenas no Preview do console'}</small></span><i class="sw"></i>
+        </button>
       </div>
-      <div class="rp-bar"><i style="width:${pct.toFixed(1)}%"></i></div>
-    </div>
 
-    <h2>Instant replay</h2>
-    <div class="rp-triggers">
-      ${[5, 10, 15, 30].map((s) => `<button class="rp-trig" data-act="replay-trigger" data-sec="${s}" ${rp.active ? '' : 'disabled'}><b>${s}s</b><small>ir ao ar</small></button>`).join('')}
-    </div>
-    <div class="rp-controls">
-      ${onAir ? `<button class="btn ${rp.paused ? '' : 'ghost'}" data-act="replay-pause">${rp.paused ? '▶ Tocar' : '⏸ Pausar'}</button>` : ''}
-      <button class="btn ${rev ? 'on' : 'ghost'}" data-act="replay-rev" ${onAir ? '' : 'disabled'} title="Reprodução reversa">REV</button>
-      <button class="btn danger" data-act="replay-stop">Voltar ao vivo</button>
-    </div>
-    <div class="rp-controls" style="margin-top:6px">
-      <button class="btn ghost sm" data-act="replay-step" data-dir="-1" ${onAir ? '' : 'disabled'} title="Voltar 1 quadro">◀ 1F</button>
-      <button class="btn ghost sm" data-act="replay-step" data-dir="1" ${onAir ? '' : 'disabled'} title="Avançar 1 quadro">1F ▶</button>
-      <button class="btn ghost sm" data-act="replay-save" data-sec="10" title="Salva os últimos 10 s como lance">Salvar lance</button>
-    </div>
-
-    <h2>Buffer</h2>
-    <button class="row ${rp.active ? 'on' : ''}" data-act="replay-buffer">
-      <span><b>Buffer circular</b><small>${rp.active ? `${Math.round(rp.duration || 0)}s gravados` : 'Parado — inicie para poder puxar o lance'}</small></span><i class="sw"></i>
-    </button>
-    <h2>Comportamento do gatilho</h2>
-    <button class="row ${rp.autoTake !== false ? 'on' : ''}" data-act="replay-auto-take" data-on="${rp.autoTake !== false ? 0 : 1}">
-      <span><b>Ir ao ar direto (AUTO TAKE)</b><small>${rp.autoTake !== false ? 'O gatilho coloca o replay no PGM na hora' : 'O gatilho só prepara no Preview do console'}</small></span><i class="sw"></i>
-    </button>
-
-    <h2>Velocidade</h2>
-    <div class="rp-speed">
-      ${[0.25, 0.5, 0.75, 1].map((v) => `<button class="btn sm ${Math.abs(Math.abs(speed) - v) < 0.01 ? 'on' : 'ghost'}" data-act="replay-speed" data-speed="${v}">${Math.round(v * 100)}%</button>`).join('')}
-    </div>
-    <p class="note" style="text-align:left">Os botões de tempo puxam o buffer e colocam o replay <b>direto no PGM</b> (com áudio no programa). REV e 1F controlam o replay no ar.</p>`;
+      <div class="rp-events-panel">
+        <div class="rp-ev-top">
+          <strong>${esc(rpCatalog.profileName)} · ${visibleClips.length} evento(s)</strong>
+          <button class="btn ghost sm" data-act="replay-refresh-list" type="button">Atualizar</button>
+        </div>
+        <div class="rp-ev-tabs">
+          <button type="button" class="rp-ev-tab ${rpCatalog.activeCat === '__all__' ? 'on' : ''}" data-act="replay-cat-tab" data-cat="__all__" style="--cat-c:#3fa34d"><i></i>Todos (${rpCatalog.clips.length})</button>
+          ${cats.slice(0, 24).map((c) => `<button type="button" class="rp-ev-tab ${rpCatalog.activeCat === c.id ? 'on' : ''}" data-act="replay-cat-tab" data-cat="${esc(c.id)}" style="--cat-c:${esc(c.color)}"><i></i>${esc(c.name)}</button>`).join('')}
+        </div>
+        <div class="rp-ev-list">
+          ${visibleClips.length ? visibleClips.slice(0, 60).map((c) => {
+            const firstCat = (c.categoryIds || []).map((id) => catMap.get(id)).find(Boolean);
+            const url = c.mp4Url || c.webmUrl || '';
+            return `<div class="rp-ev-row" data-act="replay-play-clip" data-url="${esc(url)}" data-speed="${Number(c.speed) || 0.5}" data-in="${Number.isFinite(c.markIn) ? c.markIn : 0}" style="--cat-c:${esc(firstCat?.color || '#4a5568')}">
+              <span class="rp-ev-c"></span>
+              <div class="rp-ev-main">
+                <b>${esc(c.title || 'Lance')}</b>
+                <small>${firstCat ? esc(firstCat.name) + ' · ' : ''}${(Number(c.duration) || 10).toFixed(1)}s · ${Math.round((Number(c.speed) || 0.5) * 100)}%</small>
+              </div>
+              <span class="rp-badge">NO AR</span>
+            </div>`;
+          }).join('') : `<div class="empty" style="padding:18px 8px"><b>Sem eventos nesta aba</b><small>Salve um lance ou toque em Atualizar.</small></div>`}
+        </div>
+      </div>
+    </div>`;
 }
 function playoutTab() {
   const medias = st?.medias || [];
@@ -508,7 +579,7 @@ function updateMiniPlayer() {
   mp.classList.toggle('playing', !cur.paused);
   $('#mp-ico').textContent = cur.isAudio ? '🎵' : '🎬';
   $('#mp-title').textContent = cur.label || (cur.isAudio ? 'Música / Áudio' : 'Vídeo');
-  
+
   const curT = cur.currentTime || 0;
   const dur = cur.duration || 0;
   if (dur > 0) {
@@ -781,7 +852,20 @@ document.addEventListener('click', (e) => {
       return cmd({ op: 'replay-step', dir: Number(b.dataset.dir) || 1 });
     case 'replay-save':
       toast('Salvando lance…');
+      setTimeout(() => fetchReplayCatalog(true), 1200);
       return cmd({ op: 'replay-save', sec: Number(b.dataset.sec) || 10 });
+    case 'replay-refresh-list':
+      fetchReplayCatalog(true);
+      return;
+    case 'replay-cat-tab':
+      rpCatalog.activeCat = b.dataset.cat || '__all__';
+      lastHtml.replay = '';
+      render();
+      return;
+    case 'replay-play-clip':
+      if (!b.dataset.url) return;
+      toast('Enviando evento ao PGM…');
+      return cmd({ op: 'replay-play-clip', url: b.dataset.url, speed: Number(b.dataset.speed) || 0.5, markIn: Number(b.dataset.in) || 0 });
     case 'mute': return cmd({ op: 'mute', id, on: b.dataset.on === '1' });
     case 'asolo': return cmd({ op: 'audio-solo', id, on: b.dataset.on === '1' });
     case 'send': return cmd({ op: 'send', id, bus: b.dataset.bus, on: b.dataset.on === '1' });
@@ -943,4 +1027,26 @@ async function keepAwake() {
 keepAwake();
 document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && keepAwake());
 window.addEventListener('pagehide', () => { try { closeVideoPeer(); } catch {} });
+
+// Touch Jog Wheel no controle remoto tablet
+let rpJogDrag = null;
+document.addEventListener('pointerdown', (e) => {
+  const j = e.target.closest?.('#rp-touch-jog');
+  if (!j) return;
+  rpJogDrag = { lastX: e.clientX, acc: 0 };
+  j.setPointerCapture?.(e.pointerId);
+});
+document.addEventListener('pointermove', (e) => {
+  if (!rpJogDrag) return;
+  const dx = e.clientX - rpJogDrag.lastX;
+  rpJogDrag.lastX = e.clientX;
+  rpJogDrag.acc += dx;
+  if (Math.abs(rpJogDrag.acc) >= 14) {
+    const steps = Math.trunc(rpJogDrag.acc / 14);
+    rpJogDrag.acc -= steps * 14;
+    cmd({ op: 'replay-step', dir: steps > 0 ? 1 : -1 });
+  }
+});
+document.addEventListener('pointerup', () => { rpJogDrag = null; });
+document.addEventListener('pointercancel', () => { rpJogDrag = null; });
 

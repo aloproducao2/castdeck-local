@@ -1,4 +1,4 @@
-﻿// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Host do IFB nativo por câmera: abre um WebSocket por camKey vinculada ao
 // estúdio e publica o mix-minus daquela câmera quando há ouvintes.
@@ -31,6 +31,8 @@ export function createIfb({ S, studioId, api, getMixer, toast }) {
         try { ws.send(JSON.stringify({ type: 'host-hello', studio: studioId, cam: camKey, audio: { codec: 'pcm_s16le', rate: 16000, channels: 1, blockMs: 20 } })); } catch {}
       };
       ws.onmessage = (e) => {
+        let m;
+        try { m = JSON.parse(String(e.data)); } catch { return; }
         if (m?.type === 'listeners') {
           s.listeners = Math.max(0, Number(m.n) || 0);
           if (s.listeners > 0) startTap(camKey).catch((err) => toast?.('IFB: ' + err.message, 'err'));

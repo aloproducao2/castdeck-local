@@ -643,7 +643,7 @@ export function createMusic({ studioId = 'local', mixer = null, onChange, getStu
 
   function setMonitor(next = !hostMon) {
     hostMon = !!next;
-    mixer?.setRoute?.(CHANNEL, { program: true, monitor: hostMon });
+    mixer?.setRoute?.(CHANNEL, { monitor: hostMon });
     persist();
     paint();
     emitPadState();
@@ -1713,7 +1713,7 @@ export function createMusic({ studioId = 'local', mixer = null, onChange, getStu
     ensurePadBus();
     padSyncGuard = true;
     try {
-      mixer?.setRoute?.(PAD_CHANNEL, { program: true, monitor: padMonitor });
+      mixer?.setRoute?.(PAD_CHANNEL, { monitor: padMonitor });
     } finally {
       padSyncGuard = false;
     }

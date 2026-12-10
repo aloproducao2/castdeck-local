@@ -1,0 +1,22 @@
+[package]
+name = "castdeck-airplay"
+version = "0.1.0"
+edition = "2024"
+description = "Receptor nativo AirPlay (vídeo e áudio) do CastDeck Local"
+license = "GPL-3.0-or-later"
+publish = false
+
+[[bin]]
+name = "castdeck-airplay"
+path = "src/main.rs"
+
+[dependencies]
+rust-airplay = "0.3.2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "signal"] }
+log = "0.4"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"

@@ -44,6 +44,8 @@ import { DskHost } from './dsk.js';
 import { CefBrowserHost } from './cef.js';
 import { CaptureServer } from './capture.js';
 import { NdiOutputServer, NdiSourceServer, NdiTestSender } from './ndi.js';
+import { AirPlayManager } from './airplay.js';
+import { MiracastManager } from './miracast.js';
 import { onvifProbe, onvifCommand, onvifDiscover } from './onvif.js';
 import { viscaProbe, viscaCommand } from './ptz-visca.js';
 import { MultiRecorder } from './multirec.js';
@@ -185,6 +187,8 @@ process.on('uncaughtException', (e) => console.error('[uncaughtException]', e?.s
   const raffleHub = new RaffleHub();
   const ndiSource = new NdiSourceServer({ root: ROOT, ffmpegPath: ffmpegInfo.path, ingest, binDir: BIN });
   const ndiTest = new NdiTestSender({ root: ROOT, binDir: BIN });
+  const airplay = new AirPlayManager({ ingest, store, ffmpegInfo, root: ROOT, binDir: BIN });
+  const miracast = new MiracastManager({ ingest, store, ffmpegInfo, root: ROOT, binDir: BIN });
   const whatsapp = new WhatsAppService({ dataDir: DATA });
   await whatsapp.init();
   // Conexões OAuth (tudo local): cofre cifrado em data/secrets.enc + adaptadores das plataformas.
@@ -684,6 +688,78 @@ process.on('uncaughtException', (e) => console.error('[uncaughtException]', e?.s
   api.delete('/ndi/sources/:key', ndiLocalOnly, async (req, res) => {
     const ok = await ndiSource.stop(req.params.key);
     res.status(ok ? 200 : 404).json({ ok });
+  });
+
+  // ---------- Entradas sem fio (AirPlay & Android Miracast) ----------
+  api.get('/airplay', localOnly, (req, res) => res.set('Cache-Control', 'no-store').json(airplay.info()));
+  api.get('/airplay/check', localOnly, (req, res) => res.set('Cache-Control', 'no-store').json(airplay.check()));
+  api.post('/airplay/sources', localOnly, async (req, res) => {
+    try {
+      res.json(await airplay.addSource(req.body || {}));
+    } catch (e) {
+      res.status(400).json({ error: e.message || 'Falha ao criar entrada AirPlay.' });
+    }
+  });
+  api.put('/airplay/sources/:key', localOnly, async (req, res) => {
+    try {
+      const r = await airplay.updateSource(String(req.params.key || ''), req.body || {});
+      if (!r) return res.status(404).json({ error: 'Entrada AirPlay não encontrada.' });
+      res.json(r);
+    } catch (e) {
+      res.status(400).json({ error: e.message || 'Falha ao atualizar entrada AirPlay.' });
+    }
+  });
+  api.post('/airplay/sources/:key/enable', localOnly, async (req, res) => {
+    try {
+      const key = String(req.params.key || '');
+      if (req.body?.on === false) await airplay.stopSource(key);
+      else await airplay.startSource(key);
+      res.json({ ok: true, info: airplay.info() });
+    } catch (e) {
+      res.status(400).json({ error: e.message || 'Falha ao alternar entrada AirPlay.' });
+    }
+  });
+  api.delete('/airplay/sources/:key', localOnly, async (req, res) => {
+    const ok = await airplay.removeSource(String(req.params.key || ''));
+    if (!ok) return res.status(404).json({ error: 'Entrada AirPlay não encontrada.' });
+    res.json({ ok: true, info: airplay.info() });
+  });
+
+  api.get('/miracast', localOnly, (req, res) => res.set('Cache-Control', 'no-store').json(miracast.info()));
+  api.get('/miracast/check', localOnly, (req, res) => res.set('Cache-Control', 'no-store').json(miracast.check()));
+  api.post('/miracast/start', localOnly, async (req, res) => {
+    try {
+      res.json(await miracast.start(req.body || {}));
+    } catch (e) {
+      res.status(400).json({ error: e.message || 'Falha ao iniciar Miracast.' });
+    }
+  });
+  api.put('/miracast/config', localOnly, async (req, res) => {
+    try {
+      res.json(await miracast.updateConfig(req.body || {}));
+    } catch (e) {
+      res.status(400).json({ error: e.message || 'Falha ao atualizar configuração Miracast.' });
+    }
+  });
+  api.post('/miracast/stop', localOnly, async (req, res) => {
+    res.json(await miracast.stop());
+  });
+  api.get('/miracast/setup-windows', localOnly, (req, res) => {
+    res.set('Cache-Control', 'no-store').json(miracast.setupStatus());
+  });
+  api.post('/miracast/setup-windows', localOnly, (req, res) => {
+    try {
+      res.json(miracast.setupWindows({ airplayBinaryPath: airplay.binaryPath }));
+    } catch (e) {
+      res.status(400).json({ error: e.message || 'Falha ao iniciar configuração do Windows.' });
+    }
+  });
+  api.post('/miracast/open-receiver', localOnly, (req, res) => {
+    try {
+      res.json(miracast.openWindowsReceiver());
+    } catch (e) {
+      res.status(400).json({ error: e.message || 'Falha ao abrir receptor Wireless Display.' });
+    }
   });
   api.get('/ndi/ptz/:key', ndiLocalOnly, (req, res) => {
     const st = ndiSource.ptzStatus(req.params.key);
@@ -1378,10 +1454,94 @@ process.on('uncaughtException', (e) => console.error('[uncaughtException]', e?.s
       res.status(500).json({ error: err.message });
     }
   });
-  // Renomear lance na playlist (persistido no JSON do clipe)
+  // Perfis de jogo (pastas, listas e até 99 categorias por jogo)
+  api.get('/replay/profiles', async (req, res) => {
+    try {
+      const list = await replayStore.listProfiles();
+      const activeData = await replayStore.loadProfileData();
+      res.set('Cache-Control', 'no-store').json({ ...list, activeData });
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+  api.post('/replay/profiles', async (req, res) => {
+    try {
+      const { name, customDir, copyCategoriesFrom } = req.body || {};
+      res.json(await replayStore.createProfile({ name, customDir, copyCategoriesFrom }));
+    } catch (err) {
+      res.status(400).json({ ok: false, error: err.message });
+    }
+  });
+  api.post('/replay/profiles/:id/select', async (req, res) => {
+    try {
+      const out = await replayStore.selectProfile(req.params.id);
+      if (!out) return res.status(404).json({ ok: false, error: 'Perfil não encontrado' });
+      res.json(out);
+    } catch (err) {
+      res.status(400).json({ ok: false, error: err.message });
+    }
+  });
+  api.put('/replay/profiles/:id', async (req, res) => {
+    try {
+      const { name, customDir } = req.body || {};
+      const out = await replayStore.updateProfile(req.params.id, { name, customDir });
+      if (!out) return res.status(404).json({ ok: false, error: 'Perfil não encontrado' });
+      res.json(out);
+    } catch (err) {
+      res.status(400).json({ ok: false, error: err.message });
+    }
+  });
+  api.delete('/replay/profiles/:id', async (req, res) => {
+    try {
+      const out = await replayStore.deleteProfile(req.params.id);
+      res.status(out.ok ? 200 : 400).json(out);
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+  api.post('/replay/profiles/:id/pick-folder', async (req, res) => {
+    try {
+      const id = req.params.id;
+      const startDir = replayStore.dir;
+      const chosen = await pickFolder(startDir, 'Escolha a pasta própria para este perfil de jogo');
+      if (!chosen) return res.json({ ok: false, canceled: true, dir: startDir });
+      if (id === 'new') return res.json({ ok: true, dir: chosen });
+      const out = await replayStore.updateProfile(id, { customDir: chosen });
+      if (!out) return res.status(404).json({ ok: false, error: 'Perfil não encontrado' });
+      res.json({ ok: true, dir: chosen, ...out });
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+  api.get('/replay/categories', async (req, res) => {
+    try {
+      const data = await replayStore.loadProfileData();
+      res.set('Cache-Control', 'no-store').json({ categories: data.categories, lists: data.lists, activeListId: data.activeListId });
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+  api.put('/replay/categories', async (req, res) => {
+    try {
+      const out = await replayStore.saveCategories(req.body?.categories);
+      res.json(out);
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+  api.post('/replay/dedupe', async (req, res) => {
+    try {
+      res.json(await replayStore.dedupeClips());
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  // Renomear / categorizar lance na playlist (persistido no JSON do clipe)
   api.put('/replay/clips/:id', async (req, res) => {
     try {
-      const meta = await replayStore.updateClip(req.params.id, { title: req.body?.title });
+      const { title, categoryIds, speed, tag, listId, markIn, markOut } = req.body || {};
+      const meta = await replayStore.updateClip(req.params.id, { title, categoryIds, speed, tag, listId, markIn, markOut });
       if (!meta) return res.status(404).json({ ok: false, error: 'Clipe não encontrado' });
       res.json({ ok: true, clip: meta });
     } catch (err) {
@@ -2467,6 +2627,8 @@ process.on('uncaughtException', (e) => console.error('[uncaughtException]', e?.s
     tunnel.stop();
     try { ndiOutput.stopAll(); } catch { }
     try { ndiSource.stopAll(); } catch { }
+    try { airplay.stopAll(); } catch { }
+    try { miracast.stop(); } catch { }
     try { capture.stopAll(); } catch { }
     // MediaMTX e conversões rodam como processos filhos: sem isso ficariam órfãos segurando as portas 1935/8890
     try { ingest.stop(); } catch { }
@@ -2490,6 +2652,8 @@ process.on('uncaughtException', (e) => console.error('[uncaughtException]', e?.s
     try { capture.stopAll(); } catch { }
     try { socialScraper.stop(); } catch { }
     try { caption.kill(true); } catch { }
+    try { airplay.stopAll(); } catch { }
+    try { miracast.stop(); } catch { }
   });
 }
 

@@ -19,6 +19,27 @@ let isVarActive = false;
 let isPlaying = false;
 let currentClip = null;
 let highlights = [];
+let activeProfileId = 'default';
+let profilesList = [];
+let categories = [
+  { id: 'gol', name: 'GOL', color: '#22c55e' },
+  { id: 'falta', name: 'FALTA', color: '#f59e0b' },
+  { id: 'cartao', name: 'CARTÃO', color: '#eab308' },
+  { id: 'vermelho', name: 'VERMELHO', color: '#ef4444' },
+  { id: 'penalti', name: 'PÊNALTI', color: '#a855f7' },
+  { id: 'var', name: 'VAR', color: '#38bdf8' },
+  { id: 'defesa', name: 'DEFESA', color: '#14b8a6' },
+  { id: 'trave', name: 'TRAVE', color: '#f97316' },
+];
+let activeCategoryTab = '__all__';
+let rowHeightPx = 42;
+try {
+  const rh = Number(localStorage.getItem('castdeck.replay.rowH'));
+  if (Number.isFinite(rh) && rh >= 28 && rh <= 84) rowHeightPx = rh;
+} catch {}
+
+const stripEmoji = (s) => String(s ?? '').replace(/^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]\s*/u, '').trim();
+const getCategoryById = (id) => categories.find((c) => c.id === id) || null;
 
 let markInTime = null;
 let markOutTime = null;
@@ -209,7 +230,7 @@ function attachStudio() {
   noStudioTries = 0;
   if (uiReady) {
     updateBufferStatus();
-    loadSavedClips();
+    loadProfilesAndCategories().then(() => loadSavedClips(true));
     loadStorageConfig();
     syncMatchRecordingStatus();
     previewLiveSource(camSources[activeCamSlot] || 'pgm');
@@ -263,6 +284,11 @@ function init() {
 
   autoTake = studio?.replayEngine?.getAutoTake?.() ?? true;
   bindEvents();
+  initWindowDrag();
+  initIoPopover();
+  initRowDensity();
+  initProfilesModal();
+  initCategoriesModal();
   updateAutoTakeBtn();
   $('#rp-btn-remote')?.addEventListener('click', openRemoteReplayControl);
   $('#rp-btn-autotake')?.addEventListener('click', () => {
@@ -288,7 +314,9 @@ function init() {
   setInterval(updateIsoPerf, 1000);
   startMasterClock();
   updateBufferStatus();
-  loadSavedClips();
+  renderCategoryTabs();
+  renderShotbox();
+  loadProfilesAndCategories().then(() => loadSavedClips(true));
   loadStorageConfig();
   syncMatchRecordingStatus();
 
@@ -549,14 +577,14 @@ function initSourceRack() {
     const engine = studio?.replayEngine;
     if (sourceSel) {
       const available = engine?.getAvailableSources?.() || [
-        { id: 'pgm', label: '🔴 PGM (Programa Master)', kind: 'program' }
+        { id: 'pgm', label: 'PGM (Programa Master)', kind: 'program' }
       ];
       const sig = available.map((s) => `${s.id}:${s.label}`).join('|');
       if (sig !== lastSourceSig) {
         lastSourceSig = sig;
         const currentVal = sourceSel.value || 'pgm';
         sourceSel.innerHTML = available.map((s) =>
-          `<option value="${s.id}" ${s.id === currentVal ? 'selected' : ''}>${s.label}</option>`
+          `<option value="${s.id}" ${s.id === currentVal ? 'selected' : ''}>${escapeHtml(stripEmoji(s.label))}</option>`
         ).join('');
       }
       updateActiveSourceBadge(sourceSel.value);
@@ -564,16 +592,16 @@ function initSourceRack() {
 
     if (audioInSel) {
       const availableAudio = engine?.getAvailableAudioSources?.() || [
-        { id: 'pgm', label: '🔴 Áudio PGM (Master)' },
-        { id: 'mic', label: '🎤 Microfone do Host' },
-        { id: 'mute', label: '🔇 Sem Áudio (Silencioso)' },
+        { id: 'pgm', label: 'Áudio PGM (Master)' },
+        { id: 'mic', label: 'Microfone do Host' },
+        { id: 'mute', label: 'Sem Áudio (Silencioso)' },
       ];
       const sig = availableAudio.map((a) => `${a.id}:${a.label}`).join('|');
       if (sig !== lastAudioSig) {
         lastAudioSig = sig;
         const curAudio = audioInSel.value || 'pgm';
         audioInSel.innerHTML = availableAudio.map((a) =>
-          `<option value="${a.id}" ${a.id === curAudio ? 'selected' : ''}>${a.label}</option>`
+          `<option value="${a.id}" ${a.id === curAudio ? 'selected' : ''}>${escapeHtml(stripEmoji(a.label))}</option>`
         ).join('');
       }
     }
@@ -605,12 +633,14 @@ function initSourceRack() {
 
 function updateActiveSourceBadge() {
   const badge = $('#rp-active-source-badge');
-  if (!badge) return;
+  const chip = $('#rp-io-chip-lbl');
   const engine = studio?.replayEngine;
   // Mostra sempre a fonte que o BUFFER está gravando — não a câmera só espiada no Preview.
   const sourceId = engine?.getCaptureSource?.() || 'pgm';
-  const label = engine?.getSourceLabel?.(sourceId) || (sourceId === 'pgm' ? '🔴 PGM Master' : sourceId);
-  badge.textContent = `REC: ${label.replace(/^[^\w\s]+/, '').trim()}`;
+  const rawLabel = engine?.getSourceLabel?.(sourceId) || (sourceId === 'pgm' ? 'PGM Master' : sourceId);
+  const clean = stripEmoji(rawLabel);
+  if (badge) badge.textContent = `REC: ${clean}`;
+  if (chip) chip.textContent = clean.slice(0, 14);
 }
 
 function previewLiveSource(sourceId) {
@@ -771,7 +801,7 @@ function applyPendingClipMarks() {
 // OUT apertado com o Preview ao vivo (fluxo de mesa de replay): recorta do buffer o trecho do IN (ou dos
 // últimos 10 s) até agora e salva DIRETO na lista de lances, com IN/OUT. O Preview continua no ao vivo e o
 // IN é liberado na hora, então o operador segue marcando os próximos lances sem parar.
-async function captureLiveMoment(tag = 'LANCE') {
+async function captureLiveMoment(tag = 'LANCE', explicitCatIds = null) {
   const engine = studio?.replayEngine;
   if (!engine) return;
   if (!engine.getStats?.().active) {
@@ -807,10 +837,16 @@ async function captureLiveMoment(tag = 'LANCE') {
     const mOut = clip.startWall ? clamp((outWall - clip.startWall) / 1000) : dur;
     const n = highlights.length + 1;
     const hora = new Date(inWall).toLocaleTimeString('pt-BR');
+    const resolvedCats = Array.isArray(explicitCatIds)
+      ? [...explicitCatIds]
+      : (activeCategoryTab !== '__all__' && getCategoryById(activeCategoryTab) ? [activeCategoryTab] : []);
+    const activeCatObj = resolvedCats.length ? getCategoryById(resolvedCats[0]) : null;
+    const labelTag = tag === 'LANCE' ? (activeCatObj ? activeCatObj.name : '') : tag;
     const item = {
       id: `clip_${Date.now()}`,
-      title: tag === 'LANCE' ? `#${n} · ${hora}` : `${tag} · ${hora}`,
-      tag,
+      title: labelTag ? `${labelTag} · ${hora}` : `#${n} · ${hora}`,
+      tag: labelTag,
+      categoryIds: resolvedCats,
       url: clip.url,
       blob: clip.blob,
       duration: Math.max(0.1, mOut - mIn),
@@ -824,8 +860,9 @@ async function captureLiveMoment(tag = 'LANCE') {
     if (!item.createdAt) item.createdAt = Date.now();
     highlights.push(item);
     savePlaylistOrder();
+    renderCategoryTabs();
     renderPlaylist();
-    flashPvwStatus(`LANCE ${n} SALVO NA LISTA (${item.duration.toFixed(1)}s)`);
+    flashPvwStatus(`EVENTO ${n} SALVO (${item.duration.toFixed(1)}s)`);
     await persistHighlight(item, clip);
   } finally {
     capturingLive = false;
@@ -1095,7 +1132,7 @@ function populateSlotSelectors() {
       camSources[i] = cur;
       if (!rebuild) continue;
       slotSel.innerHTML = available.map((s) =>
-        `<option value="${s.id}" ${s.id === cur ? 'selected' : ''}>${s.label}</option>`
+        `<option value="${s.id}" ${s.id === cur ? 'selected' : ''}>${escapeHtml(stripEmoji(s.label))}</option>`
       ).join('');
     }
   }
@@ -2304,10 +2341,12 @@ function bindEvents() {
     scrub.addEventListener('change', handleScrub);
   }
 
-  // 2. Disparos Rápidos de Replay (5s, 10s, 15s, 30s)
+  // 2. Disparos Rápidos de Replay (5s, 10s, 15s, 20s, 25s, 30s)
   $('#rp-btn-5s')?.addEventListener('click', () => triggerReplay(5));
   $('#rp-btn-10s')?.addEventListener('click', () => triggerReplay(10));
   $('#rp-btn-15s')?.addEventListener('click', () => triggerReplay(15));
+  $('#rp-btn-20s')?.addEventListener('click', () => triggerReplay(20));
+  $('#rp-btn-25s')?.addEventListener('click', () => triggerReplay(25));
   $('#rp-btn-30s')?.addEventListener('click', () => triggerReplay(30));
 
   // 3. Central de Transição PVW ➜ PGM e Ações Mestres
@@ -2325,10 +2364,10 @@ function bindEvents() {
     b.addEventListener('click', () => setSpeed(parseFloat(b.dataset.speed)));
   });
 
-  // 5. Shotbox (Classificação de Lances 1 a 8)
-  $$('.bc-shotbox .bc-tag-btn').forEach((b) => {
-    b.addEventListener('click', () => tagCurrentClip(b.dataset.tag));
-  });
+  // 5. Shotbox rápido & Abas/Deduplicação de Categorias
+  $('#rp-btn-dedupe')?.addEventListener('click', dedupeCurrentProfile);
+  $('#rp-btn-add-cat')?.addEventListener('click', () => { openCategoriesModal(true); });
+  $('#rp-btn-manage-cats')?.addEventListener('click', () => { openCategoriesModal(false); });
 
   // 6. Playlist de Highlights
   $('#rp-btn-playall')?.addEventListener('click', playAllHighlights);
@@ -2457,22 +2496,31 @@ function onGlobalKeyDown(e) {
   } else if (e.code === 'KeyS' && (e.ctrlKey || e.metaKey) && e.altKey) {
     e.preventDefault();
     saveCurrentToHighlights();
-  } else if (/^Digit[1-8]$/.test(e.code) && !e.ctrlKey && !e.altKey && !e.metaKey) {
+  } else if (/^Digit[1-9]$/.test(e.code) && !e.ctrlKey && !e.altKey && !e.metaKey) {
     const num = parseInt(e.code.replace('Digit', ''), 10);
-    const tags = ['GOL', 'FALTA', 'CARTÃO', 'VERMELHO', 'PÊNALTI', 'VAR', 'DEFESA', 'TRAVE'];
-    if (tags[num - 1]) {
+    const cat = categories[num - 1];
+    if (cat) {
       e.preventDefault();
-      tagCurrentClip(tags[num - 1]);
+      tagCurrentClip(cat.name, [cat.id]);
     }
   }
 }
 
-// Shotbox: Salva lance com tag imediata e persiste em disco
-async function tagCurrentClip(tag) {
+// Shotbox: Salva lance com categoria imediata (ou sem categoria quando salvo pela aba Todos)
+async function tagCurrentClip(tag = 'LANCE', explicitCatIds = null) {
+  const resolvedCats = Array.isArray(explicitCatIds)
+    ? [...explicitCatIds]
+    : (tag === 'LANCE'
+      ? (activeCategoryTab !== '__all__' && getCategoryById(activeCategoryTab) ? [activeCategoryTab] : [])
+      : (() => {
+          const match = categories.find((c) => c.name.toUpperCase() === String(tag || '').toUpperCase());
+          return match ? [match.id] : [];
+        })());
+
   // Preview no ao vivo: salvar lance não pode carregar o buffer inteiro no Preview (interrompia
   // o ao vivo). Recorta o IN pendente (ou os últimos 10 s) e continua ao vivo, igual ao OUT.
   if (isLivePreview()) {
-    await captureLiveMoment(tag);
+    await captureLiveMoment(tag, resolvedCats);
     return;
   }
   if (!currentClip || !pvwVideo.src) {
@@ -2480,11 +2528,14 @@ async function tagCurrentClip(tag) {
   }
   if (!currentClip && !pvwVideo.src) return;
   const time = (pvwVideo.currentTime || 0).toFixed(1);
-  const title = `${tag} (${time}s)`;
+  const firstCat = resolvedCats.length ? getCategoryById(resolvedCats[0]) : null;
+  const effectiveTag = tag === 'LANCE' ? (firstCat ? firstCat.name : '') : tag;
+  const title = effectiveTag ? `${effectiveTag} (${time}s)` : `Lance (${time}s)`;
   const item = {
     id: `clip_${Date.now()}`,
     title,
-    tag,
+    tag: effectiveTag,
+    categoryIds: resolvedCats,
     url: pvwVideo.src,
     blob: currentClip?.blob,
     duration: (markOutTime !== null && markInTime !== null && markOutTime > markInTime) ? (markOutTime - markInTime) : getClipDuration(),
@@ -2494,8 +2545,9 @@ async function tagCurrentClip(tag) {
     markOut: markOutTime,
   };
   if (!item.createdAt) item.createdAt = Date.now();
-    highlights.push(item);
+  highlights.push(item);
   savePlaylistOrder();
+  renderCategoryTabs();
   renderPlaylist();
   await persistHighlight(item, currentClip);
 }
@@ -2578,40 +2630,49 @@ function saveCurrentToHighlights() {
   tagCurrentClip('LANCE');
 }
 
-async function loadSavedClips() {
+function mapDiskClip(c) {
+  return {
+    id: c.id,
+    title: c.title,
+    tag: c.tag || '',
+    categoryIds: Array.isArray(c.categoryIds) ? [...c.categoryIds] : [],
+    listId: c.listId || 'main',
+    sourceId: c.sourceId || 'pgm',
+    url: c.mp4Url || c.webmUrl,
+    mp4Url: c.mp4Url,
+    webmUrl: c.webmUrl,
+    duration: Number.isFinite(c.markIn) && Number.isFinite(c.markOut) && c.markOut > c.markIn ? c.markOut - c.markIn : (c.duration || 10),
+    clipDuration: c.duration || 10,
+    speed: c.speed || 0.5,
+    markIn: Number.isFinite(c.markIn) ? c.markIn : null,
+    markOut: Number.isFinite(c.markOut) ? c.markOut : null,
+    thumbUrl: c.thumbUrl || null,
+    smoothUrl: c.smoothUrl || null,
+    smoothFps: c.smoothFps || null,
+    smoothDuration: c.smoothDuration || null,
+    interpolated: !!c.interpolated,
+    playSmooth: false,
+    savedDisk: true,
+    createdAt: Number(c.createdAt) || Date.now(),
+  };
+}
+
+async function loadSavedClips(replace = false) {
   try {
     const res = await fetch('/api/replay/clips');
     if (!res.ok) return;
     const list = await res.json();
+    if (replace) highlights = [];
     if (Array.isArray(list) && list.length > 0) {
       list.forEach((c) => {
         if (!highlights.some((h) => h.id === c.id)) {
-          highlights.push({
-            id: c.id,
-            title: c.title,
-            tag: c.tag,
-            url: c.mp4Url || c.webmUrl,
-            mp4Url: c.mp4Url,
-            webmUrl: c.webmUrl,
-            duration: Number.isFinite(c.markIn) && Number.isFinite(c.markOut) && c.markOut > c.markIn ? c.markOut - c.markIn : (c.duration || 10),
-            clipDuration: c.duration || 10,
-            speed: c.speed || 0.5,
-            markIn: Number.isFinite(c.markIn) ? c.markIn : null,
-            markOut: Number.isFinite(c.markOut) ? c.markOut : null,
-            thumbUrl: c.thumbUrl || null,
-            smoothUrl: c.smoothUrl || null,
-            smoothFps: c.smoothFps || null,
-            smoothDuration: c.smoothDuration || null,
-            interpolated: !!c.interpolated,
-            playSmooth: false,
-            savedDisk: true,
-            createdAt: Number(c.createdAt) || Date.now(),
-          });
+          highlights.push(mapDiskClip(c));
         }
       });
       applyPlaylistOrder();
-      renderPlaylist();
     }
+    renderCategoryTabs();
+    renderPlaylist();
   } catch (err) {
     console.warn('Falha ao carregar clipes salvos:', err);
   }
@@ -2726,36 +2787,157 @@ function togglePlaylistOrder() {
   updateOrderToggleUI();
 }
 
+function getVisibleHighlights() {
+  if (activeCategoryTab === '__all__') {
+    return highlights.map((c, idx) => ({ c, idx }));
+  }
+  return highlights
+    .map((c, idx) => ({ c, idx }))
+    .filter(({ c }) => Array.isArray(c.categoryIds) && c.categoryIds.includes(activeCategoryTab));
+}
+
+function estimateDuplicateCount() {
+  const asc = [...highlights].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+  const seen = [];
+  let dupes = 0;
+  for (const c of asc) {
+    const cIn = Number.isFinite(c.markIn) ? c.markIn : 0;
+    const cOut = Number.isFinite(c.markOut) ? c.markOut : (c.duration || 0);
+    const hit = seen.some((k) =>
+      (k.sourceId || 'pgm') === (c.sourceId || 'pgm')
+      && Math.abs((k.duration || 0) - (c.duration || 0)) <= 0.6
+      && Math.abs((Number.isFinite(k.markIn) ? k.markIn : 0) - cIn) <= 0.6
+      && Math.abs((Number.isFinite(k.markOut) ? k.markOut : (k.duration || 0)) - cOut) <= 0.6
+      && Math.abs((k.createdAt || 0) - (c.createdAt || 0)) <= 4500
+    );
+    if (hit) dupes++;
+    else seen.push(c);
+  }
+  return dupes;
+}
+
+function renderCategoryTabs() {
+  const wrap = $('#rp-cat-tabs');
+  if (!wrap) return;
+  if (activeCategoryTab !== '__all__' && !getCategoryById(activeCategoryTab)) {
+    activeCategoryTab = '__all__';
+  }
+  const counts = new Map();
+  for (const c of highlights) {
+    for (const cid of (c.categoryIds || [])) counts.set(cid, (counts.get(cid) || 0) + 1);
+  }
+  const tabsHtml = [
+    `<button class="rp-cat-tab ${activeCategoryTab === '__all__' ? 'active' : ''}" data-cat-tab="__all__" role="tab" aria-selected="${activeCategoryTab === '__all__'}" style="--tab-color: var(--vx-green)" title="Todos os eventos em ordem cronológica">
+      <span class="rp-cat-dot" style="background:var(--vx-muted)"></span>
+      <span class="rp-cat-name">Todos</span>
+      <span class="rp-cat-cnt">${highlights.length}</span>
+    </button>`,
+    ...categories.map((cat, idx) => {
+      const isAct = activeCategoryTab === cat.id;
+      const cnt = counts.get(cat.id) || 0;
+      const kbd = idx < 9 ? ` · ${idx + 1}` : '';
+      return `<button class="rp-cat-tab ${isAct ? 'active' : ''}" data-cat-tab="${escapeHtml(cat.id)}" role="tab" aria-selected="${isAct}" style="--tab-color: ${escapeHtml(cat.color)}" title="${escapeHtml(cat.name)}${kbd} (clique para filtrar; clique direito para editar)">
+        <span class="rp-cat-dot" style="background:${escapeHtml(cat.color)}"></span>
+        <span class="rp-cat-name">${escapeHtml(cat.name)}</span>
+        <span class="rp-cat-cnt">${cnt}</span>
+      </button>`;
+    }),
+  ].join('');
+  wrap.innerHTML = tabsHtml;
+  wrap.querySelectorAll('.rp-cat-tab').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      activeCategoryTab = btn.dataset.catTab || '__all__';
+      closeCategoryPicker();
+      renderCategoryTabs();
+      renderPlaylist();
+    });
+    btn.addEventListener('contextmenu', (e) => {
+      if (btn.dataset.catTab && btn.dataset.catTab !== '__all__') {
+        e.preventDefault();
+        openCategoriesModal(false);
+      }
+    });
+  });
+  const dedBtn = $('#rp-btn-dedupe');
+  const dedBadge = $('#rp-dedupe-badge');
+  if (dedBtn) {
+    dedBtn.hidden = activeCategoryTab !== '__all__';
+    const dCount = estimateDuplicateCount();
+    if (dedBadge) {
+      dedBadge.hidden = dCount === 0;
+      dedBadge.textContent = String(dCount);
+    }
+  }
+}
+
+function renderShotbox() {
+  const grid = $('#rp-shotbox-grid');
+  if (!grid) return;
+  const quick = categories.slice(0, 8);
+  grid.innerHTML = quick.map((cat, i) => `
+    <button class="bc-tag-btn" type="button" data-cat-id="${escapeHtml(cat.id)}" data-tag="${escapeHtml(cat.name)}" style="--cat-color: ${escapeHtml(cat.color)}" title="Classificar como ${escapeHtml(cat.name)} (Atalho: ${i + 1})">
+      <span>${escapeHtml(cat.name)}</span>
+      <span class="rp-sb-kbd">${i + 1}</span>
+    </button>
+  `).join('');
+  grid.querySelectorAll('.bc-tag-btn').forEach((b) => {
+    b.addEventListener('click', () => tagCurrentClip(b.dataset.tag, [b.dataset.catId]));
+  });
+}
+
 function renderPlaylist() {
   const pl = $('#rp-playlist');
-  $('#rp-clip-count').textContent = `${highlights.length} clipe${highlights.length === 1 ? '' : 's'}`;
-  if (!highlights.length) {
-    pl.innerHTML = `<div style="padding:32px 14px;text-align:center;color:#64748b;font-size:12px">Nenhum lance no banco.<br>Pressione <b>Ctrl+Alt+S</b> ou clique em uma tag do Shotbox.</div>`;
+  const visible = getVisibleHighlights();
+  $('#rp-clip-count').textContent = activeCategoryTab === '__all__'
+    ? `${visible.length} clipe${visible.length === 1 ? '' : 's'}`
+    : `${visible.length} de ${highlights.length} clipe${highlights.length === 1 ? '' : 's'}`;
+  if (!visible.length) {
+    pl.innerHTML = activeCategoryTab === '__all__'
+      ? `<div class="rp-empty-list">Nenhum evento no banco.<br>Use <b>+ Salvar</b>, <b>IN/OUT</b> ou uma categoria rápida acima.</div>`
+      : `<div class="rp-empty-list">Nenhum evento nesta categoria.<br>Clique na coluna <b>COR</b> de um evento na aba <b>Todos</b> ou salve aqui.</div>`;
     return;
   }
   const newest = highlights.reduce((m, c) => Math.max(m, Number(c.createdAt) || 0), 0);
-  pl.innerHTML = highlights.map((c, i) => `
-    <div class="bc-clip-card" data-idx="${i}" data-url="${escapeHtml(c.url || '')}" title="Lance #${i + 1}${fmtClipTime(c) ? ' · criado às ' + fmtClipTime(c) : ''}">
-      <div class="bc-clip-thumb-wrap">
+  pl.innerHTML = visible.map(({ c, idx }, vPos) => {
+    const catObjs = (c.categoryIds || []).map((cid) => getCategoryById(cid)).filter(Boolean);
+    const swatchesHtml = catObjs.length
+      ? catObjs.slice(0, 4).map((cat) => `<span class="rp-color-swatch" style="--cat-color:${escapeHtml(cat.color)}" title="${escapeHtml(cat.name)}"></span>`).join('')
+      : `<span class="rp-color-empty" title="Sem categoria — clique para atribuir"></span>`;
+    const badgesHtml = catObjs.map((cat) =>
+      `<span class="rp-cat-badge" style="--cat-color:${escapeHtml(cat.color)}"><i></i>${escapeHtml(cat.name)}</span>`
+    ).join('');
+    const fallbackTag = !catObjs.length && c.tag ? `<span class="bc-clip-tag">${escapeHtml(c.tag)}</span>` : '';
+    const firstTag = catObjs[0]?.name || c.tag || '';
+    return `
+    <div class="bc-clip-card" data-idx="${idx}" data-id="${escapeHtml(c.id || '')}" data-url="${escapeHtml(c.url || '')}" data-cat-ids="${escapeHtml((c.categoryIds || []).join(','))}" title="Evento #${vPos + 1}${fmtClipTime(c) ? ' · criado às ' + fmtClipTime(c) : ''}">
+      <button type="button" class="rp-col-color" data-idx="${idx}" title="${activeCategoryTab === '__all__' ? 'Clique para escolher categorias (Shift+clique limpa)' : 'Clique para atribuir/remover desta categoria (Shift+clique abre todas)'}" onclick="event.stopPropagation();window.onColorCellClick(${idx}, event)">
+        ${swatchesHtml}
+      </button>
+      <div class="bc-clip-thumb-wrap" onclick="event.stopPropagation();window.playHighlight(${idx})">
         ${c.thumbUrl
           ? `<div class="bc-thumb-ph" data-done="1" style="background-image:url('${escapeHtml(c.thumbUrl)}')"></div>`
           : `<div class="bc-thumb-ph" data-src="${escapeHtml(c.url)}" data-t="${Number.isFinite(c.markIn) ? c.markIn.toFixed(2) : 1}"></div>`}
-        <span class="bc-clip-pos">#${i + 1}</span>
-        <span class="bc-clip-tag">${escapeHtml(c.tag || 'LANCE')}</span>
+        <span class="bc-clip-pos">#${vPos + 1}</span>
+        ${firstTag ? `<span class="bc-clip-tag" style="${catObjs[0] ? `border-left:2px solid ${escapeHtml(catObjs[0].color)}` : ''}">${escapeHtml(firstTag)}</span>` : fallbackTag}
       </div>
-      <div class="bc-clip-info">
-        <div class="bc-clip-title" title="Duplo clique para renomear" ondblclick="window.renameHighlight(${i})">${escapeHtml(c.title)}</div>
-        <div class="bc-clip-meta"><b class="bc-clip-pos-txt">#${i + 1}</b>${fmtClipTime(c) ? ' · <span>' + fmtClipTime(c) + '</span>' : ''} · <span>${(c.duration || 10).toFixed(1)}s</span> · <span>${Math.round((c.speed || 0.5) * 100)}%</span> ${c.mp4Url ? '· <b style="color:#10b981">MP4</b>' : ''}${newest > 0 && Number(c.createdAt) === newest ? ' · <b class="bc-clip-new">NOVO</b>' : ''}${c.smoothUrl ? ` · <b style="color:#a78bfa;cursor:pointer" title="Alternar RAW / SUAVIZADO (AUTO usa o suavizado em slow motion)" onclick="event.stopPropagation();window.toggleSmoothHighlight(${i})">${c.playSmooth ? 'SUAVIZADO' : (c.userRaw ? 'RAW' : 'AUTO')}</b>${c.smoothFactor ? ` <b style="color:#6d737a">${c.smoothFactor}×</b>` : ''}` : ''} · <span style="cursor:pointer;color:#a78bfa" title="${c.smoothUrl ? 'Suavizar de novo (2×; Shift = 4× para 25%)' : 'Suavizar este lance (2×; Shift = 4× para 25%)'}" onclick="event.stopPropagation();window.smoothHighlight(${i}, event && event.shiftKey ? 4 : 2)">${c.smoothBusy ? '…' : '✨'}</span></div>
+      <div class="bc-clip-info" onclick="window.playHighlight(${idx})">
+        <div class="rp-clip-main">
+          <div class="bc-clip-title" title="Duplo clique para renomear" ondblclick="event.stopPropagation();window.renameHighlight(${idx})">${escapeHtml(c.title)}</div>
+          ${badgesHtml ? `<div class="rp-clip-badges">${badgesHtml}</div>` : ''}
+        </div>
+        <div class="bc-clip-meta"><b class="bc-clip-pos-txt">#${vPos + 1}</b>${fmtClipTime(c) ? ' · <span>' + fmtClipTime(c) + '</span>' : ''} · <span>${(c.duration || 10).toFixed(1)}s</span> · <span>${Math.round((c.speed || 0.5) * 100)}%</span> ${c.mp4Url ? '· <b style="color:var(--vx-green)">MP4</b>' : ''}${newest > 0 && Number(c.createdAt) === newest ? ' · <b class="bc-clip-new">NOVO</b>' : ''}${c.smoothUrl ? ` · <b style="color:var(--vx-amber);cursor:pointer" title="Alternar RAW / SUAVIZADO" onclick="event.stopPropagation();window.toggleSmoothHighlight(${idx})">${c.playSmooth ? 'SUAVIZADO' : (c.userRaw ? 'RAW' : 'AUTO')}</b>${c.smoothFactor ? ` <b style="color:var(--dim)">${c.smoothFactor}×</b>` : ''}` : ''} · <button type="button" class="bc-btn" style="height:18px;min-height:18px;padding:0 4px;font-size:9px" title="${c.smoothUrl ? 'Suavizar de novo (2×; Shift = 4×)' : 'Suavizar este lance (2×; Shift = 4×)'}" onclick="event.stopPropagation();window.smoothHighlight(${idx}, event && event.shiftKey ? 4 : 2)">${c.smoothBusy ? '…' : '2×'}</button></div>
       </div>
-      <div class="bc-clip-acts">
-        <button class="bc-btn" title="Subir na lista" aria-label="Subir" style="height:24px;padding:0 4px" onclick="window.moveHighlight(${i}, -1)"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="18 15 12 9 6 15"></polyline></svg></button>
-        <button class="bc-btn" title="Descer na lista" aria-label="Descer" style="height:24px;padding:0 4px" onclick="window.moveHighlight(${i}, 1)"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="6 9 12 15 18 9"></polyline></svg></button>
-        <button class="bc-btn" title="Baixar este lance" aria-label="Baixar lance" style="height:24px;padding:0 4px" onclick="window.downloadHighlight(${i})"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg></button>
-        <button class="bc-btn" title="Reproduzir lance no Preview" aria-label="Reproduzir lance" style="height:24px;padding:0 4px" onclick="window.playHighlight(${i})"><svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg></button>
-        <button class="bc-btn" title="Excluir lance" aria-label="Excluir lance" style="height:24px;padding:0 4px;color:#ef4444" onclick="window.deleteHighlight(${i})"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
+      <div class="bc-clip-acts" onclick="event.stopPropagation()">
+        <button class="bc-btn" title="Subir na lista" aria-label="Subir" onclick="window.moveHighlight(${idx}, -1)"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><polyline points="18 15 12 9 6 15"></polyline></svg></button>
+        <button class="bc-btn" title="Descer na lista" aria-label="Descer" onclick="window.moveHighlight(${idx}, 1)"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><polyline points="6 9 12 15 18 9"></polyline></svg></button>
+        <button class="bc-btn" title="Baixar este lance" aria-label="Baixar lance" onclick="window.downloadHighlight(${idx})"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg></button>
+        <button class="bc-btn" title="Reproduzir no Preview" aria-label="Reproduzir lance" onclick="window.playHighlight(${idx})"><svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg></button>
+        <button class="bc-btn" title="Enviar este lance direto ao ar (PGM)" aria-label="No ar" style="color:var(--vx-green)" onclick="window.playAndAirHighlight(${idx})">AR</button>
+        <button class="bc-btn" title="Excluir lance" aria-label="Excluir lance" style="color:var(--vx-red)" onclick="window.deleteHighlight(${idx})"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
       </div>
     </div>
-  `).join('');
+  `;
+  }).join('');
   observeThumbs();
 }
 
@@ -3498,7 +3680,14 @@ window.deleteHighlight = async (idx) => {
   }
   highlights.splice(idx, 1);
   savePlaylistOrder();
+  renderCategoryTabs();
   renderPlaylist();
+};
+
+window.playAndAirHighlight = async (idx) => {
+  window.playHighlight(idx);
+  await new Promise((r) => setTimeout(r, 120));
+  sendReplayToAirWithStinger();
 };
 
 // Fila única do "Tocar todos": antes o pvwVideo.onended e o onEnded do playout disputavam
@@ -3507,19 +3696,21 @@ let playQueue = null;
 let airTimer = null;
 
 function playAllHighlights() {
-  if (!highlights.length) return;
-  playQueue = { index: 0 };
+  const list = getVisibleHighlights().map(({ c }) => c);
+  if (!list.length) return;
+  playQueue = { items: list, index: 0 };
   playNextHighlight();
 }
 
 async function playNextHighlight() {
   if (!playQueue) return;
-  if (playQueue.index >= highlights.length) {
+  const items = playQueue.items || highlights;
+  if (playQueue.index >= items.length) {
     playQueue = null;
     cutToLive();
     return;
   }
-  const c = highlights[playQueue.index++];
+  const c = items[playQueue.index++];
   currentClip = { url: c.url, blob: c.blob, duration: c.clipDuration || c.duration || 10, timestamp: Date.now() };
   pendingClipMarks = { in: c.markIn, out: c.markOut, seek: 'in' };
   await loadClipToPreview(c.url, true);
@@ -3527,9 +3718,10 @@ async function playNextHighlight() {
   sendReplayToAirWithStinger({ onDone: () => playNextHighlight() });
 }
 
-// Exportação real de Clipes / Melhores Momentos (baixa todos os lances da playlist em sequência)
+// Exportação real de Clipes / Melhores Momentos (baixa os lances da aba atual em sequência)
 function exportHighlights() {
-  const list = highlights.length ? highlights : (currentClip ? [currentClip] : []);
+  const visible = getVisibleHighlights().map(({ c }) => c);
+  const list = visible.length ? visible : (currentClip ? [currentClip] : []);
   if (!list.length) {
     alert('Nenhum clipe disponível para exportação.');
     return;
@@ -4198,6 +4390,461 @@ function replayControllerActions() {
     angle3: { label: 'Ângulo CAM 3', run: () => setActiveCamSlot(3) },
     angle4: { label: 'Ângulo CAM 4', run: () => setActiveCamSlot(4) },
   };
+}
+
+window.onColorCellClick = async (idx, ev) => {
+  const clip = highlights[idx];
+  if (!clip) return;
+  if (activeCategoryTab !== '__all__' && !ev?.shiftKey && getCategoryById(activeCategoryTab)) {
+    await toggleClipCategory(idx, activeCategoryTab);
+    return;
+  }
+  if (activeCategoryTab === '__all__' && ev?.shiftKey) {
+    await setClipCategories(idx, []);
+    return;
+  }
+  const btn = ev?.currentTarget || document.querySelector(`.rp-col-color[data-idx="${idx}"]`);
+  openCategoryPicker(idx, btn);
+};
+
+async function setClipCategories(idx, nextIds) {
+  const c = highlights[idx];
+  if (!c) return;
+  const cleanIds = [...new Set((nextIds || []).map((x) => String(x || '').trim()).filter(Boolean))];
+  c.categoryIds = cleanIds;
+  const firstCat = cleanIds.length ? getCategoryById(cleanIds[0]) : null;
+  c.tag = firstCat ? firstCat.name : '';
+  renderCategoryTabs();
+  renderPlaylist();
+  if (c.savedDisk && c.id) {
+    try {
+      await fetch(`/api/replay/clips/${encodeURIComponent(c.id)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ categoryIds: cleanIds, tag: c.tag }),
+      });
+    } catch (err) {
+      console.warn('Falha ao atualizar categoria do lance:', err);
+    }
+  }
+}
+
+async function toggleClipCategory(idx, catId) {
+  const c = highlights[idx];
+  if (!c) return;
+  const cur = new Set(Array.isArray(c.categoryIds) ? c.categoryIds : []);
+  if (cur.has(catId)) cur.delete(catId);
+  else cur.add(catId);
+  await setClipCategories(idx, [...cur]);
+}
+
+let pickerClipIdx = null;
+function closeCategoryPicker() {
+  const pk = $('#rp-cat-picker');
+  if (pk) pk.hidden = true;
+  pickerClipIdx = null;
+}
+
+function openCategoryPicker(idx, anchorEl) {
+  const pk = $('#rp-cat-picker');
+  const clip = highlights[idx];
+  if (!pk || !clip) return;
+  if (!pk.hidden && pickerClipIdx === idx) {
+    closeCategoryPicker();
+    return;
+  }
+  pickerClipIdx = idx;
+  const cur = new Set(Array.isArray(clip.categoryIds) ? clip.categoryIds : []);
+  pk.innerHTML = `
+    <div class="rp-pick-head">Atribuir categoria (1 clique)</div>
+    <button type="button" class="rp-pick-item ${cur.size === 0 ? 'is-on' : ''}" data-pick-clear="1">
+      <span class="rp-cat-dot" style="background:var(--dim)"></span>
+      <span>Sem categoria</span>
+      ${cur.size === 0 ? '<span class="rp-pick-check">✓</span>' : ''}
+    </button>
+    ${categories.map((cat) => {
+      const on = cur.has(cat.id);
+      return `<button type="button" class="rp-pick-item ${on ? 'is-on' : ''}" data-pick-cat="${escapeHtml(cat.id)}">
+        <span class="rp-cat-dot" style="background:${escapeHtml(cat.color)}"></span>
+        <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(cat.name)}</span>
+        ${on ? '<span class="rp-pick-check">✓</span>' : ''}
+      </button>`;
+    }).join('')}
+  `;
+  pk.hidden = false;
+  if (anchorEl?.getBoundingClientRect) {
+    const r = anchorEl.getBoundingClientRect();
+    const top = Math.min(window.innerHeight - 298, Math.max(8, r.bottom + 4));
+    const left = Math.min(window.innerWidth - 248, Math.max(8, r.left));
+    pk.style.top = `${top}px`;
+    pk.style.left = `${left}px`;
+  }
+  pk.querySelector('[data-pick-clear]')?.addEventListener('click', async () => {
+    await setClipCategories(idx, []);
+    closeCategoryPicker();
+  });
+  pk.querySelectorAll('[data-pick-cat]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      await toggleClipCategory(idx, btn.dataset.pickCat);
+      openCategoryPicker(idx, anchorEl);
+    });
+  });
+}
+
+document.addEventListener('click', (e) => {
+  const pk = $('#rp-cat-picker');
+  if (pk && !pk.hidden && !pk.contains(e.target) && !e.target.closest('.rp-col-color')) {
+    closeCategoryPicker();
+  }
+});
+
+async function dedupeCurrentProfile() {
+  try {
+    const res = await fetch('/api/replay/dedupe', { method: 'POST' });
+    const data = await res.json();
+    if (data?.ok) {
+      await loadSavedClips(true);
+      flashPvwStatus(data.removed > 0 ? `${data.removed} DUPLICADO(S) REMOVIDO(S)` : 'NENHUM DUPLICADO');
+    }
+  } catch (err) {
+    console.warn('Falha ao deduplicar eventos:', err);
+  }
+}
+
+function initRowDensity() {
+  const apply = (val) => {
+    rowHeightPx = Math.max(28, Math.min(84, Math.round(val)));
+    const evBox = $('.bc-events');
+    if (evBox) {
+      evBox.style.setProperty('--rp-row-h', `${rowHeightPx}px`);
+      evBox.classList.toggle('is-compact', rowHeightPx <= 34);
+    }
+    const lbl = $('#rp-row-h-lbl');
+    if (lbl) lbl.textContent = `${rowHeightPx}px`;
+    try { localStorage.setItem('castdeck.replay.rowH', String(rowHeightPx)); } catch {}
+  };
+  apply(rowHeightPx);
+  $('#rp-row-minus')?.addEventListener('click', () => apply(rowHeightPx - 6));
+  $('#rp-row-plus')?.addEventListener('click', () => apply(rowHeightPx + 6));
+}
+
+function initWindowDrag() {
+  const bar = $('#rp-drag-bar');
+  if (!bar) return;
+  let dragging = false;
+  let lastX = 0;
+  let lastY = 0;
+  bar.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    if (e.target?.closest?.('button, select, input, a, label, .rp-popover, .rp-buf-pill, .rp-profile-pill')) return;
+    dragging = true;
+    lastX = e.screenX;
+    lastY = e.screenY;
+    bar.classList.add('is-dragging');
+  });
+  window.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    const dx = e.screenX - lastX;
+    const dy = e.screenY - lastY;
+    if (dx !== 0 || dy !== 0) {
+      lastX = e.screenX;
+      lastY = e.screenY;
+      try { window.moveBy(dx, dy); } catch {}
+    }
+  });
+  window.addEventListener('pointerup', () => {
+    if (!dragging) return;
+    dragging = false;
+    bar.classList.remove('is-dragging');
+  });
+}
+
+function initIoPopover() {
+  const btn = $('#rp-btn-io-popover');
+  const pop = $('#rp-io-popover');
+  const close = $('#rp-io-popover-close');
+  if (!btn || !pop) return;
+  const setOpen = (open) => {
+    pop.hidden = !open;
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    btn.classList.toggle('on', open);
+  };
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setOpen(pop.hidden);
+  });
+  close?.addEventListener('click', () => setOpen(false));
+  document.addEventListener('click', (e) => {
+    if (!pop.hidden && !pop.contains(e.target) && !btn.contains(e.target)) setOpen(false);
+  });
+}
+
+async function loadProfilesAndCategories() {
+  try {
+    const res = await fetch('/api/replay/profiles');
+    if (!res.ok) return;
+    const data = await res.json();
+    activeProfileId = data.activeProfileId || 'default';
+    profilesList = Array.isArray(data.profiles) ? data.profiles : [];
+    if (Array.isArray(data.activeData?.categories) && data.activeData.categories.length) {
+      categories = data.activeData.categories;
+    }
+    renderProfileSelect();
+    renderCategoryTabs();
+    renderShotbox();
+  } catch (err) {
+    console.warn('Falha ao carregar perfis de jogo:', err);
+  }
+}
+
+function renderProfileSelect() {
+  const sel = $('#rp-profile-select');
+  if (!sel) return;
+  sel.innerHTML = profilesList.map((p) =>
+    `<option value="${escapeHtml(p.id)}" ${p.id === activeProfileId ? 'selected' : ''}>${escapeHtml(p.name)}</option>`
+  ).join('');
+  sel.onchange = () => selectProfileById(sel.value);
+}
+
+async function selectProfileById(id) {
+  if (!id || id === activeProfileId) return;
+  try {
+    const res = await fetch(`/api/replay/profiles/${encodeURIComponent(id)}/select`, { method: 'POST' });
+    const data = await res.json();
+    if (!res.ok || !data?.ok) {
+      renderProfileSelect();
+      if (data?.error) alert(data.error);
+      return;
+    }
+    activeProfileId = data.activeProfileId || id;
+    if (Array.isArray(data.data?.categories)) categories = data.data.categories;
+    activeCategoryTab = '__all__';
+    highlights = Array.isArray(data.clips) ? data.clips.map(mapDiskClip) : [];
+    applyPlaylistOrder();
+    await loadProfilesAndCategories();
+    renderPlaylist();
+    if (data.storage) updateDiskUsageUI(data.storage);
+    flashPvwStatus(`PERFIL: ${data.profile?.name || activeProfileId}`);
+  } catch (err) {
+    console.warn('Erro ao trocar perfil:', err);
+  }
+}
+
+function initProfilesModal() {
+  const modal = $('#rp-modal-profiles');
+  if (!modal) return;
+  const open = async () => {
+    await loadProfilesAndCategories();
+    renderProfilesModalList();
+    modal.style.display = 'flex';
+  };
+  const close = () => { modal.style.display = 'none'; };
+  $('#rp-btn-profile-mgr')?.addEventListener('click', open);
+  $('#rp-prof-close')?.addEventListener('click', close);
+  $('#rp-prof-done')?.addEventListener('click', close);
+
+  $('#rp-prof-pick-new-dir')?.addEventListener('click', async () => {
+    try {
+      const r = await fetch('/api/replay/profiles/new/pick-folder', { method: 'POST' }).then((x) => x.json());
+      if (r?.ok && r.dir) $('#rp-prof-new-dir').value = r.dir;
+    } catch {}
+  });
+
+  $('#rp-prof-create-btn')?.addEventListener('click', async () => {
+    const name = $('#rp-prof-new-name')?.value?.trim();
+    const customDir = $('#rp-prof-new-dir')?.value?.trim() || null;
+    const copyCats = $('#rp-prof-copy-cats')?.checked !== false;
+    try {
+      const r = await fetch('/api/replay/profiles', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: name || `Jogo ${profilesList.length + 1}`,
+          customDir,
+          copyCategoriesFrom: copyCats ? activeProfileId : null,
+        }),
+      });
+      const out = await r.json();
+      if (!r.ok || !out?.ok) return alert(out?.error || 'Falha ao criar perfil.');
+      $('#rp-prof-new-name').value = '';
+      $('#rp-prof-new-dir').value = '';
+      activeProfileId = out.profile.id;
+      if (Array.isArray(out.data?.categories)) categories = out.data.categories;
+      activeCategoryTab = '__all__';
+      highlights = [];
+      await loadProfilesAndCategories();
+      renderPlaylist();
+      renderProfilesModalList();
+      loadStorageConfig();
+    } catch (err) {
+      alert('Erro ao criar perfil: ' + err.message);
+    }
+  });
+}
+
+function renderProfilesModalList() {
+  const listEl = $('#rp-prof-list');
+  if (!listEl) return;
+  listEl.innerHTML = profilesList.map((p) => `
+    <div class="rp-prof-item ${p.id === activeProfileId ? 'is-active' : ''}">
+      <div class="rp-prof-info">
+        <b>${escapeHtml(p.name)}${p.id === activeProfileId ? ' (Ativo)' : ''}</b>
+        <small>${p.clipCount || 0} evento(s) · ${p.categoryCount || 0} cat. · ${escapeHtml(p.dir || '')}</small>
+      </div>
+      ${p.id !== activeProfileId ? `<button type="button" class="bc-btn primary" data-prof-act="select" data-prof-id="${escapeHtml(p.id)}">Ativar</button>` : ''}
+      <button type="button" class="bc-btn" data-prof-act="folder" data-prof-id="${escapeHtml(p.id)}" title="Alterar pasta deste jogo">Pasta</button>
+      <button type="button" class="bc-btn" data-prof-act="rename" data-prof-id="${escapeHtml(p.id)}" title="Renomear perfil">Renomear</button>
+      ${p.id !== 'default' ? `<button type="button" class="bc-btn danger" data-prof-act="delete" data-prof-id="${escapeHtml(p.id)}" title="Remover perfil">Excluir</button>` : ''}
+    </div>
+  `).join('');
+
+  listEl.querySelectorAll('[data-prof-act]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const id = btn.dataset.profId;
+      const act = btn.dataset.profAct;
+      if (act === 'select') {
+        await selectProfileById(id);
+        renderProfilesModalList();
+      } else if (act === 'folder') {
+        const r = await fetch(`/api/replay/profiles/${encodeURIComponent(id)}/pick-folder`, { method: 'POST' }).then((x) => x.json()).catch(() => null);
+        if (r?.ok) {
+          await loadProfilesAndCategories();
+          if (id === activeProfileId) await loadSavedClips(true);
+          renderProfilesModalList();
+          loadStorageConfig();
+        }
+      } else if (act === 'rename') {
+        const cur = profilesList.find((x) => x.id === id);
+        const next = prompt('Nome do perfil de jogo:', cur?.name || '');
+        if (!next || !next.trim()) return;
+        const r = await fetch(`/api/replay/profiles/${encodeURIComponent(id)}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: next.trim() }),
+        });
+        if (r.ok) {
+          await loadProfilesAndCategories();
+          renderProfilesModalList();
+        }
+      } else if (act === 'delete') {
+        if (!confirm('Remover este perfil da lista? (Os arquivos já gravados na pasta permanecem no disco.)')) return;
+        const r = await fetch(`/api/replay/profiles/${encodeURIComponent(id)}`, { method: 'DELETE' }).then((x) => x.json()).catch(() => null);
+        if (!r?.ok) return alert(r?.error || 'Não foi possível excluir.');
+        await loadProfilesAndCategories();
+        await loadSavedClips(true);
+        renderProfilesModalList();
+      }
+    });
+  });
+}
+
+async function saveCategoriesToServer() {
+  categories = categories.slice(0, 99);
+  renderCategoryTabs();
+  renderShotbox();
+  renderPlaylist();
+  try {
+    const res = await fetch('/api/replay/categories', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ categories }),
+    });
+    const data = await res.json();
+    if (res.ok && Array.isArray(data.categories)) {
+      categories = data.categories;
+      renderCategoryTabs();
+      renderShotbox();
+      renderPlaylist();
+    }
+  } catch (err) {
+    console.warn('Falha ao salvar categorias:', err);
+  }
+}
+
+function openCategoriesModal(focusNew = false) {
+  const modal = $('#rp-modal-categories');
+  if (!modal) return;
+  renderCategoriesModalList();
+  modal.style.display = 'flex';
+  if (focusNew) setTimeout(() => $('#rp-cat-new-name')?.focus(), 50);
+}
+
+function renderCategoriesModalList() {
+  const listEl = $('#rp-cats-mgr-list');
+  const badge = $('#rp-cats-count-badge');
+  if (badge) badge.textContent = `${categories.length} / 99`;
+  if (!listEl) return;
+  listEl.innerHTML = categories.map((cat, i) => `
+    <div class="rp-cat-mgr-row" data-cat-row="${escapeHtml(cat.id)}">
+      <span class="rp-cat-mgr-idx">#${i + 1}</span>
+      <input type="color" value="${escapeHtml(cat.color)}" data-cat-color="${i}" title="Cor da categoria (atualiza aba e todos os eventos)">
+      <input type="text" class="bc-input" value="${escapeHtml(cat.name)}" maxlength="40" data-cat-name="${i}">
+      <button type="button" class="bc-btn danger" data-cat-del="${i}" title="Remover categoria">Excluir</button>
+    </div>
+  `).join('');
+
+  listEl.querySelectorAll('[data-cat-color]').forEach((inp) => {
+    inp.addEventListener('input', () => {
+      const idx = Number(inp.dataset.catColor);
+      if (!categories[idx]) return;
+      categories[idx].color = inp.value;
+      // Atualiza ao vivo abas, shotbox e TODOS os eventos (novos e antigos)
+      renderCategoryTabs();
+      renderShotbox();
+      renderPlaylist();
+    });
+    inp.addEventListener('change', () => saveCategoriesToServer());
+  });
+
+  listEl.querySelectorAll('[data-cat-name]').forEach((inp) => {
+    inp.addEventListener('change', () => {
+      const idx = Number(inp.dataset.catName);
+      const val = inp.value.trim().slice(0, 40);
+      if (!categories[idx] || !val) return;
+      categories[idx].name = val;
+      saveCategoriesToServer();
+    });
+  });
+
+  listEl.querySelectorAll('[data-cat-del]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.dataset.catDel);
+      if (!categories[idx]) return;
+      const [rem] = categories.splice(idx, 1);
+      if (activeCategoryTab === rem?.id) activeCategoryTab = '__all__';
+      renderCategoriesModalList();
+      saveCategoriesToServer();
+    });
+  });
+}
+
+function initCategoriesModal() {
+  const modal = $('#rp-modal-categories');
+  if (!modal) return;
+  const close = () => { modal.style.display = 'none'; };
+  $('#rp-cats-close')?.addEventListener('click', close);
+  $('#rp-cats-done')?.addEventListener('click', async () => {
+    await saveCategoriesToServer();
+    close();
+  });
+  $('#rp-cat-add-confirm')?.addEventListener('click', async () => {
+    if (categories.length >= 99) {
+      alert('Limite máximo de 99 categorias por perfil atingido.');
+      return;
+    }
+    const nameInp = $('#rp-cat-new-name');
+    const colorInp = $('#rp-cat-new-color');
+    const name = nameInp?.value?.trim().slice(0, 40);
+    if (!name) return nameInp?.focus();
+    const idBase = name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || `cat-${categories.length + 1}`;
+    let id = idBase;
+    let n = 2;
+    while (categories.some((c) => c.id === id)) id = `${idBase}-${n++}`;
+    categories.push({ id, name, color: colorInp?.value || '#38bdf8' });
+    nameInp.value = '';
+    renderCategoriesModalList();
+    await saveCategoriesToServer();
+  });
 }
 
 window.addEventListener('load', init);

@@ -16,7 +16,7 @@ use std::io::{Read, Write};
 use std::net::{IpAddr, Ipv6Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU16, AtomicU32, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use muda::{Menu, MenuItem, MenuEvent};
@@ -26,6 +26,9 @@ use tray_icon::{TrayIconBuilder, TrayIconEvent, Icon, MouseButton, MouseButtonSt
 // processos já dentro de outro Job, ex.: iniciado por terminal/IDE).
 static SERVER_PID: AtomicU32 = AtomicU32::new(0);
 static BROWSER_PID: AtomicU32 = AtomicU32::new(0);
+// HWND exato da janela do estúdio aberta pelo launcher. Evita confundir uma aba
+// normal do navegador com a janela do app ao detectar o fechamento ou ao sair.
+static STUDIO_HWND: AtomicIsize = AtomicIsize::new(0);
 static WINDOW_WATCH_GEN: AtomicU32 = AtomicU32::new(0);
 
 const DEFAULT_PORT: u16 = 3000;
@@ -308,6 +311,7 @@ fn ensure_studio_window_visible() -> bool {
                     ShowWindow(hwnd, SW_SHOW);
                 }
                 SetForegroundWindow(hwnd);
+                STUDIO_HWND.store(hwnd as isize, Ordering::SeqCst);
                 let found = &mut *(lparam as *mut bool);
                 *found = true;
             }
@@ -327,8 +331,21 @@ fn is_studio_window_open() -> bool {
     use std::os::windows::ffi::OsStringExt;
     use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GetClassNameW, GetWindowTextW, IsWindowVisible,
+        EnumWindows, GetClassNameW, GetWindowTextW, IsWindow, IsWindowVisible,
     };
+
+    // Se já sabemos qual HWND foi aberto pelo launcher, ele manda. Assim uma aba
+    // normal do navegador com “CastDeck” no título não impede o modal de fechamento.
+    let salvo = STUDIO_HWND.load(Ordering::SeqCst);
+    if salvo != 0 {
+        let h = salvo as HWND;
+        unsafe {
+            if IsWindow(h) != 0 && IsWindowVisible(h) != 0 {
+                return true;
+            }
+        }
+        STUDIO_HWND.store(0, Ordering::SeqCst);
+    }
 
     unsafe extern "system" fn enum_cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
         if IsWindowVisible(hwnd) == 0 {
@@ -352,6 +369,7 @@ fn is_studio_window_open() -> bool {
                 .to_string_lossy()
                 .to_string();
             if title.contains("CastDeck") {
+                STUDIO_HWND.store(hwnd as isize, Ordering::SeqCst);
                 let found = &mut *(lparam as *mut bool);
                 *found = true;
                 return 0;
@@ -370,9 +388,24 @@ fn is_studio_window_open() -> bool {
 #[cfg(windows)]
 fn close_studio_windows() {
     use std::os::windows::ffi::OsStringExt;
+
+    // Fecha só a janela que o launcher abriu. Nunca mata o processo do navegador:
+    // ele pode compartilhar processo com janelas normais do usuário.
+    let salvo = STUDIO_HWND.load(Ordering::SeqCst);
+    if salvo != 0 {
+        let h = salvo as HWND;
+        unsafe {
+            if IsWindow(h) != 0 {
+                PostMessageW(h, WM_CLOSE, 0, 0);
+                STUDIO_HWND.store(0, Ordering::SeqCst);
+                return;
+            }
+        }
+        STUDIO_HWND.store(0, Ordering::SeqCst);
+    }
     use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GetClassNameW, GetWindowTextW, IsWindowVisible, PostMessageW, WM_CLOSE,
+        EnumWindows, GetClassNameW, GetWindowTextW, IsWindow, IsWindowVisible, PostMessageW, WM_CLOSE,
     };
 
     unsafe extern "system" fn enum_cb(hwnd: HWND, _lparam: LPARAM) -> BOOL {
@@ -548,7 +581,7 @@ fn spawn_server(job: &Option<job::ProcessJob>) -> Option<Child> {
 
     let current_exe = std::env::current_exe().unwrap_or_default();
     let base_dir = current_exe.parent().unwrap_or(std::path::Path::new("."));
-    
+
     let mut candidates = Vec::new();
     if let Some(embedded) = get_embedded_server_path() {
         candidates.push(embedded);
@@ -702,7 +735,7 @@ fn find_app_browser() -> Option<PathBuf> {
     None
 }
 
-fn open_studio_window(job: &Option<job::ProcessJob>, quitting: Arc<AtomicBool>) -> Option<Child> {
+fn open_studio_window(_job: &Option<job::ProcessJob>, quitting: Arc<AtomicBool>) -> Option<Child> {
     let url = studio_url();
     if let Some(browser_exe) = find_app_browser() {
         let profile_dir = get_app_dir().join("window");
@@ -729,13 +762,9 @@ fn open_studio_window(job: &Option<job::ProcessJob>, quitting: Arc<AtomicBool>) 
         if let Ok(child) = cmd.spawn() {
             let browser_pid = child.id();
             BROWSER_PID.store(browser_pid, Ordering::SeqCst);
-            #[cfg(windows)]
-            {
-                if let Some(j) = job {
-                    use std::os::windows::io::AsRawHandle;
-                    j.assign_process(child.as_raw_handle() as _);
-                }
-            }
+            // NÃO colocar o navegador no Job Object do launcher: se o Edge/Chrome
+            // compartilhar o processo com janelas normais, fechar o CastDeck mataria
+            // todas elas. A janela dedicada é fechada por HWND (close_studio_windows).
 
             // Garante visibilidade inicial e acompanha o ciclo real da janela.
             // No Edge/Chrome com instância em segundo plano, `cmd.spawn()` pode devolver controle ao
@@ -859,7 +888,8 @@ fn prompt_after_window_close(quitting: Arc<AtomicBool>) {
     #[cfg(windows)]
     {
         use windows_sys::Win32::UI::WindowsAndMessaging::{
-            MessageBoxW, IDYES, MB_DEFBUTTON2, MB_ICONQUESTION, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO,
+            MessageBoxW, IDYES, MB_DEFBUTTON2, MB_ICONQUESTION, MB_SETFOREGROUND, MB_SYSTEMMODAL,
+            MB_TOPMOST, MB_YESNO,
         };
         let texto: Vec<u16> = "A janela do CastDeck foi fechada.\n\nO CastDeck continua na bandeja do sistema para não derrubar a live.\n\nSim = encerrar o CastDeck agora\nNão = continuar na bandeja e abrir depois"
             .encode_utf16()
@@ -871,7 +901,7 @@ fn prompt_after_window_close(quitting: Arc<AtomicBool>) {
                 std::ptr::null_mut(),
                 texto.as_ptr(),
                 titulo.as_ptr(),
-                MB_YESNO | MB_ICONQUESTION | MB_TOPMOST | MB_SETFOREGROUND | MB_DEFBUTTON2,
+                MB_YESNO | MB_ICONQUESTION | MB_SYSTEMMODAL | MB_TOPMOST | MB_SETFOREGROUND | MB_DEFBUTTON2,
             )
         };
         if r == IDYES {
@@ -1025,10 +1055,10 @@ fn handle_tray_events(
             }
             "quit" => {
                 quitting.store(true, Ordering::SeqCst);
-                // Encerra janela e servidor antes de sair: sem isto o navegador/servidor
-                // podiam sobreviver e a janela parecia "reabrir" ao clicar na bandeja.
+                // Fecha só a janela do estúdio e o servidor. NÃO matar BROWSER_PID:
+                // em algumas instalações o Edge compartilha o processo com janelas normais.
                 close_studio_windows();
-                kill_pid(BROWSER_PID.swap(0, Ordering::SeqCst));
+                BROWSER_PID.store(0, Ordering::SeqCst);
                 kill_pid(SERVER_PID.swap(0, Ordering::SeqCst));
                 clear_server_pid();
                 kill_orphan_servers();

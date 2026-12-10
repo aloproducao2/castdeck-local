@@ -11685,6 +11685,22 @@ async function openAddCamera() {
   else if (pick === 'manage') cameras?.open();
 }
 
+const CASTLINK_RELEASE_API = 'https://api.github.com/repos/aloproducao2/castlink-apk/releases/latest';
+// Fallback: release atual. Ao abrir o modal, o launcher consulta a API e troca pelo APK mais recente.
+let castlinkApkUrl = 'https://github.com/aloproducao2/castlink-apk/releases/download/v2.2.0/CastLink-2.2.0.apk';
+async function refreshCastlinkApk(onUpdate) {
+  try {
+    const r = await fetch(CASTLINK_RELEASE_API, { headers: { Accept: 'application/vnd.github+json' } });
+    if (!r.ok) return;
+    const data = await r.json();
+    const asset = (data.assets || []).find((a) => /\.apk$/i.test(a.name || ''));
+    if (asset?.browser_download_url && asset.browser_download_url !== castlinkApkUrl) {
+      castlinkApkUrl = asset.browser_download_url;
+      onUpdate?.();
+    }
+  } catch { }
+}
+
 async function showRemoteCam({ mochi = false } = {}) {
   let sys = S.system;
   try {
@@ -11710,10 +11726,7 @@ async function showRemoteCam({ mochi = false } = {}) {
   const linkFor = (u) => (u ? `${base(u)}/cam/${studioId}?q=${quality}&fps=30` : '');
   const lanUrl = () => linkFor(lans[lanIndex]?.url);
   const lanHttpUrl = () => linkFor(lans[lanIndex]?.httpUrl);
-  const apkUrl = () => {
-    const baseUrl = base(sys?.tunnel?.url || lans[lanIndex]?.httpUrl || lans[lanIndex]?.url || '');
-    return baseUrl ? `${baseUrl}/downloads/CastLink-2.1.5.apk` : '';
-  };
+  const apkUrl = () => castlinkApkUrl;
   const netUrl = () => linkFor(sys.tunnel?.url);
   const netMessage = () => {
     const t = sys.tunnel || {};
@@ -11795,7 +11808,7 @@ async function showRemoteCam({ mochi = false } = {}) {
             <span class="mochi-badge">INTERNET · WEBRTC</span>
             <h4>Leve a câmera para qualquer lugar</h4>
             <p>UVC como fonte padrão, câmera traseira/frontal, IFB e tutorial guiado. Funciona em 4G/5G, outra rede ou outra cidade.</p>
-            ${apk ? `<a class="btn primary mochi-apk" href="${esc(apk)}" target="_blank" rel="noopener" download>${icons.broadcast} Baixar APK Android</a>` : ''}
+            ${apk ? `<div class="mochi-dl"><a class="btn primary mochi-apk" href="${esc(apk)}" target="_blank" rel="noopener" download>${icons.broadcast} Baixar APK Android</a><div class="mochi-dl-qr" title="Escaneie para baixar o CastLink APK"><div class="mochi-dl-code">${qrSvg(apk)}</div><small>Escaneie para baixar o APK</small></div></div>` : ''}
             <small class="mochi-note">Instale o app, escaneie o QR e coloque a câmera no palco.</small>
             <div class="mochi-steps">
               <span><b>1</b> Instale o APK</span>
@@ -11902,6 +11915,7 @@ async function showRemoteCam({ mochi = false } = {}) {
         renderToolbar();
         renderCards();
         renderLive();
+        if (mochi) refreshCastlinkApk(renderCards);
         $('#camqr-refresh', m).onclick = () => refresh(true);
         timer = setInterval(() => {
           if (!live?.isConnected) {

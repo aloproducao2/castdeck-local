@@ -24,6 +24,7 @@ import { createNews } from './news.js';
 import { initResizers } from './resize.js';
 import { createExtras } from './extras.js';
 import { createIngest } from './ingest.js';
+import { createWireless } from './wireless.js';
 import { createWidgets } from './widgets.js';
 import { createRaffle } from './raffle.js';
 import { createMessages } from './messages.js';
@@ -132,6 +133,7 @@ const onAir = createOnAir({
 }); // botões REC/LIVE, saúde dos destinos e contagem 3-2-1
 let extras; // câmeras extras, sessão automática e limpeza
 let ingest; // drones e câmeras por RTMP/SRT (MediaMTX embutido no servidor)
+let wireless; // entradas sem fio nativas (AirPlay e Android Miracast)
 let outputs; // sinais separados para OBS/vMix (páginas /out)
 let projectors; // projetor em outra tela/HDMI (janela /projector.html, sem codificar de novo)
 let switcher; // mesa de corte (modo OBS/vMix: prévia + programa)
@@ -2613,6 +2615,11 @@ async function buildStudio() {
     getIfb: () => ifb, confirmDialog,
   });
   window.__castdeck.ingest = ingest;
+  wireless = createWireless({
+    studioId, api, $, esc, toast, modal, ingest, confirmDialog,
+    onCaptureWindow: () => startScreen('screen'),
+  });
+  window.__castdeck.wireless = wireless;
   browserSources = createBrowserSources({
     S, comp, api, mixer, addVideoSource, removeSource, modal, esc, studioId, toast, saveStudio,
   });
@@ -9016,12 +9023,16 @@ function renderGcBar() {
   bar.classList.toggle('on-air', on);
   if (!$('.deck-gc', bar)) {
     bar.innerHTML = `
-      <div class="deck-sec deck-gc"><span class="deck-lbl">GC</span><div class="deck-gc-body"></div></div>
-      <div class="deck-sec deck-media" id="deck-media"><span class="deck-lbl" role="button" tabindex="0" title="Abrir o painel Playout">Playout</span><div class="deck-media-body"></div></div>
-      <div class="deck-sec deck-dsk" id="deck-dsk"></div>
-      <div class="deck-sec deck-wg" id="deck-wg"></div>
-      <div class="deck-sec deck-dir" id="deck-dir"></div>
-      <button class="btn sm deck-clear" id="deck-clear" title="Limpar tela: tira o GC/placar/widgets do ar e pausa todas as mídias">⏹<span class="deck-txt"> Limpar Tela</span></button>`;
+      <div class="deck-row deck-row-1">
+        <div class="deck-sec deck-gc"><span class="deck-lbl">GC</span><div class="deck-gc-body"></div></div>
+        <div class="deck-sec deck-dsk" id="deck-dsk"></div>
+        <button class="btn sm deck-clear" id="deck-clear" title="Limpar tela: tira o GC/placar/widgets do ar e pausa todas as mídias"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/></svg><span class="deck-txt">Limpar Tela</span></button>
+      </div>
+      <div class="deck-row deck-row-2">
+        <div class="deck-sec deck-media" id="deck-media"><span class="deck-lbl" role="button" tabindex="0" title="Abrir o painel Playout">Playout</span><div class="deck-media-body"></div></div>
+        <div class="deck-sec deck-wg" id="deck-wg"></div>
+        <div class="deck-sec deck-dir" id="deck-dir"></div>
+      </div>`;
     autoVoice?.mount(); // DIRETOR AUTO mora na barra (estúdio e mesa de corte)
     $('#deck-clear', bar).onclick = () => {
       if (S.activeBanner) toggleBanner(S.activeBanner);
@@ -9030,6 +9041,7 @@ function renderGcBar() {
       messages?.clearAir();
       sports.clearAir();
       for (const m of mediaList()) m.el.pause();
+      renderGcBar();
       toast('GC, placar e widgets fora do ar e mídias pausadas');
     };
     deckSig = null;
@@ -9049,10 +9061,16 @@ function renderGcBar() {
   try {
     const wgBox = $('#deck-wg', bar);
   if (wgBox) {
+    const wgIcons = {
+      clock: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+      weather: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.5 19H9a5 5 0 1 1 .9-9.9 6 6 0 0 1 11.4 2.4A3.5 3.5 0 0 1 17.5 19Z"/></svg>',
+      forecast: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/></svg>',
+    };
+    const wgLabels = { clock: 'Relógio', weather: 'Clima', forecast: '3 dias' };
     const items = (widgets?.deckItems?.() || []).filter((x) => /^(clock|weather|forecast)$/.test(x.id));
     wgBox.innerHTML = `<span class="deck-lbl">Tela</span><div class="deck-wg-body">${items.map((x) =>
-      `<button class="btn sm ${x.on ? 'primary' : ''}" data-wg-toggle="${esc(x.id)}" title="${x.on ? 'Tirar do PGM' : 'Pôr no PGM como overlay'}">${esc(x.label)}</button>`).join('')}
-      <button class="btn sm ghost" data-wg-open title="Abrir painel de widgets">⚙</button></div>`;
+      `<button class="btn sm ${x.on ? 'primary' : ''}" data-wg-toggle="${esc(x.id)}" title="${x.on ? 'Tirar do PGM' : 'Pôr no PGM como overlay'}">${wgIcons[x.id] || ''}<span>${esc(wgLabels[x.id] || x.label)}</span></button>`).join('')}
+      <button class="btn sm icon ghost" data-wg-open title="Abrir painel de widgets" aria-label="Abrir painel de widgets"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg></button></div>`;
     wgBox.querySelectorAll('[data-wg-toggle]').forEach((b) => {
       b.onclick = () => { widgets.deckToggle(b.dataset.wgToggle); renderGcBar(); };
     });
@@ -9073,7 +9091,7 @@ function renderGcBar() {
   ].filter(([, l]) => l.length);
   const selOn = !!gcSel && S.activeBanner === gcSel;
   $('.deck-gc-body', bar).innerHTML = `
-    <button class="btn danger sm gc-off-btn" id="gc-off" title="${on ? 'Tira o GC/banner da tela agora' : 'Nada no ar agora'}" ${on ? '' : 'disabled'}>✕<span class="deck-txt"> Tirar</span></button>
+    <button class="btn danger sm gc-off-btn" id="gc-off" title="${on ? 'Tira o GC/banner da tela agora' : 'Nada no ar agora'}" ${on ? '' : 'disabled'}><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg><span class="deck-txt">Tirar</span></button>
     ${pick.length
       ? `<div class="gc-strip-pills" role="list" aria-label="GCs cadastrados">${pick.map((b) => {
         const isOn = S.activeBanner === b.id;
@@ -9082,11 +9100,11 @@ function renderGcBar() {
           <select class="input deck-sel gc-sel" id="gc-sel" title="Escolher GC cadastrado (${pick.length})" aria-label="Escolher GC">
             ${groups.length > 1 ? groups.map(([lbl, l]) => `<optgroup label="${lbl}">${l.map(opt).join('')}</optgroup>`).join('') : pick.map(opt).join('')}
           </select>
-          <button class="btn sm ${selOn ? 'onair' : 'primary'}" id="gc-go" title="${selOn ? 'Este GC já está no ar (clique para tirar)' : 'Mandar o GC escolhido para a tela'}">${selOn ? '● No ar' : '▶ Mandar'}</button>`
+          <button class="btn sm ${selOn ? 'onair' : 'primary'}" id="gc-go" title="${selOn ? 'Este GC já está no ar (clique para tirar)' : 'Mandar o GC escolhido para a tela'}">${selOn ? '<svg width="8" height="8" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><circle cx="6" cy="6" r="5"/></svg><span>No ar</span>' : '<svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg><span>Mandar</span>'}</button>`
       // Texto curto: a frase inteira era cortada pelo deck a 1366 px; a instrução vive no title.
       : '<span class="hint deck-empty" title="Sem GCs cadastrados — cadastre em Grafismo ou use ＋">Sem GCs cadastrados</span>'
     }
-    <button class="btn sm icon" id="gc-quick" title="Banner rápido: escreva e mande na hora">＋</button>`;
+    <button class="btn sm icon" id="gc-quick" title="Banner rápido: escreva e mande na hora" aria-label="Banner rápido"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg></button>`;
   $('#gc-off', bar)?.addEventListener('click', () => S.activeBanner && toggleBanner(S.activeBanner));
   $$('.gc-pill[data-gc-pill]', bar).forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -9153,7 +9171,7 @@ function tickDeck() {
          <span class="dm-time" id="dm-time">0:00</span>
          <input type="range" class="dm-vol" id="dm-vol" min="0" max="1" step="0.01" orient="vertical" title="Volume">
          <button class="btn sm" id="dm-stage" title="Colocar/tirar do palco"></button>`
-      : `<span class="hint deck-empty">Nenhum vídeo ou áudio</span><button class="btn sm" id="dm-add" title="Adicionar vídeos, áudios ou imagens">＋ Adicionar</button>`;
+      : `<span class="hint deck-empty">Nenhum vídeo ou áudio</span><button class="btn sm" id="dm-add" title="Adicionar vídeos, áudios ou imagens"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg><span>Adicionar</span></button>`;
     if (!list.length) {
       $('#dm-add', box).onclick = () => openMediaAdd();
       return;
@@ -11605,6 +11623,8 @@ async function openAddCamera() {
           ${CAN_SHARE_SCREEN ? `<button class="addcam-opt" data-pick="screen"><span class="addcam-ico">${icons.screen}</span><span class="addcam-info"><strong>Compartilhar tela</strong><small>Tela inteira, janela ou aba do navegador.</small></span><span class="addcam-arrow">${icons.arrowRight}</span></button>` : ''}
           ${S.system.platform === 'android' ? '' : `<button class="addcam-opt" data-pick="browser"><span class="addcam-ico">${icons.display}</span><span class="addcam-info"><strong>Página web</strong><small>Painel, placar, YouTube ou dashboard como fonte.</small></span><span class="addcam-arrow">${icons.arrowRight}</span></button>`}
           <button class="addcam-opt addcam-ndi" data-pick="ndi"><span class="addcam-ico">${icons.ndi}</span><span class="addcam-info"><strong>Fonte NDI</strong><small>Recebe NDI de outro PC, câmera ou encoder.</small></span><span class="addcam-badge">NDI</span></button>
+          ${S.system.platform === 'android' ? '' : `<button class="addcam-opt" data-pick="airplay"><span class="addcam-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 17H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-1"/><polygon points="12 15 17 21 7 21 12 15"/></svg></span><span class="addcam-info"><strong>AirPlay (iPhone, iPad, Mac)</strong><small>Espelha com áudio, nome próprio e senha opcional.</small></span><span class="addcam-badge">AirPlay</span></button>`}
+          ${S.system.platform === 'android' ? '' : `<button class="addcam-opt" data-pick="miracast"><span class="addcam-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/><path d="M7 10a5 5 0 0 1 5-5"/><path d="M7 13a8 8 0 0 1 8-8"/></svg></span><span class="addcam-info"><strong>Android (Miracast)</strong><small>Espelha tela e áudio sem instalar aplicativo.</small></span><span class="addcam-badge">Miracast</span></button>`}
         </div>
       </section>
     </div>
@@ -11659,6 +11679,8 @@ async function openAddCamera() {
   else if (pick === 'ingest') ingest?.openPanel();
   else if (pick === 'browser') browserSources?.openDialog();
   else if (pick === 'ndi') { openSideTab('ndi'); renderNdiPanel(); }
+  else if (pick === 'airplay') wireless?.openAirPlayModal();
+  else if (pick === 'miracast') wireless?.openMiracastModal();
   else if (pick === 'autoframe') autoFrame?.openDialog();
   else if (pick === 'manage') cameras?.open();
 }

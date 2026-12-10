@@ -745,10 +745,12 @@ await asyncTest('11. Central de Transição Preview ➜ PGM (Take Cut & Live Mir
   assert.ok(html.includes('id="rp-pvw-mirror-badge"'), 'HTML deve conter badge de sinal NO AR (PGM LINK)');
   assert.ok(html.includes('id="rp-btn-swap"'), 'HTML deve conter botão de SWAP');
 
-  // 11.4 Ícones Vetoriais Proprietários SVG com alto contraste (sem emojis soltos)
+  // 11.4 Ícones Vetoriais Proprietários SVG com alto contraste (sem emojis soltos) e categorias do Shotbox
+  const replaySrvJs = await fs.readFile(path.join(ROOT, 'server', 'replay.js'), 'utf-8');
   assert.ok(html.includes('<svg'), 'Console deve conter SVGs vetoriais profissionais');
   assert.ok(html.includes('viewBox="0 0 24 24"'), 'SVGs devem conter viewBox de precisão');
-  assert.ok(html.includes('tag-gol') && html.includes('tag-falta') && html.includes('tag-penalti'), 'Shotbox deve ter estilização para cada categoria de lance');
+  assert.ok(html.includes('id="rp-shotbox-grid"'), 'HTML deve conter grade dinâmica do Shotbox');
+  assert.ok(replaySrvJs.includes("'gol'") && replaySrvJs.includes("'falta'") && replaySrvJs.includes("'penalti'"), 'Categorias padrão do Shotbox devem existir no ReplayStore');
 
   engine.unregisterConsole(win);
 });
@@ -923,13 +925,13 @@ await asyncTest('14. Buffer circular nunca excede o limite e CSS do console bala
   assert.ok(engine.getStats().chunks * big.size <= bytesCap + big.size * 2, 'teto em MB deve ser respeitado');
   engine.unregisterConsole(win);
 
-  // 14.4 CSS: chaves balanceadas no <style> (um @media aberto engolia o CSS do modal)
-  const html = await fs.readFile(path.join(ROOT, 'public', 'replay.html'), 'utf-8');
-  const css = html.match(/<style>([\s\S]*?)<\/style>/)[1].replace(/\/\*[\s\S]*?\*\//g, '');
+  // 14.4 CSS: chaves balanceadas no replay-console.css
+  const replayCss = await fs.readFile(path.join(ROOT, 'public', 'css', 'replay-console.css'), 'utf-8');
+  const css = replayCss.replace(/\/\*[\s\S]*?\*\//g, '');
   const open = (css.match(/\{/g) || []).length;
   const close = (css.match(/\}/g) || []).length;
   assert.equal(open, close, `chaves do CSS desbalanceadas: { ${open} vs } ${close}`);
-  assert.ok(html.includes('flex-wrap: wrap') && html.includes('safe center'), 'regras anti-corte devem existir');
+  assert.ok(replayCss.includes('flex-wrap: wrap') && replayCss.includes('safe center'), 'regras anti-corte devem existir');
 });
 
 // 15. Parada no Mark OUT e auto-retorno ao vivo via onEnded
@@ -1018,8 +1020,8 @@ await asyncTest('16. Banner no topo, proteção contra corrupção e REC JOGO se
   const compJs = await fs.readFile(path.join(ROOT, 'public', 'js', 'studio', 'compositor.js'), 'utf-8');
   assert.ok(compJs.includes('const x = vertical ? 14 : 18;') && compJs.includes('const y = vertical ? 24 : 14;'), 'drawReplayBug deve posicionar a tag no canto superior esquerdo compacto');
 
-  const replayHtml = await fs.readFile(path.join(ROOT, 'public', 'replay.html'), 'utf-8');
-  assert.ok(replayHtml.includes('top: 10px') && replayHtml.includes('left: 12px'), 'badge .bc-onair-replay-bug deve ficar no canto superior esquerdo');
+  const replayCssBug = await fs.readFile(path.join(ROOT, 'public', 'css', 'replay-console.css'), 'utf-8');
+  assert.ok(replayCssBug.includes('top: 10px; left: 12px') || (replayCssBug.includes('top: 10px') && replayCssBug.includes('left: 12px')), 'badge .bc-onair-replay-bug deve ficar no canto superior esquerdo');
 
   // 16.3 Versão mobile / Android não deve mostrar o painel / botão de replay
   const studioJs = await fs.readFile(path.join(ROOT, 'public', 'js', 'studio', 'studio.js'), 'utf-8');
@@ -1071,9 +1073,10 @@ await asyncTest('17. Botão dedicado do modo buffer (startBuffer, stopBuffer, to
 
   // 17.2 Botão na interface HTML e estilização CSS
   const replayHtml = await fs.readFile(path.join(ROOT, 'public', 'replay.html'), 'utf-8');
+  const replayCssBuf = await fs.readFile(path.join(ROOT, 'public', 'css', 'replay-console.css'), 'utf-8');
   assert.ok(replayHtml.includes('id="rp-btn-buffer-toggle"'), 'replay.html deve conter botão #rp-btn-buffer-toggle');
-  assert.ok(replayHtml.includes('.bc-hdr-btn.buffer-active'), 'replay.html deve conter estilo para buffer-active');
-  assert.ok(replayHtml.includes('.bc-hdr-btn.buffer-idle'), 'replay.html deve conter estilo para buffer-idle');
+  assert.ok(replayCssBuf.includes('.bc-hdr-btn.buffer-active'), 'replay-console.css deve conter estilo para buffer-active');
+  assert.ok(replayCssBuf.includes('.bc-hdr-btn.buffer-idle'), 'replay-console.css deve conter estilo para buffer-idle');
 
   // 17.3 Evento de clique e atalho de teclado no replay.js
   const replayJs = await fs.readFile(path.join(ROOT, 'public', 'js', 'replay.js'), 'utf-8');

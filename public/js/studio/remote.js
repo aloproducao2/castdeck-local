@@ -426,6 +426,13 @@ export function createRemote({ S, comp, mixer, getSig, studioId, getSwitcher, ge
         if (getReplay?.()?.isPlayoutOnAir?.()) getReplay?.().setPlayoutSpeed?.(replaySpeed);
         return;
       }
+      case 'replay-play-clip': {
+        const eng = getReplay?.();
+        if (!eng || !c.url) return;
+        const spd = Math.max(0.05, Math.min(2, Number(c.speed) || replaySpeed || 0.5));
+        eng.playoutReplay?.({ url: String(c.url), speed: spd, currentTime: Number(c.markIn) || 0, audioRoute: 'pgm', audioVolume: 0.8, wipe: true });
+        return;
+      }
       case 'mute-all': {
         for (const a of mixer.sources.values()) {
           if (a.stageKey === 'replay:out') continue;

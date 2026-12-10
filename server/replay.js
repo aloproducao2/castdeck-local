@@ -11,6 +11,73 @@ import path from 'node:path';
 // valor > 0, então um config antigo podia pedir 5 s ou 1000 s e o console mostrava outra coisa.
 const clampBufferSecs = (v) => Math.max(10, Math.min(180, Math.round(Number(v) || 45)));
 
+export const MAX_REPLAY_CATEGORIES = 99;
+export const DEFAULT_REPLAY_CATEGORIES = [
+  { id: 'gol', name: 'GOL', color: '#22c55e' },
+  { id: 'falta', name: 'FALTA', color: '#f59e0b' },
+  { id: 'cartao', name: 'CARTÃO', color: '#eab308' },
+  { id: 'vermelho', name: 'VERMELHO', color: '#ef4444' },
+  { id: 'penalti', name: 'PÊNALTI', color: '#a855f7' },
+  { id: 'var', name: 'VAR', color: '#38bdf8' },
+  { id: 'defesa', name: 'DEFESA', color: '#14b8a6' },
+  { id: 'trave', name: 'TRAVE', color: '#f97316' },
+];
+
+const CATEGORY_PALETTE = [
+  '#22c55e', '#38bdf8', '#f59e0b', '#ef4444', '#a855f7', '#14b8a6', '#f97316', '#eab308',
+  '#3b82f6', '#ec4899', '#84cc16', '#06b6d4', '#f43f5e', '#8b5cf6', '#10b981', '#fb923c',
+];
+
+function sanitizeId(raw, fallback = 'item') {
+  const clean = String(raw || '').trim().toLowerCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48);
+  return clean || fallback;
+}
+
+function normalizeColor(c, idx = 0) {
+  const s = String(c || '').trim();
+  if (/^#[0-9a-fA-F]{6}$/.test(s)) return s.toLowerCase();
+  if (/^#[0-9a-fA-F]{3}$/.test(s)) {
+    return `#${s[1]}${s[1]}${s[2]}${s[2]}${s[3]}${s[3]}`.toLowerCase();
+  }
+  return CATEGORY_PALETTE[idx % CATEGORY_PALETTE.length];
+}
+
+function normalizeCategories(list) {
+  if (!Array.isArray(list)) return DEFAULT_REPLAY_CATEGORIES.map((c) => ({ ...c }));
+  const seen = new Set();
+  const out = [];
+  for (let i = 0; i < list.length && out.length < MAX_REPLAY_CATEGORIES; i++) {
+    const raw = list[i];
+    if (!raw || typeof raw !== 'object') continue;
+    const name = String(raw.name || '').trim().slice(0, 40);
+    if (!name) continue;
+    let id = sanitizeId(raw.id || name, `cat-${i + 1}`);
+    if (seen.has(id)) id = `${id}-${out.length + 1}`;
+    seen.add(id);
+    out.push({ id, name, color: normalizeColor(raw.color, i) });
+  }
+  return out;
+}
+
+function normalizeLists(list) {
+  if (!Array.isArray(list) || !list.length) return [{ id: 'main', name: 'Lista Principal' }];
+  const seen = new Set();
+  const out = [];
+  for (let i = 0; i < list.length && out.length < 32; i++) {
+    const raw = list[i];
+    if (!raw || typeof raw !== 'object') continue;
+    const name = String(raw.name || '').trim().slice(0, 40);
+    if (!name) continue;
+    let id = sanitizeId(raw.id || name, `lista-${i + 1}`);
+    if (seen.has(id)) id = `${id}-${out.length + 1}`;
+    seen.add(id);
+    out.push({ id, name });
+  }
+  return out.length ? out : [{ id: 'main', name: 'Lista Principal' }];
+}
+
 export class ReplayStore {
   constructor({ recordingsDir, ffmpegInfo, dataDir }) {
     this._getRecordingsDir = typeof recordingsDir === 'function' ? recordingsDir : () => recordingsDir;
@@ -18,7 +85,9 @@ export class ReplayStore {
     this._ffmpegInfo = ffmpegInfo;
     this.maxDiskMb = 2048; // Limite padrão de 2 GB (0 = sem limite, até encher o disco)
     this.maxBufferSecs = 45; // Buffer padrão de 45 segundos
-    this.customReplayDir = null; // Diretório escolhido pelo usuário
+    this.customReplayDir = null; // Diretório base escolhido pelo usuário
+    this.activeProfileId = 'default';
+    this.profiles = [{ id: 'default', name: 'Jogo Padrão', customDir: null, createdAt: Date.now() }];
     this.activeMatchSession = null; // Sessão de gravação contínua de jogo de futebol
     this.loadConfig();
   }
@@ -30,6 +99,27 @@ export class ReplayStore {
     return path.join(this._dataDir, 'replay-config.json');
   }
 
+  ensureProfilesValid() {
+    if (!Array.isArray(this.profiles)) this.profiles = [];
+    const byId = new Map();
+    for (const p of this.profiles) {
+      if (!p || typeof p !== 'object') continue;
+      const id = sanitizeId(p.id || p.name, '');
+      if (!id || byId.has(id)) continue;
+      byId.set(id, {
+        id,
+        name: String(p.name || 'Jogo').trim().slice(0, 60) || 'Jogo',
+        customDir: typeof p.customDir === 'string' && p.customDir.trim() ? path.resolve(p.customDir.trim()) : null,
+        createdAt: Number(p.createdAt) || Date.now(),
+      });
+    }
+    if (!byId.has('default')) {
+      byId.set('default', { id: 'default', name: 'Jogo Padrão', customDir: null, createdAt: Date.now() });
+    }
+    this.profiles = [...byId.values()];
+    if (!byId.has(this.activeProfileId)) this.activeProfileId = 'default';
+  }
+
   loadConfig() {
     try {
       if (fs.existsSync(this.configPath)) {
@@ -38,8 +128,27 @@ export class ReplayStore {
         if (typeof cfg.maxDiskMb === 'number' && cfg.maxDiskMb >= 0) this.maxDiskMb = cfg.maxDiskMb;
         if (typeof cfg.maxBufferSecs === 'number' && cfg.maxBufferSecs > 0) this.maxBufferSecs = clampBufferSecs(cfg.maxBufferSecs);
         if (typeof cfg.customReplayDir === 'string') this.customReplayDir = cfg.customReplayDir.trim() || null;
+        if (Array.isArray(cfg.profiles)) this.profiles = cfg.profiles;
+        if (typeof cfg.activeProfileId === 'string' && cfg.activeProfileId.trim()) this.activeProfileId = cfg.activeProfileId.trim();
       }
     } catch {}
+    this.ensureProfilesValid();
+  }
+
+  async writeConfigFile() {
+    this.ensureProfilesValid();
+    try {
+      await fsp.writeFile(this.configPath, JSON.stringify({
+        maxDiskMb: this.maxDiskMb,
+        maxBufferSecs: this.maxBufferSecs,
+        customReplayDir: this.customReplayDir,
+        activeProfileId: this.activeProfileId,
+        profiles: this.profiles,
+        updatedAt: Date.now(),
+      }, null, 2), 'utf-8');
+    } catch (err) {
+      console.warn('[replay] Falha ao persistir configuração:', err.message);
+    }
   }
 
   async saveConfig(cfg = {}) {
@@ -51,16 +160,7 @@ export class ReplayStore {
     } else if (cfg.customReplayDir === null) {
       this.customReplayDir = null;
     }
-    try {
-      await fsp.writeFile(this.configPath, JSON.stringify({
-        maxDiskMb: this.maxDiskMb,
-        maxBufferSecs: this.maxBufferSecs,
-        customReplayDir: this.customReplayDir,
-        updatedAt: Date.now(),
-      }, null, 2), 'utf-8');
-    } catch (err) {
-      console.warn('[replay] Falha ao persistir configuração:', err.message);
-    }
+    await this.writeConfigFile();
     // Garante que o diretório configurado existe
     try {
       if (!fs.existsSync(this.dir)) fs.mkdirSync(this.dir, { recursive: true });
@@ -74,12 +174,203 @@ export class ReplayStore {
     return path.join(this._getRecordingsDir(), 'replays');
   }
 
+  get baseDir() {
+    return this.customReplayDir ? path.resolve(this.customReplayDir) : this.defaultDir;
+  }
+
+  getActiveProfileMeta() {
+    this.ensureProfilesValid();
+    return this.profiles.find((p) => p.id === this.activeProfileId) || this.profiles[0];
+  }
+
+  resolveProfileDir(profileMeta) {
+    if (!profileMeta || profileMeta.id === 'default') {
+      return profileMeta?.customDir ? path.resolve(profileMeta.customDir) : this.baseDir;
+    }
+    return profileMeta.customDir
+      ? path.resolve(profileMeta.customDir)
+      : path.join(this.baseDir, 'profiles', profileMeta.id);
+  }
+
   get dir() {
-    const d = this.customReplayDir ? path.resolve(this.customReplayDir) : this.defaultDir;
+    const d = this.resolveProfileDir(this.getActiveProfileMeta());
     try {
       if (!fs.existsSync(d)) fs.mkdirSync(d, { recursive: true });
     } catch {}
     return d;
+  }
+
+  getProfileDataFile(profileId = this.activeProfileId) {
+    const meta = this.profiles.find((p) => p.id === profileId) || this.getActiveProfileMeta();
+    return path.join(this.resolveProfileDir(meta), 'profile.json');
+  }
+
+  async loadProfileData(profileId = this.activeProfileId) {
+    const meta = this.profiles.find((p) => p.id === profileId) || this.getActiveProfileMeta();
+    const pDir = this.resolveProfileDir(meta);
+    try {
+      if (!fs.existsSync(pDir)) fs.mkdirSync(pDir, { recursive: true });
+    } catch {}
+    const fp = path.join(pDir, 'profile.json');
+    try {
+      if (fs.existsSync(fp)) {
+        const parsed = JSON.parse(await fsp.readFile(fp, 'utf-8'));
+        const lists = normalizeLists(parsed.lists);
+        const activeListId = lists.some((l) => l.id === parsed.activeListId) ? parsed.activeListId : lists[0].id;
+        return {
+          id: meta.id,
+          name: meta.name,
+          dir: pDir,
+          categories: normalizeCategories(parsed.categories),
+          lists,
+          activeListId,
+          updatedAt: Number(parsed.updatedAt) || Date.now(),
+        };
+      }
+    } catch {}
+    const fresh = {
+      id: meta.id,
+      name: meta.name,
+      dir: pDir,
+      categories: DEFAULT_REPLAY_CATEGORIES.map((c) => ({ ...c })),
+      lists: [{ id: 'main', name: 'Lista Principal' }],
+      activeListId: 'main',
+      updatedAt: Date.now(),
+    };
+    await fsp.writeFile(fp, JSON.stringify({
+      id: fresh.id,
+      name: fresh.name,
+      categories: fresh.categories,
+      lists: fresh.lists,
+      activeListId: fresh.activeListId,
+      updatedAt: fresh.updatedAt,
+    }, null, 2), 'utf-8').catch(() => {});
+    return fresh;
+  }
+
+  async saveProfileData(patch = {}, profileId = this.activeProfileId) {
+    const current = await this.loadProfileData(profileId);
+    const categories = patch.categories !== undefined ? normalizeCategories(patch.categories) : current.categories;
+    const lists = patch.lists !== undefined ? normalizeLists(patch.lists) : current.lists;
+    const activeListId = lists.some((l) => l.id === (patch.activeListId ?? current.activeListId))
+      ? (patch.activeListId ?? current.activeListId)
+      : lists[0].id;
+    const next = {
+      id: current.id,
+      name: patch.name ? String(patch.name).trim().slice(0, 60) : current.name,
+      categories,
+      lists,
+      activeListId,
+      updatedAt: Date.now(),
+    };
+    const fp = this.getProfileDataFile(current.id);
+    await fsp.mkdir(path.dirname(fp), { recursive: true }).catch(() => {});
+    await fsp.writeFile(fp, JSON.stringify(next, null, 2), 'utf-8');
+    return { ...next, dir: path.dirname(fp) };
+  }
+
+  async listProfiles() {
+    this.ensureProfilesValid();
+    const out = [];
+    for (const p of this.profiles) {
+      const pDir = this.resolveProfileDir(p);
+      let clipCount = 0;
+      let catCount = DEFAULT_REPLAY_CATEGORIES.length;
+      try {
+        const files = await fsp.readdir(pDir).catch(() => []);
+        clipCount = files.filter((f) => f.endsWith('.json') && f !== 'replay-config.json' && f !== 'profile.json').length;
+        if (files.includes('profile.json')) {
+          const pd = JSON.parse(await fsp.readFile(path.join(pDir, 'profile.json'), 'utf-8'));
+          if (Array.isArray(pd.categories)) catCount = Math.min(MAX_REPLAY_CATEGORIES, pd.categories.length);
+        }
+      } catch {}
+      out.push({
+        id: p.id,
+        name: p.name,
+        customDir: p.customDir,
+        dir: pDir,
+        createdAt: p.createdAt,
+        active: p.id === this.activeProfileId,
+        clipCount,
+        categoryCount: catCount,
+      });
+    }
+    return { activeProfileId: this.activeProfileId, profiles: out };
+  }
+
+  async createProfile({ name, customDir = null, copyCategoriesFrom = null } = {}) {
+    this.ensureProfilesValid();
+    const cleanName = String(name || '').trim().slice(0, 60) || `Jogo ${this.profiles.length + 1}`;
+    const baseSlug = sanitizeId(cleanName, 'jogo');
+    let id = baseSlug;
+    let n = 2;
+    while (this.profiles.some((p) => p.id === id)) id = `${baseSlug}-${n++}`;
+    const resolvedCustom = typeof customDir === 'string' && customDir.trim() ? path.resolve(customDir.trim()) : null;
+    const entry = { id, name: cleanName, customDir: resolvedCustom, createdAt: Date.now() };
+    let seedCats = DEFAULT_REPLAY_CATEGORIES.map((c) => ({ ...c }));
+    if (copyCategoriesFrom) {
+      try {
+        const src = await this.loadProfileData(copyCategoriesFrom);
+        if (Array.isArray(src.categories) && src.categories.length) seedCats = src.categories;
+      } catch {}
+    }
+    this.profiles.push(entry);
+    this.activeProfileId = id;
+    await this.writeConfigFile();
+    const data = await this.saveProfileData({ name: cleanName, categories: seedCats, lists: [{ id: 'main', name: 'Lista Principal' }], activeListId: 'main' }, id);
+    return { ok: true, profile: { ...entry, dir: data.dir, active: true }, data };
+  }
+
+  async selectProfile(id) {
+    if (this.activeMatchSession) {
+      throw new Error('Encerre a gravação de partida antes de trocar de perfil de jogo.');
+    }
+    this.ensureProfilesValid();
+    const target = this.profiles.find((p) => p.id === id);
+    if (!target) return null;
+    this.activeProfileId = target.id;
+    await this.writeConfigFile();
+    const data = await this.loadProfileData(target.id);
+    const clips = await this.listClips();
+    const storage = await this.getStorageUsage();
+    return { ok: true, activeProfileId: target.id, profile: { ...target, dir: data.dir, active: true }, data, clips, storage };
+  }
+
+  async updateProfile(id, { name, customDir } = {}) {
+    this.ensureProfilesValid();
+    const target = this.profiles.find((p) => p.id === id);
+    if (!target) return null;
+    if (typeof name === 'string' && name.trim()) {
+      target.name = name.trim().slice(0, 60);
+    }
+    if (customDir !== undefined) {
+      if (this.activeMatchSession && target.id === this.activeProfileId) {
+        throw new Error('Encerre a gravação de partida antes de alterar a pasta do perfil.');
+      }
+      target.customDir = typeof customDir === 'string' && customDir.trim() ? path.resolve(customDir.trim()) : null;
+    }
+    await this.writeConfigFile();
+    const data = await this.saveProfileData({ name: target.name }, target.id);
+    return { ok: true, profile: { ...target, dir: data.dir, active: target.id === this.activeProfileId }, data };
+  }
+
+  async deleteProfile(id) {
+    if (id === 'default') return { ok: false, error: 'O perfil padrão não pode ser excluído.' };
+    if (this.activeMatchSession && id === this.activeProfileId) {
+      return { ok: false, error: 'Encerre a gravação de partida antes de excluir este perfil.' };
+    }
+    this.ensureProfilesValid();
+    const idx = this.profiles.findIndex((p) => p.id === id);
+    if (idx < 0) return { ok: false, error: 'Perfil não encontrado.' };
+    this.profiles.splice(idx, 1);
+    if (this.activeProfileId === id) this.activeProfileId = 'default';
+    await this.writeConfigFile();
+    return { ok: true, activeProfileId: this.activeProfileId };
+  }
+
+  async saveCategories(categories) {
+    const updated = await this.saveProfileData({ categories }, this.activeProfileId);
+    return { ok: true, categories: updated.categories, maxCategories: MAX_REPLAY_CATEGORIES };
   }
 
   get ffmpegPath() {
@@ -112,8 +403,8 @@ export class ReplayStore {
     let usedBytes = 0;
     let clipCount = 0;
 
-    // Só arquivos de clipe entram na conta: configuração e temporários de remux não são mídia.
-    const isClipJson = (f) => f.endsWith('.json') && f !== 'replay-config.json';
+    // Só arquivos de clipe entram na conta: configuração, perfil e temporários de remux não são mídia.
+    const isClipJson = (f) => f.endsWith('.json') && f !== 'replay-config.json' && f !== 'profile.json';
     const isClipMedia = (f) => /\.(webm|mp4)$/i.test(f) && !f.endsWith('.remux.webm');
     for (const f of files) {
       if (isClipJson(f)) clipCount++;
@@ -158,7 +449,8 @@ export class ReplayStore {
       maxBufferSecs: this.maxBufferSecs,
       replayDir: this.dir,
       defaultDir: this.defaultDir,
-      isCustomDir: Boolean(this.customReplayDir && path.resolve(this.customReplayDir) !== path.resolve(this.defaultDir)),
+      activeProfileId: this.activeProfileId,
+      isCustomDir: Boolean((this.getActiveProfileMeta()?.customDir || this.customReplayDir) && path.resolve(this.dir) !== path.resolve(this.defaultDir)),
     };
   }
 
@@ -251,11 +543,16 @@ export class ReplayStore {
 
     await fsp.writeFile(webmFile, buffer);
 
-    // Salva metadados do clipe (duração, velocidade, tag, ângulo)
+    // Salva metadados do clipe (duração, velocidade, categorias, ângulo)
+    const categoryIds = Array.isArray(metadata.categoryIds)
+      ? [...new Set(metadata.categoryIds.map((x) => String(x || '').trim()).filter(Boolean))]
+      : [];
     const meta = {
       id,
       title: metadata.title || 'Lance Gravado',
-      tag: metadata.tag || 'LANCE',
+      tag: metadata.tag !== undefined ? String(metadata.tag || '') : (categoryIds.length ? '' : 'LANCE'),
+      categoryIds,
+      listId: metadata.listId ? String(metadata.listId) : 'main',
       duration: metadata.duration || 10,
       speed: metadata.speed || 0.5,
       sourceId: metadata.sourceId || 'pgm',
@@ -637,14 +934,30 @@ export class ReplayStore {
 
   async listClips() {
     const files = await fsp.readdir(this.dir).catch(() => []);
-    const jsonFiles = files.filter((f) => f.endsWith('.json') && f !== 'replay-config.json');
+    const jsonFiles = files.filter((f) => f.endsWith('.json') && f !== 'replay-config.json' && f !== 'profile.json');
     const list = [];
+    let catsByName = null;
+    if (files.includes('profile.json')) {
+      try {
+        const pd = JSON.parse(await fsp.readFile(path.join(this.dir, 'profile.json'), 'utf-8'));
+        if (Array.isArray(pd.categories)) {
+          catsByName = new Map(pd.categories.map((c) => [String(c.name || '').toUpperCase(), c.id]));
+        }
+      } catch {}
+    }
+    if (!catsByName) {
+      catsByName = new Map(DEFAULT_REPLAY_CATEGORIES.map((c) => [c.name.toUpperCase(), c.id]));
+    }
 
     for (const jf of jsonFiles) {
       try {
         const content = await fsp.readFile(path.join(this.dir, jf), 'utf-8');
         const meta = JSON.parse(content);
         if (!meta?.id) continue; // configuração/arquivo estranho não é clipe
+        if (!Array.isArray(meta.categoryIds)) {
+          const guess = meta.tag ? catsByName.get(String(meta.tag).trim().toUpperCase()) : null;
+          meta.categoryIds = guess ? [guess] : [];
+        }
         try {
           if (files.includes(`${meta.id}.jpg`)) meta.thumbUrl = `/api/replay/thumb/${encodeURIComponent(meta.id)}`;
         } catch {}
@@ -657,7 +970,7 @@ export class ReplayStore {
     return list;
   }
 
-  // Atualiza metadados editáveis do clipe (título). Não mexe no arquivo de vídeo.
+  // Atualiza metadados editáveis do clipe (título, categorias, velocidade, lista, marcas). Não mexe no arquivo de vídeo.
   async updateClip(id, patch = {}) {
     const safeId = String(id || '').replace(/[^\w.-]/g, '');
     if (!safeId) return null;
@@ -665,11 +978,65 @@ export class ReplayStore {
     try {
       const meta = JSON.parse(await fsp.readFile(jsonFile, 'utf-8'));
       if (typeof patch.title === 'string' && patch.title.trim()) meta.title = patch.title.trim().slice(0, 120);
+      if (typeof patch.tag === 'string') meta.tag = patch.tag.trim().slice(0, 40);
+      if (Array.isArray(patch.categoryIds)) {
+        meta.categoryIds = [...new Set(patch.categoryIds.map((x) => String(x || '').trim()).filter(Boolean))];
+      }
+      if (typeof patch.speed === 'number' && Number.isFinite(patch.speed)) {
+        meta.speed = Math.max(0.05, Math.min(2.0, patch.speed));
+      }
+      if (typeof patch.listId === 'string' && patch.listId.trim()) meta.listId = patch.listId.trim().slice(0, 48);
+      if (patch.markIn === null || (typeof patch.markIn === 'number' && Number.isFinite(patch.markIn))) meta.markIn = patch.markIn;
+      if (patch.markOut === null || (typeof patch.markOut === 'number' && Number.isFinite(patch.markOut))) meta.markOut = patch.markOut;
       await fsp.writeFile(jsonFile, JSON.stringify(meta, null, 2), 'utf-8');
       return meta;
     } catch {
       return null;
     }
+  }
+
+  // Remove clipes duplicados na pasta do perfil ativo (preserva o mais antigo e mescla categorias).
+  async dedupeClips() {
+    const clips = await this.listClips();
+    const asc = [...clips].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+    const sizeOf = async (id) => {
+      try { return (await fsp.stat(path.join(this.dir, `${id}.webm`))).size; } catch { return 0; }
+    };
+    const sizes = new Map();
+    for (const c of asc) sizes.set(c.id, await sizeOf(c.id));
+
+    const kept = [];
+    const removedIds = [];
+    for (const c of asc) {
+      if (c.isContinuousMatch || c.inProgress) { kept.push(c); continue; }
+      const cSize = sizes.get(c.id) || 0;
+      const cIn = Number.isFinite(c.markIn) ? c.markIn : 0;
+      const cOut = Number.isFinite(c.markOut) ? c.markOut : (c.duration || 0);
+      const match = kept.find((k) => {
+        if (k.isContinuousMatch || k.inProgress) return false;
+        if ((k.sourceId || 'pgm') !== (c.sourceId || 'pgm')) return false;
+        const kIn = Number.isFinite(k.markIn) ? k.markIn : 0;
+        const kOut = Number.isFinite(k.markOut) ? k.markOut : (k.duration || 0);
+        const sameDur = Math.abs((k.duration || 0) - (c.duration || 0)) <= 0.6;
+        const sameMarks = Math.abs(kIn - cIn) <= 0.6 && Math.abs(kOut - cOut) <= 0.6;
+        const closeTime = Math.abs((k.createdAt || 0) - (c.createdAt || 0)) <= 4500;
+        const kSize = sizes.get(k.id) || 0;
+        const sameBytes = cSize > 0 && kSize === cSize && sameDur;
+        return sameBytes || (sameDur && sameMarks && closeTime);
+      });
+      if (match) {
+        const mergedCats = [...new Set([...(match.categoryIds || []), ...(c.categoryIds || [])])];
+        if (mergedCats.length !== (match.categoryIds || []).length) {
+          match.categoryIds = mergedCats;
+          await this.updateClip(match.id, { categoryIds: mergedCats });
+        }
+        await this.deleteClip(c.id);
+        removedIds.push(c.id);
+      } else {
+        kept.push(c);
+      }
+    }
+    return { ok: true, removed: removedIds.length, kept: kept.length, removedIds };
   }
 
   async deleteClip(id) {

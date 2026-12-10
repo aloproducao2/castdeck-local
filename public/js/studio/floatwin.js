@@ -53,7 +53,8 @@ export function createFloatWins({ $, $$, tabs, renderTab, onDock, onOpen, toast 
     // Dimensões e posicionamento da janela no monitor
     const W = window.screen.availWidth || 1920;
     const H = window.screen.availHeight || 1080;
-    const w = Math.min(Math.max(saved[tab]?.w || 480, 340), W);
+    const defaultW = tab === 'audio' ? 880 : 480;
+    const w = Math.min(Math.max(saved[tab]?.w || defaultW, 340), W);
     const h = Math.min(Math.max(saved[tab]?.h || 680, 280), H);
     const x = Math.min(Math.max(saved[tab]?.x ?? (window.screenX + window.outerWidth - w - 24), 0), W - 60);
     const y = Math.min(Math.max(saved[tab]?.y ?? (window.screenY + 40), 0), H - 60);

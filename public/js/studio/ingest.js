@@ -90,9 +90,14 @@ export function createIngest(ctx) {
         const at = stream.getAudioTracks()[0];
         if (!at || c.audioTrack === at) return;
         c.audioTrack = at;
-        // Toda fonte MediaMTX (RTMP, SRT ou NDI) vai para o retorno padrão do host (monitorBus)
-        // para que o operador ouça a entrada no fone antes/junto de colocá-la no palco.
-        mixer()?.addStream(sid(key) + ':audio', new MediaStream([at]), { ownerId: 'host', stageKey: sid(key), monitor: true });
+        const isMiracast = si?.kind === 'miracast' || S.sources.get(sid(key))?.ingestKind === 'miracast';
+        // Miracast captura o receptor oficial do Windows que já reproduz o áudio localmente:
+        // por padrão não monitora no fone do CastDeck para evitar som duplicado/eco.
+        mixer()?.addStream(sid(key) + ':audio', new MediaStream([at]), {
+          ownerId: 'host',
+          stageKey: sid(key),
+          monitor: !isMiracast,
+        });
         if (S.tab === 'audio') renderAudioPanel?.();
       };
       pc.ontrack = (e) => {
@@ -174,7 +179,9 @@ export function createIngest(ctx) {
         continue;
       }
       const s = S.sources.get(sid(key));
-      if (s && !s.custom && s.label !== si.name) addVideoSource(sid(key), undefined, { label: si.name, ingestNdi: si.kind === 'ndi' });
+      if (s && !s.custom && (s.label !== si.name || s.ingestKind !== (si.kind || 'rtmp'))) {
+        addVideoSource(sid(key), undefined, { label: si.name, ingestNdi: si.kind === 'ndi', ingestKind: si.kind || 'rtmp' });
+      }
       if (!si.play) {
         if (c.pc) dropConn(key);
       } else if (!c.pc || c.play !== si.play) connect(key);
@@ -197,7 +204,7 @@ export function createIngest(ctx) {
     const si = srcInfo(key);
     if (!si) return false;
     if (!conns.has(key)) conns.set(key, { pc: null, stream: null, play: null, busy: false, retryAt: 0 });
-    if (!S.sources.has(sid(key))) addVideoSource(sid(key), null, { kind: 'camera', label: si.name, ownerId: 'host', ingest: true, ingestKey: key, ingestNdi: si.kind === 'ndi', camOff: true, ingestLive: false });
+    if (!S.sources.has(sid(key))) addVideoSource(sid(key), null, { kind: 'camera', label: si.name, ownerId: 'host', ingest: true, ingestKey: key, ingestKind: si.kind || 'rtmp', ingestNdi: si.kind === 'ndi', camOff: true, ingestLive: false });
     persist();
     connect(key);
     startPoll();
@@ -308,9 +315,9 @@ export function createIngest(ctx) {
   function renderList(force = false) {
     const m = modalEl;
     if (!m) return;
-    // Entradas NDI têm painel próprio; misturá-las aqui quebrava "Endereços" e o
-    // botão de excluir (a chave não é um path RTMP/SRT) e travava o modal.
-    const list = (info?.sources || []).filter((s) => s.kind !== 'ndi');
+    // Entradas NDI, AirPlay e Miracast têm painéis próprios; misturá-las aqui quebrava
+    // "Endereços" e o botão de excluir (a chave não é um path RTMP/SRT) e travava o modal.
+    const list = (info?.sources || []).filter((s) => s.kind !== 'ndi' && s.kind !== 'airplay' && s.kind !== 'miracast');
     const struct = info
       ? {
           available: info.available,

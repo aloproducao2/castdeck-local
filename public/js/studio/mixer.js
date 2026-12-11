@@ -227,10 +227,10 @@ export class AudioMixer {
     // O destino é conectado por câmera em _connectIfbSendSource; assim a
     // própria câmera nunca recebe o seu próprio áudio de volta.
     const ifbSend = ctx.createGain();
-    ifbSend.gain.value = p.ifb ? 1 : 0;
+    ifbSend.gain.value = p.ifb && !p.ifbMuted ? 1 : 0;
     muteGain.connect(ifbSend);
 
-    const src = { id, input, pre, nr: null, gain, muteGain, toCue, sends, analyser, pull, toProgram, toMonitor, toCaption, ifbSend, ifbSendOn: !!p.ifb, ifbSendOuts: new Map(), cc: typeof p.cc === 'boolean' ? p.cc : null, ownerId, stageKey, keepAlive, persistent, monitor, route, volume: p.volume ?? 1, muted: !!p.muted, nrOn: !!p.nrOn, nrAmount: p.nrAmount ?? 0.8, solo: false, outs: new Map(), ifbOuts: new Map(), meter: { peak: -90, hold: -90, holdT: 0, clipT: 0 } };
+    const src = { id, input, pre, nr: null, gain, muteGain, toCue, sends, analyser, pull, toProgram, toMonitor, toCaption, ifbSend, ifbSendOn: !!p.ifb, ifbMuted: !!p.ifbMuted, ifbSendOuts: new Map(), cc: typeof p.cc === 'boolean' ? p.cc : null, ownerId, stageKey, keepAlive, persistent, monitor, route, volume: p.volume ?? 1, muted: !!p.muted, nrOn: !!p.nrOn, nrAmount: p.nrAmount ?? 0.8, solo: false, outs: new Map(), ifbOuts: new Map(), meter: { peak: -90, hold: -90, holdT: 0, clipT: 0 } };
     gain.gain.value = src.volume;
     muteGain.gain.value = src.muted ? 0 : 1;
     // Rotas de bus salvas (o operador não perde o roteamento ao reconectar um convidado).
@@ -464,6 +464,7 @@ export class AudioMixer {
       this._connectIfbSendSource(src, camKey, out);
     }
     this.ifbOutputs.set(camKey, out);
+    this.onChange?.(null, 'ifb');
     return dest.stream.getAudioTracks()[0];
   }
 
@@ -483,7 +484,7 @@ export class AudioMixer {
     const g = this.ctx.createGain();
     // Se o canal tem IFB manual ligado, o caminho normal do programa fica mudo
     // neste retorno; o áudio entra pelo envio pós-fader (sem duplicar).
-    g.gain.value = src.ifbSendOn ? 0 : 1;
+    g.gain.value = src.ifbSendOn || src.ifbMuted ? 0 : 1;
     try { src.toProgram.connect(g).connect(out.program); } catch {}
     src.ifbOuts?.set(camKey, g);
     out.sends.set(src.id, g);
@@ -514,10 +515,44 @@ export class AudioMixer {
     try { out.talk.disconnect(); } catch {}
     try { out.program.disconnect(); } catch {}
     this.ifbOutputs.delete(camKey);
+    this.onChange?.(null, 'ifb');
   }
 
   ifbSendOf(id) {
-    return !!this.sources.get(id)?.ifbSendOn;
+    return this.ifbState(id).manual;
+  }
+
+  _applyIfbChannel(s) {
+    if (!s) return;
+    const t = this.ctx.currentTime;
+    const manual = !!s.ifbSendOn && !s.ifbMuted;
+    try { s.ifbSend?.gain.setTargetAtTime(manual ? 1 : 0, t, 0.015); } catch {}
+    // O caminho normal (programa) é cortado quando há envio manual ou mute do IFB.
+    const base = s.ifbSendOn || s.ifbMuted ? 0 : 1;
+    for (const g of s.ifbOuts?.values() || []) {
+      try { g.gain.setTargetAtTime(base, t, 0.015); } catch {}
+    }
+  }
+
+  // Estado REAL do canal no IFB: programa (se está no PGM e o IFB está ligado)
+  // + envio manual. A UI usa isto para acender o botão somente quando há áudio indo.
+  ifbState(id) {
+    const s = this.sources.get(id);
+    const destinations = this.ifbOutputs.size;
+    const level = this._ifbLevel || 0;
+    if (!s) return { active: false, manual: false, program: false, inProgram: false, available: false, destinations, level };
+    let basePath = false;
+    for (const g of s.ifbOuts?.values() || []) if ((g.gain?.value || 0) > 0.001) basePath = true;
+    const inProgram = (s.toProgram?.gain?.value || 0) > 0.001;
+    const manual = !!s.ifbSendOn && !s.ifbMuted;
+    const available = destinations > 0 && level > 0.001;
+    const program = available && basePath && inProgram;
+    return { active: available && (manual || program), manual, program, inProgram, available, destinations, level };
+  }
+
+  ifbSummary() {
+    const manual = [...this.sources.values()].filter((s) => s.ifbSendOn && !s.ifbMuted).length;
+    return { destinations: this.ifbOutputs.size, level: this._ifbLevel || 0, manual, available: this.ifbOutputs.size > 0 && (this._ifbLevel || 0) > 0.001 };
   }
 
   // Botão IFB do canal: pós-fader/mute, envia para todos os IFBs de câmera
@@ -527,13 +562,20 @@ export class AudioMixer {
     if (!s) return false;
     const en = !!on;
     s.ifbSendOn = en;
-    const t = this.ctx.currentTime;
-    try { s.ifbSend?.gain.setTargetAtTime(en ? 1 : 0, t, 0.015); } catch {}
-    // O caminho normal deste canal no retorno IFB é substituído pelo envio manual.
-    for (const g of s.ifbOuts?.values() || []) {
-      try { g.gain.setTargetAtTime(en ? 0 : 1, t, 0.015); } catch {}
-    }
-    if (save) this._savePref(id, { ifb: en });
+    if (en) s.ifbMuted = false;
+    this._applyIfbChannel(s);
+    if (save) this._savePref(id, { ifb: en, ifbMuted: false });
+    this.onChange?.(id, 'ifb');
+    return true;
+  }
+
+  setIfbMute(id, on, { save = true } = {}) {
+    const s = this.sources.get(id);
+    if (!s) return false;
+    s.ifbMuted = !!on;
+    if (on) s.ifbSendOn = false;
+    this._applyIfbChannel(s);
+    if (save) this._savePref(id, { ifb: false, ifbMuted: !!on });
     this.onChange?.(id, 'ifb');
     return true;
   }
@@ -541,6 +583,7 @@ export class AudioMixer {
   setIfbLevel(level) {
     this._ifbLevel = Math.max(0, Math.min(1, Number(level) || 0));
     for (const out of this.ifbOutputs.values()) out.program.gain.setTargetAtTime(this._ifbLevel, this.ctx.currentTime, 0.05);
+    this.onChange?.(null, 'ifb');
   }
 
   setIfbTalk(camKey, on) {

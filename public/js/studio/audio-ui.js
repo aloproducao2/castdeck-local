@@ -267,6 +267,16 @@ export function createAudioPanel({
           <span class="sw"></span>
           <span><b>Áudio automático de vídeo no PGM</b><small>Vídeo no palco/PGM entra com som; você ainda pode desligar esta automação.</small></span>
         </label>
+        ${(() => {
+          const sum = mixer.ifbSummary?.() || { destinations: 0, level: 0, manual: 0, available: false };
+          const on = S.intercom?.ifb !== false;
+          const status = !sum.destinations
+            ? 'Nenhuma câmera IFB conectada'
+            : !on || !sum.available
+              ? 'IFB do programa desligado'
+              : `Programa no IFB a ${Math.round((sum.level || 0) * 100)}% · ${sum.destinations} destino${sum.destinations === 1 ? '' : 's'}${sum.manual ? ` · ${sum.manual} manual${sum.manual === 1 ? '' : 'is'}` : ''}`;
+          return `<div class="ax-ifb-status ${sum.available && on ? 'on' : 'off'}"><b>IFB</b><span>${esc(status)}</span></div>`;
+        })()}
         <div class="ax-channels">
         ${
           rows
@@ -274,6 +284,14 @@ export function createAudioPanel({
               const s = mixer.sources.get(r.id);
               const isAmbient = !!r.ambient;
               const isScreen = r.id.startsWith('host:screen');
+              const ifb = mixer.ifbState?.(r.id) || { active: false, manual: false, program: false, available: false, inProgram: false };
+              const ifbTitle = !ifb.available
+                ? 'IFB sem destino/volume ativo. Abra Intercom e ligue o IFB da comunicação.'
+                : ifb.manual
+                  ? 'IFB ATIVO: enviando este canal manualmente para a comunicação.'
+                  : ifb.program
+                    ? 'IFB ATIVO: este canal está no PGM e sendo enviado pelo programa.'
+                    : 'IFB desligado para este canal. Clique para enviar (ou libere pelo PGM).';
               const hasSound = isScreen ? r.hasAudio : !!s;
               const vol = s ? s.volume : (mixer.prefs.get(r.id)?.volume ?? 1);
               const muted = r.id === 'host:mic' ? !S.local.micOn : (s ? s.muted : (mixer.prefs.get(r.id)?.muted ?? false));
@@ -297,7 +315,7 @@ export function createAudioPanel({
                 ${hasSound ? '<span class="badge ok" style="font-size:10px;padding:2px 6px">Áudio ativo</span>' : '<span class="badge warn" style="font-size:10px;padding:2px 6px">Aguardando áudio</span>'}
                 <div class="ch-actions">
                   ${!isAmbient && typeof mixer.ccOf === 'function' ? `<button class="ch-cc ${mixer.ccOf(r.id) ? 'on' : ''} ${mixer.captionOn ? '' : 'idle'}" data-cc title="${mixer.captionOn ? 'Legenda: enviar este áudio para a legenda ao vivo (clique liga/desliga; duplo clique = só este canal)' : 'Legenda: escolha se este áudio vai para a legenda. Ligue a legenda na aba Legendas do painel.'}" aria-pressed="${mixer.ccOf(r.id)}">CC</button>` : '<span class="ch-slot" aria-hidden="true"></span>'}
-                  <button class="ch-ifb ${mixer.ifbSendOf(r.id) ? 'on' : ''}" data-ifb ${s ? '' : 'disabled'} aria-pressed="${mixer.ifbSendOf(r.id)}" title="IFB: enviar o áudio deste canal para o IFB da comunicação">IFB</button>
+                  <button class="ch-ifb ${ifb.active ? 'on' : ''} ${ifb.manual ? 'manual' : ''} ${ifb.program ? 'program' : ''} ${ifb.available ? '' : 'unavailable'}" data-ifb ${s ? '' : 'disabled'} aria-pressed="${ifb.active}" title="${ifbTitle}">IFB</button>
                   <button class="ch-pgm ${pgmOn ? 'on' : ''} ${pgmLocked ? 'locked' : ''}" data-pgm ${s ? '' : 'disabled'} aria-pressed="${pgmOn}" title="${esc(pgmTitle)}">PGM</button>
                   <button class="ch-mon ${monOn ? 'on' : 'off'}" data-mon ${s ? '' : 'disabled'} aria-pressed="${monOn}" title="${esc(monTitle)}">MON</button>
                   <button class="ch-solo ${solo ? 'on' : ''}" data-solo title="Solo no fone: ouve este canal sem mudar o programa (funciona até mudo)">S</button>
@@ -549,11 +567,20 @@ export function createAudioPanel({
       if (ifbBtn) {
         ifbBtn.onclick = () => {
           if (!s) return;
-          const on = !mixer.ifbSendOf(id);
-          mixer.setIfbSend(id, on);
-          ifbBtn.classList.toggle('on', on);
-          ifbBtn.setAttribute('aria-pressed', String(on));
-          toast?.(on ? 'IFB: canal enviado para a comunicação.' : 'IFB: canal removido da comunicação.');
+          const st = mixer.ifbState(id);
+          if (!st.available) {
+            toast?.('IFB sem destino ativo. Ligue o IFB no Intercom e conecte uma câmera.', 'warn');
+            return;
+          }
+          if (st.active) {
+            // Programa já está mandando: bloqueia só este canal. Manual: remove o envio.
+            if (st.manual) mixer.setIfbSend(id, false);
+            else mixer.setIfbMute(id, true);
+          } else {
+            mixer.setIfbMute(id, false);
+            if (st.inProgram) mixer.setIfbSend(id, false);
+            else mixer.setIfbSend(id, true);
+          }
         };
       }
       for (const sendBtn of $$('[data-send]', ch)) {

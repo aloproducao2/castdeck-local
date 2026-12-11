@@ -832,10 +832,11 @@ async function buildStudio() {
   comp.getPadOverlays = () => music?.getActiveVideoOverlays?.() || [];
   music.restore().catch((e) => console.warn('[trilha]', e));
   // Se o volume/mudo for alterado no Mixer ou no Pad, ambos + remoto acompanham em tempo real.
-  mixer.onChange = (id) => {
-    audioPanel?.syncChannel?.(id);
+  mixer.onChange = (id, kind) => {
+    if (kind === 'ifb') audioPanel?.render?.();
+    else audioPanel?.syncChannel?.(id);
     try {
-      if (window._audioPopout && !window._audioPopout.closed) {
+      if (window._audioPopout && !window._audioPopout.closed && id) {
         window._audioPopout.syncAudioChannel?.(id);
       }
     } catch {}

@@ -104,6 +104,14 @@ class Output extends EventEmitter {
     let stderr = '';
     proc.stderr.on('data', (d) => {
       stderr = (stderr + d).slice(-2000);
+      // O RTMP pode derrubar a conexão sem o processo fechar na hora. Qualquer erro
+      // fatal de rede/gravação no stderr derruba a saída logo, para o app não ficar "AO VIVO".
+      const line = String(d);
+      if (!this.stopped && /(av_interleaved_write_frame|Connection to|Connection reset|Broken pipe|RTMP send|WriteN|Input\/output error|Server returned|Failed to open|Unknown error)/i.test(line)) {
+        this.error = line.trim().split(/\r?\n/).pop().slice(-200).replace(this.url || '', '[url]');
+        this.drops++;
+        try { proc.kill('SIGKILL'); } catch {}
+      }
     });
     proc.stdin.on('error', () => {});
     proc.on('error', (e) => {
@@ -475,9 +483,13 @@ export class Broadcast extends EventEmitter {
   status() {
     const s = this.stats;
     const activeOutputs = this.outputs.filter((o) => !o.stopped);
-    const isRecording = activeOutputs.some((o) => o.kind === 'record');
-    const isStreaming = activeOutputs.some((o) => o.kind === 'rtmp');
-    const isLocalOutput = activeOutputs.some((o) => o.kind === 'local');
+    // "ao vivo" = saída realmente conectada/enviando. Um processo de saída que existe
+    // mas está em error/reconnecting não é live: era isso que mantinha o app "AO VIVO"
+    // depois de o YouTube derrubar a transmissão.
+    const live = (kind) => activeOutputs.some((o) => o.kind === kind && o.state === 'live');
+    const isRecording = live('record');
+    const isStreaming = live('rtmp');
+    const isLocalOutput = live('local');
     return {
       type: 'status',
       vertical: this.vertical,

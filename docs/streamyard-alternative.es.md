@@ -46,7 +46,7 @@ El punto central: **la videollamada no es un accesorio del stream; es la razón 
 
 | Criterio | StreamYard (SaaS) | CastDeck Local |
 |---|---|---|
-| **Modelo** | Sala en la nube, suscripción | App local, gratis bajo AGPL-3.0 |
+| **Modelo** | Sala en la nube, suscripción | App local, gratis bajo AGPL-3.0-or-later |
 | **Instalación** | Ninguna; navegador | App de escritorio/Android; interfaz en navegador |
 | **Invitados** | Enlace, sin cuenta | Enlace, sin cuenta |
 | **Procesamiento** | Servidores del proveedor | Tu computadora |
@@ -116,14 +116,14 @@ pensar en infraestructura.
 - **Depende de tu red.** Invitados detrás de NAT difícil pueden necesitar TURN; la app lo soporta.
 - **Tú administras la app.** Actualizaciones, firewall y puertos son tu responsabilidad.
 - **Sin soporte 24/7 por defecto.** Hay comunidad y licencia comercial opcional.
-- **Modelo de código abierto.** AGPL-3.0 exige publicar modificaciones al distribuir/servir el software;
+- **Modelo de código abierto.** AGPL-3.0-or-later exige publicar modificaciones al distribuir/servir el software;
   entiende la licencia antes de usarlo en un producto cerrado.
 
 ---
 
 ## 8. Licencia y marca
 
-- Código: **AGPL-3.0-only** — [LICENSE](../LICENSE).
+- Código: **AGPL-3.0-or-later** — [LICENSE](../LICENSE).
 - Licencia comercial opcional para producto cerrado: [COMMERCIAL-LICENSE.md](../COMMERCIAL-LICENSE.md).
 - La marca “CastDeck” no está licenciada por AGPL: [TRADEMARK.md](../TRADEMARK.md).
 - Código fuente correspondiente: [SOURCE-OFFER.md](../SOURCE-OFFER.md).

@@ -44,6 +44,7 @@ import { DskHost } from './dsk.js';
 import { CefBrowserHost } from './cef.js';
 import { CaptureServer } from './capture.js';
 import { NdiOutputServer, NdiSourceServer, NdiTestSender } from './ndi.js';
+import { OmtSourceServer, OmtTestSender } from './omt.js';
 import { AirPlayManager } from './airplay.js';
 import { MiracastManager } from './miracast.js';
 import { onvifProbe, onvifCommand, onvifDiscover } from './onvif.js';
@@ -187,6 +188,8 @@ process.on('uncaughtException', (e) => console.error('[uncaughtException]', e?.s
   const raffleHub = new RaffleHub();
   const ndiSource = new NdiSourceServer({ root: ROOT, ffmpegPath: ffmpegInfo.path, ingest, binDir: BIN });
   const ndiTest = new NdiTestSender({ root: ROOT, binDir: BIN });
+  const omtSource = new OmtSourceServer({ root: ROOT, ffmpegPath: ffmpegInfo.path, ingest, binDir: BIN });
+  const omtTest = new OmtTestSender({ root: ROOT, binDir: BIN });
   const airplay = new AirPlayManager({ ingest, store, ffmpegInfo, root: ROOT, binDir: BIN });
   const miracast = new MiracastManager({ ingest, store, ffmpegInfo, root: ROOT, binDir: BIN });
   const whatsapp = new WhatsAppService({ dataDir: DATA });
@@ -689,6 +692,51 @@ process.on('uncaughtException', (e) => console.error('[uncaughtException]', e?.s
     const ok = await ndiSource.stop(req.params.key);
     res.status(ok ? 200 : 404).json({ ok });
   });
+
+  // ---------- OMT (Open Media Transport) ----------
+  const omtLocalOnly = (req, res, next) => (isLocalReq(req) ? next() : res.status(403).json({ error: 'OMT é exclusivo deste PC.' }));
+  api.get('/omt/status', omtLocalOnly, (req, res) => {
+    omtSource.ffmpegPath = ffmpegInfo.path || 'ffmpeg';
+    res.set('Cache-Control', 'no-store').json({ ...omtSource.status(), test: omtTest.status() });
+  });
+  api.get('/omt/sources', omtLocalOnly, async (req, res) => {
+    try {
+      omtSource.ffmpegPath = ffmpegInfo.path || 'ffmpeg';
+      const sources = await omtSource.listSources();
+      res.set('Cache-Control', 'no-store').json({
+        ...omtSource.status(),
+        sources,
+        active: omtSource.active(),
+      });
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+  api.post('/omt/sources', omtLocalOnly, async (req, res) => {
+    try {
+      const address = String(req.body?.address || req.body?.name || '').trim();
+      const name = String(req.body?.name || address).trim();
+      const profile = String(req.body?.profile || 'balanced').trim();
+      if (!address) return res.status(400).json({ error: 'Nome ou URL OMT ausente.' });
+      omtSource.ffmpegPath = ffmpegInfo.path || 'ffmpeg';
+      omtSource.lastStartError = '';
+      const src = await omtSource.start(address, { name, profile });
+      res.json(src);
+    } catch (e) {
+      omtSource.lastStartError = e.message;
+      res.status(500).json({ error: e.message, startError: e.message });
+    }
+  });
+  api.delete('/omt/sources/:key', omtLocalOnly, async (req, res) => {
+    const ok = await omtSource.stop(req.params.key);
+    res.status(ok ? 200 : 404).json({ ok });
+  });
+  api.get('/omt/test-source', omtLocalOnly, (req, res) => res.set('Cache-Control', 'no-store').json(omtTest.status()));
+  api.post('/omt/test-source', omtLocalOnly, (req, res) => {
+    try { res.json(omtTest.start({ name: req.body?.name, seconds: req.body?.seconds })); }
+    catch (e) { res.status(500).json({ error: e.message }); }
+  });
+  api.delete('/omt/test-source', omtLocalOnly, (req, res) => res.json(omtTest.stop()));
 
   // ---------- Entradas sem fio (AirPlay & Android Miracast) ----------
   api.get('/airplay', localOnly, (req, res) => res.set('Cache-Control', 'no-store').json(airplay.info()));
@@ -2627,6 +2675,8 @@ process.on('uncaughtException', (e) => console.error('[uncaughtException]', e?.s
     tunnel.stop();
     try { ndiOutput.stopAll(); } catch { }
     try { ndiSource.stopAll(); } catch { }
+    try { omtSource.stopAll(); } catch { }
+    try { omtTest.stop(); } catch { }
     try { airplay.stopAll(); } catch { }
     try { miracast.stop(); } catch { }
     try { capture.stopAll(); } catch { }
@@ -2654,6 +2704,8 @@ process.on('uncaughtException', (e) => console.error('[uncaughtException]', e?.s
     try { caption.kill(true); } catch { }
     try { airplay.stopAll(); } catch { }
     try { miracast.stop(); } catch { }
+    try { omtSource.stopAll(); } catch { }
+    try { omtTest.stop(); } catch { }
   });
 }
 

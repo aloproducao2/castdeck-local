@@ -29,6 +29,9 @@ export function createIfb({ S, studioId, api, getMixer, toast }) {
         clearInterval(s.pingT);
         s.pingT = setInterval(() => { if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'ping' })); }, 15000);
         try { ws.send(JSON.stringify({ type: 'host-hello', studio: studioId, cam: camKey, audio: { codec: 'pcm_s16le', rate: 16000, channels: 1, blockMs: 20 } })); } catch {}
+        if (s.lastTally) {
+          try { ws.send(JSON.stringify({ type: 'tally', pgm: !!s.lastTally.pgm, pvw: !!s.lastTally.pvw })); } catch {}
+        }
       };
       ws.onmessage = (e) => {
         let m;
@@ -121,6 +124,18 @@ export function createIfb({ S, studioId, api, getMixer, toast }) {
     }
     return muted;
   }
+  function sendTally(camKey, pgm, pvw) {
+    const s = sessions.get(camKey);
+    if (!s) return false;
+    s.lastTally = { pgm: !!pgm, pvw: !!pvw };
+    if (s.ws?.readyState !== 1) return false;
+    try {
+      s.ws.send(JSON.stringify({ type: 'tally', pgm: !!pgm, pvw: !!pvw }));
+      return true;
+    } catch {
+      return false;
+    }
+  }
   const isMuted = () => muted;
   const toggleMuted = () => setMuted(!muted);
 
@@ -135,6 +150,7 @@ export function createIfb({ S, studioId, api, getMixer, toast }) {
   return {
     close,
     refresh: refreshCams,
+    sendTally,
     getListeners: () => [...sessions.values()].reduce((n, s) => n + (s.listeners || 0), 0),
     getCameras: () => [...sessions.keys()],
     isMuted,

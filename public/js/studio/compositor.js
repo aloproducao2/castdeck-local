@@ -1785,7 +1785,7 @@ export class Compositor {
     // No vertical "Tela cheia", encaixa o quadro inteiro (com fundo desfocado) em vez de cortar
     // as laterais de um vÃ­deo 16:9. Ajuste manual de corte continua mandando quando existe.
     const fillVerticalFit = this.vertical && this.layout === 'vfill';
-    const contain = adjust ? adjust.fit === 'contain' : fillVerticalFit || s.kind === 'screen' || s.kind === 'media' || s.kind === 'image' || s.kind === 'browser';
+    const contain = adjust ? adjust.fit === 'contain' : fillVerticalFit || s.remoteScreen || s.kind === 'screen' || s.kind === 'media' || s.kind === 'image' || s.kind === 'browser';
     const hasCache = s.kind === 'media' && !s.camOff && this._frameCache.has(s.id);
     // Durante o seek, segura o Ãºltimo quadro bom mesmo que o readyState ainda esteja 2 (superfÃ­cie pode estar vazia).
     if (ready && !s.camOff && !(seeking && hasCache)) {

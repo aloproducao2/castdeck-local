@@ -340,9 +340,14 @@ internal static class WindowsCaptureEngine
             {
                 if (GetWindowRect(hwnd, out var wr) && (wr.Right - wr.Left) >= 160 && (wr.Bottom - wr.Top) >= 120)
                 {
-                    foundDirect = hwnd;
-                    resolvedPid = (int)wpid;
-                    return false;
+                    // O Receiver tem várias janelas (inclusive filhos/ocultas). Não pare no
+                    // primeiro HWND: prefira o ApplicationFrameWindow do app, que é o que
+                    // o WGC entrega com imagem; uma janela filha pode render black frame.
+                    if (foundDirect == IntPtr.Zero) {
+                        foundDirect = hwnd;
+                        resolvedPid = (int)wpid;
+                    }
+                    return true;
                 }
             }
 
@@ -367,7 +372,10 @@ internal static class WindowsCaptureEngine
                 }
             }
 
-            if (clsName == "ApplicationFrameWindow")
+            // Só aceita o frame por título quando existe um Receiver.exe real.
+            // Uma janela "Conectar"/"Vídeo sem Fio" órfã não é capturável pelo WGC
+            // e fazia o bridge falhar com "Parâmetro incorreto" antes de abrir o receptor.
+            if (clsName == "ApplicationFrameWindow" && receiverPids.Count > 0)
             {
                 var txt = new StringBuilder(256);
                 GetWindowText(hwnd, txt, txt.Capacity);
@@ -504,8 +512,6 @@ internal static class WindowsCaptureEngine
         int effH = Math.Max(1, srcH - cropTop);
         if (srcW <= 0 || effH <= 0) return;
 
-        // Preenche preto opaco (BGRA = 0,0,0,255)
-        Array.Clear(dst, 0, dst.Length);
         fixed (byte* dstPtr = dst)
         {
             double scale = Math.Min((double)dstW / srcW, (double)dstH / effH);
@@ -521,15 +527,32 @@ internal static class WindowsCaptureEngine
 
             for (int y = 0; y < drawH; y++)
             {
-                int sy = cropTop + (int)((long)y * effH / drawH);
+                // Fonte e destino em ponto fixo 8.8; amostragem bilinear reduz o
+                // serrilhado/blur do nearest que deixava a captura do celular feia.
+                int syFix = cropTop * 256 + (int)((long)y * effH * 256 / drawH);
+                int sy = syFix >> 8;
+                int fy = syFix & 255;
+                int sy1 = Math.Min(srcH - 1, sy + 1);
                 if (sy >= srcH) sy = srcH - 1;
-                uint* srcRow = (uint*)(srcBase + (long)sy * srcPitch);
+                uint* row0 = (uint*)(srcBase + (long)sy * srcPitch);
+                uint* row1 = (uint*)(srcBase + (long)sy1 * srcPitch);
                 uint* dstRow = d32 + (long)(offY + y) * dstW + offX;
                 for (int x = 0; x < drawW; x++)
                 {
-                    int sx = (int)((long)x * srcW / drawW);
+                    int sxFix = (int)((long)x * srcW * 256 / drawW);
+                    int sx = sxFix >> 8;
+                    int fx = sxFix & 255;
+                    int sx1 = Math.Min(srcW - 1, sx + 1);
                     if (sx >= srcW) sx = srcW - 1;
-                    dstRow[x] = srcRow[sx] | 0xFF000000u;
+                    int w00 = (256 - fx) * (256 - fy);
+                    int w10 = fx * (256 - fy);
+                    int w01 = (256 - fx) * fy;
+                    int w11 = fx * fy;
+                    uint p00 = row0[sx], p10 = row0[sx1], p01 = row1[sx], p11 = row1[sx1];
+                    int b = ((int)(p00 & 0xFF) * w00 + (int)(p10 & 0xFF) * w10 + (int)(p01 & 0xFF) * w01 + (int)(p11 & 0xFF) * w11) >> 16;
+                    int g = ((int)((p00 >> 8) & 0xFF) * w00 + (int)((p10 >> 8) & 0xFF) * w10 + (int)((p01 >> 8) & 0xFF) * w01 + (int)((p11 >> 8) & 0xFF) * w11) >> 16;
+                    int r = ((int)((p00 >> 16) & 0xFF) * w00 + (int)((p10 >> 16) & 0xFF) * w10 + (int)((p01 >> 16) & 0xFF) * w01 + (int)((p11 >> 16) & 0xFF) * w11) >> 16;
+                    dstRow[x] = 0xFF000000u | ((uint)r << 16) | ((uint)g << 8) | (uint)b;
                 }
             }
         }

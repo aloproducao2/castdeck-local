@@ -7,7 +7,7 @@ Copyright © 2026 Miguel Kallemback / flue.live. Todos os direitos reservados.
 “**CastDeck**”, “**CastDeck Local**”, “**flue.live**”, o logotipo, o ícone, o splash e a identidade visual
 associada são marcas e sinais distintivos de **Miguel Kallemback / flue.live**.
 
-A licença **AGPL-3.0** concede direitos sobre o **código-fonte**, não sobre as marcas. Nada na AGPL pode ser
+A licença **AGPL-3.0-or-later** concede direitos sobre o **código-fonte**, não sobre as marcas. Nada na AGPL pode ser
 interpretado como permissão para usar as marcas em versões modificadas, produtos derivados, serviços de
 terceiros ou material promocional de forma que sugira origem, endosso ou afiliação.
 
@@ -29,7 +29,7 @@ terceiros ou material promocional de forma que sugira origem, endosso ou afilia�
 ## Fork e versões derivadas
 
 Quem distribuir uma versão modificada deve **usar outro nome e outra identidade visual**, remover os
-logotipos oficiais e deixar claro que não é o projeto oficial. O código continua sob AGPL-3.0; a marca não é
+logotipos oficiais e deixar claro que não é o projeto oficial. O código continua sob AGPL-3.0-or-later; a marca não é
 transferida.
 
 ## Contato
@@ -37,4 +37,4 @@ transferida.
 Para pedir autorização de marca, licença comercial ou esclarecer uso:
 **https://cast.flue.live** · WhatsApp/Instagram de Miguel Kallemback indicados no site.
 
-Este documento é uma política de marca e não altera os direitos concedidos pela AGPL-3.0 sobre o código.
+Este documento é uma política de marca e não altera os direitos concedidos pela AGPL-3.0-or-later sobre o código.

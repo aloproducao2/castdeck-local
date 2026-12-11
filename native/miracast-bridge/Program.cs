@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Bridge nativo Android Miracast (Wi-Fi Direct WFD + RTSP M1-M7 + RTP->MPEG-TS) para o CastDeck Local.
 
 using System.Diagnostics;

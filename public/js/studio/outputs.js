@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Sinais para OBS / vMix: cada sinal tem um link próprio (/out/<estúdio>?src=...) para usar como
 // fonte de navegador. A página de saída recebe do estúdio, por WebRTC, o programa horizontal (pgm),

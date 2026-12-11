@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Teste e2e do painel de áudio: botão de destacar (popout), sincronização com popout e áudio de tela/janela.
 // Requer servidor (:3100) e Edge com CDP (:9333).
 const CDP = 'http://127.0.0.1:9333';

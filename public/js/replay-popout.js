@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Janela separada de um monitor do Replay (PREVIEW ou PGM). Recebe o MediaStream do console
 // pela função window.__castdeckReplayStream(view) — o PGM vem do canvas do programa (mesma

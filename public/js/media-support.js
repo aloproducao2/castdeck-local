@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Descobre o contêiner de um arquivo pelos primeiros bytes e diz se o navegador consegue tocar.
 // Motivo: o CastDeck toca a mídia direto do arquivo (blob), sem passar pelo servidor. Cada navegador

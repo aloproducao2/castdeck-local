@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Estúdio do host: palco, backstage, convidados WebRTC, marca, banners, chat, mixer e transmissão.
 import { $, $$, h, esc, icons, toast, modal, confirmDialog, promptDialog, api, copyText, fmtTime, fmtBytes, initials, PLATFORMS, destFormat, fmtBadge } from '../ui.js';

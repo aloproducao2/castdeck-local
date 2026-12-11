@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Trocar a pasta das gravações (usado na tela inicial e no estúdio).
 // Abre o seletor nativo do sistema; se não houver, pede o caminho digitado.

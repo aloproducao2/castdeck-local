@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Buffer ISO de 4 câmeras para o console de Replay/VAR.
 // Cada ângulo tem seu próprio ring buffer (MediaRecorder independente, ~30 s e 1,5 Mbps).

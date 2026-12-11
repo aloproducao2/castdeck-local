@@ -1,4 +1,6 @@
-﻿name: CI
+# CI mínimo do CastDeck: verificação estática e testes que não dependem de
+# hardware, FFmpeg, navegador ou segredos. Não compila binários e não publica.
+name: ci
 
 on:
   push:
@@ -8,28 +10,27 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  check:
-    runs-on: windows-latest
+  static:
+    name: Estático + unitários
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
-          cache: npm
-
-      - name: Install
-        # native/grandiose tem devDependency nativa (segfault-handler) que não
-        # compila no runner atual. O CI só faz checagens de sintaxe/segurança.
+          node-version: '22'
+      - name: Dependências (sem scripts nativos)
         run: npm ci --ignore-scripts
-
-      - name: Syntax check
+      - name: Sintaxe, SPDX e traduções
+        run: node test/ci-static.mjs
+      - name: Testes unitários seguros
         run: |
-          node --check server/index.js
-          node --check build/build-exe.mjs
-          node --check public/js/studio/studio.js
-          node --check public/js/studio/gc-designer.js
-
-      - name: Security test
-        run: npm run test:security
+          node test/broadcast-unit.mjs
+          node test/security-local.test.mjs
+      - name: Gitleaks (segredos)
+        uses: gitleaks/gitleaks-action@v2

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Muxer WebM mínimo (sem dependências): monta um arquivo WebM só de vídeo (VP8/VP9) a partir dos
 // EncodedVideoChunks do WebCodecs. Usado pelo "Suavizar lance" offline (60 fps exatos, sem depender

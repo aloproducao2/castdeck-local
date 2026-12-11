@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Projetor (equivalente ao "Projetor em tela cheia" do OBS): abre o programa, o vertical ou a prévia da mesa numa
 // janela própria, de preferência já em tela cheia no monitor/TV/saída HDMI escolhido. O estúdio continua igual.

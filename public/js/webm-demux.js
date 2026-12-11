@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Demuxer WebM mínimo (sem dependências) para alimentar WebCodecs no playout de replay.
 // Lê um arquivo WebM de clipe (MediaRecorder/ffmpeg), separa os blocos de vídeo (VP8/VP9) e áudio

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Ponte OBS ↔ CastDeck (integração via plugin): lista cenas/fontes do OBS e
 // permite escolher vídeo + áudio para o PGM. Usa o obs-websocket do OBS 28+.

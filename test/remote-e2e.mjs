@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // e2e do controle remoto por celular (QR). Uso: SCRIPT=test/remote-e2e.mjs node test/run-audio-test.mjs
 const CDP = 'http://127.0.0.1:9333';
 const base = process.env.BASE || 'http://localhost:3100';

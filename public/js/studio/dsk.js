@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // DSK 1 e 2 (downstream keyers): duas camadas fixas por cima do programa, independentes da cena e da mesa de corte
 // (como no ATEM/vMix: cortar ou dissolver a câmera não mexe no DSK). Cada camada é um endereço web (renderizado

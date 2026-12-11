@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // NDI Output: o navegador envia o programa por WebSocket local; o servidor
 // decodifica uma vez e entrega os quadros crus ao bridge Rust.

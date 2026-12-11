@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // "Onde pego a chave?": passo a passo por plataforma, link direto para a página da chave e guia em PDF.
 // Dados puros (sem DOM) — também usados por build/make-key-guides.mjs para gerar os PDFs em public/guias/.

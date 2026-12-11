@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Sorteio ao vivo pelo celular: quando o sorteio está aberto, /raffle/<estúdio> aceita inscrições
 // e acompanha o resultado ao vivo. O navegador do host continua sendo a fonte da verdade.

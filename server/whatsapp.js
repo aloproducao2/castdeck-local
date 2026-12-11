@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Bridge local do WhatsApp (experimental): conecta como WhatsApp Web via Baileys, sem API oficial e sem
 // enviar mensagens automaticamente. O host lê o QR, escolhe o que vai à fila e nada entra no ar sozinho.

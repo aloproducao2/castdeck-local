@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Runtime de um plugin de código: sobe o processo filho (o próprio executável do app entra em modo host),
 // fala JSON-RPC por stdio, aplica timeouts e reinicia no máximo 3 vezes antes de colocar em quarentena.

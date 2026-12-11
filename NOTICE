@@ -3,15 +3,15 @@ Copyright (C) 2026 Miguel Kallemback / flue.live
 https://cast.flue.live
 
 Este programa é software livre: você pode redistribuí-lo e/ou modificá-lo
-sob os termos da GNU Affero General Public License, versão 3, publicada pela
-Free Software Foundation (somente a versão 3 — "AGPL-3.0-only").
+sob os termos da GNU Affero General Public License, versão 3 ou qualquer
+versão posterior, publicada pela Free Software Foundation ("AGPL-3.0-or-later").
 
 Este programa é distribuído na esperança de ser útil, mas SEM NENHUMA
 GARANTIA; sem mesmo a garantia implícita de COMERCIABILIDADE ou ADEQUAÇÃO A
 UM PROPÓSITO ESPECÍFICO. Veja a GNU Affero General Public License para mais
 detalhes. O texto completo está no arquivo LICENSE.
 
-Código-fonte correspondente (AGPL-3.0, seção 6):
+Código-fonte correspondente (AGPL-3.0-or-later, seção 6):
 https://cast.flue.live/downloads/source/
 Veja também SOURCE-OFFER.md. A fonte deve estar disponível na mesma versão do
 binário entregue.
@@ -21,16 +21,18 @@ Licenciamento duplo
 ------------------------------------------------------------------------------
 O CastDeck é oferecido sob duas licenças, à sua escolha:
 
-  1. AGPL-3.0-only (gratuita): qualquer pessoa pode usar, estudar, modificar e
+  1. AGPL-3.0-or-later (gratuita): qualquer pessoa pode usar, estudar, modificar e
      redistribuir, desde que cumpra a AGPL. Em especial: quem distribuir o
      programa, ou oferecer uma versão modificada como serviço pela rede
      (seção 13), deve disponibilizar o código-fonte completo das modificações
      sob a mesma licença, mantendo estes avisos de direitos autorais.
+     Uso interno, sem distribuir e sem oferecer o serviço pela rede a
+     terceiros, não obriga a publicar as modificações.
 
   2. Licença comercial (paga): para quem quiser incorporar o código original
      do CastDeck em produto ou serviço próprio sem as obrigações da AGPL
-     (por exemplo, manter o código fechado, revender, oferecer como SaaS ou
-     white-label). Veja COMMERCIAL-LICENSE.md.
+     (por exemplo, manter o código proprietário, revender, oferecer como SaaS
+     ou white-label). Veja COMMERCIAL-LICENSE.md.
 
 A licença comercial NÃO cobre componentes de terceiros (FFmpeg, cloudflared,
 MediaMTX, yt-dlp, Node.js, modelos, fontes etc.), que continuam sob suas
@@ -78,7 +80,7 @@ licenses/.
 O FFmpeg distribuído é um binário GPL; a fonte correspondente do FFmpeg e a
 configuração de build devem ser disponibilizadas junto ou por oferta escrita.
 O libsignal é GPLv3 e integra o binário via Baileys; isso precisa de análise
-GPL/AGPL e NÃO pode ser coberto pela licença comercial como código fechado.
+GPL/AGPL e NÃO pode ser coberto pela licença comercial como código proprietário.
 O libvips é LGPLv3 e exige possibilidade de relink/uso da biblioteca.
 O Parakeet pt-BR é CC-BY-4.0 e exige atribuição visível no app/site.
 A AGPL do CastDeck não relicencia esses componentes; a licença comercial

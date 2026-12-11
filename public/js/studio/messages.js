@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Aba Interação → Mensagens: o público escaneia um QR Code no vídeo e manda um texto curto ou um áudio pelo
 // celular (página /msg/<estúdio>). Mesmo esquema da votação (widgets.js): o estúdio publica a "caixa" no

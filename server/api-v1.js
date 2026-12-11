@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // API pública do CastDeck (v1) para integrações locais e de rede (Stream Deck, Home Assistant, Node-RED,
 // scripts e agentes de IA). É uma fachada estável sobre as rotas internas usadas pelo estúdio.
@@ -266,7 +266,7 @@ export function openapi(appVersion) {
       version: '1.0.0',
       description:
         'API local do CastDeck para integrar o estúdio com Stream Deck, Home Assistant, Node-RED, scripts e agentes de IA. Requisições de localhost não precisam de chave; de outro computador use Authorization: Bearer <chave> (veja em GET /api/v1). Ações de palco exigem o estúdio aberto no navegador.',
-      license: { name: 'AGPL-3.0-only', url: 'https://www.gnu.org/licenses/agpl-3.0.txt' },
+      license: { name: 'AGPL-3.0-or-later', url: 'https://www.gnu.org/licenses/agpl-3.0.txt' },
     },
     servers: [{ url: 'http://localhost:3000/api/v1', description: 'app local (a porta pode variar)' }],
     components: {

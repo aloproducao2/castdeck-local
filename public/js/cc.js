@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Página pública da legenda ao vivo (/cc/<estúdio>?k=<chave>): só texto, sem áudio/vídeo/controle.
 //  - modo Leitura (padrão): histórico rolável, letra ajustável, tema claro/escuro, escolha de idioma

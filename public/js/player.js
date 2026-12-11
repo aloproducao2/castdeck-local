@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Player WebRTC (WHEP) para assistir o PGM ou entradas RTMP/SRT do CastDeck em navegador externo/LAN.
 

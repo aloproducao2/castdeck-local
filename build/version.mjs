@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Versão única do CastDeck: o "version" do package.json vale para TODOS os builds
 // (Windows/Linux/macOS, AppImage, APK) e para a release publicada na landing page.

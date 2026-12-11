@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Janelas flutuantes e multi-monitor: qualquer painel lateral pode ser destacado em uma janela real do sistema,
 // que pode ser arrastada para qualquer tela/monitor do PC, ou fixada no topo (📌) via Picture-in-Picture nativo.
 // Mantém os nós DOM vivos com o mesmo contexto JS (áudio, WebSockets e renderizadores continuam operando normalmente).

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Teste e2e: barra de cenas rápidas colapsável (F1–F6) e novo painel de Redes com ênfase nas mensagens
 import { spawn } from 'node:child_process';
 

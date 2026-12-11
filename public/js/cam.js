@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Câmera remota: o celular (ou outro aparelho) vira uma câmera do estúdio pelo link/QR de "＋ Câmera".
 //  - entra na sala como convidado com state.cam = true: o host não monta retorno (GuestView) nem mix-minus,

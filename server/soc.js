@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Descobre o SoC da máquina (Rockchip, Raspberry Pi, Jetson…) e quais dispositivos de aceleração existem.
 // Base para escolher o FFmpeg e o encoder de hardware certos em Linux ARM.

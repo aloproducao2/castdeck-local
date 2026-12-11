@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Aba Sports: placar + cronômetro (progressivo ou regressivo) e GCs comuns de futebol (gol, cartões, substituição...).
 // Os times ficam num cadastro único (S.brand.teams: nome, sigla, cor, escudo, técnico e elenco) e alimentam o placar,

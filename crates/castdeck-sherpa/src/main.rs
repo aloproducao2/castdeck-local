@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Worker de legenda ao vivo streaming com sherpa-onnx (Kroko pt-BR, Zipformer2+Transducer).
 //   entrada (stdin): PCM s16le, mono, 16 kHz
 //   saída (stdout):  JSON por linha (ready/partial/final/error)

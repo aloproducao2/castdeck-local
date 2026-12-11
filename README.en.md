@@ -9,7 +9,7 @@
 A StreamYard alternative for creators who want browser-based guests, professional scenes, local recording
 and multistream without a cloud subscription.
 
-[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-7c5cff)](LICENSE)
+[![License: AGPL-3.0-or-later](https://img.shields.io/badge/license-AGPL--3.0--or--later-7c5cff)](LICENSE)
 [![Platforms](https://img.shields.io/badge/platforms-Windows%20%C2%B7%20Linux%20%C2%B7%20macOS%20%C2%B7%20Android-6f42c1)](#downloads)
 [![Node](https://img.shields.io/badge/Node-%E2%89%A520-339933)](package.json)
 [![CI](https://github.com/aloproducao2/castdeck-local/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/aloproducao2/castdeck-local/actions/workflows/ci.yml)
@@ -52,8 +52,8 @@ cameras, audio, scenes, graphics, replay and streaming — from one place.
 | Recording | plan-dependent | **local MP4** |
 | Outputs | vendor platforms | **RTMP/RTMPS/SRT anywhere** |
 | Vertical 9:16 | add-on/plan | **simultaneous and independent** |
-| Cost | subscription | **free and open (AGPL-3.0)** |
-| Source code | closed | **auditable and modifiable** |
+| Cost | subscription | **free and open (AGPL-3.0-or-later)** |
+| Source code | proprietary | **auditable and modifiable** |
 
 > StreamYard is a trademark of its respective owners. This is an independent comparison, not affiliated.
 
@@ -148,8 +148,8 @@ CastDeck is free and independent. If it helps your live production, you can supp
 
 ## License and community
 
-CastDeck is **free software under AGPL-3.0-only**, with an optional **commercial license** for embedding the
-code in closed products. Third-party components keep their own licenses; see
+CastDeck is **free software under AGPL-3.0-or-later**, with an optional **commercial license** for embedding the
+code in proprietary products. Third-party components keep their own licenses; see
 [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) and [`licenses/`](licenses/).
 
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — CLA and contribution rules
@@ -162,7 +162,7 @@ code in closed products. Third-party components keep their own licenses; see
 
 ## Status
 
-**Version 2.1.76** — local-first streaming with browser guests, a four-column news layout, customizable OBS/vMix-style shortcuts, Companion/API v1, live captions and NDI. Builds for Windows, Linux, macOS and Android are on the [releases](https://github.com/aloproducao2/castdeck-local/releases) page.
+**Version 2.1.77** — local-first streaming with browser guests, a four-column news layout, customizable OBS/vMix-style shortcuts, Companion/API v1, live captions and NDI. Builds for Windows, Linux, macOS and Android are on the [releases](https://github.com/aloproducao2/castdeck-local/releases) page.
 
 
 If CastDeck saves you a subscription, **a star helps more creators find it**.

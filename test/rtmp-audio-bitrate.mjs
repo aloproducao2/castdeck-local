@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Teste unitário de garantia de no mínimo 128 kbps de áudio no RTMP
 import assert from 'node:assert';
 import { PRESETS, Broadcast } from '../server/broadcast.js';

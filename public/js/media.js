@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Captura de mídia e lobby (pré-entrada) compartilhado entre host e convidado.
 import { $, h, esc, icons } from './ui.js';

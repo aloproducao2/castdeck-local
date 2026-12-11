@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Leitura de feeds RSS 2.0 / Atom / RDF sem dependências externas.
 const decodeXml = (s) =>

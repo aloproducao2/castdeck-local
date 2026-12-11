@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Cenas rápidas (o "Scenes" do YoloBox): até 6 botões que guardam layout + quem está no palco + solo + GC/banner.
 //  - Botão vazio: 1 clique salva a cena atual.

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Trilha sonora (playlist ambiente reordenável) + Pad de efeitos sonoros (samples ao vivo + janela separada /pad).
 // Faixas da trilha ficam em IndexedDB (`castdeck-music`); uploads do Pad ficam em `castdeck-pad`.

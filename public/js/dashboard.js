@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Painel: estúdios, destinos RTMP, gravações e estado do sistema.
 // Organizado em abas (Estúdios · Destinos · Gravações · Configurações). Todas as abas ficam no DOM
@@ -552,7 +552,7 @@ function configPanel(f, hw) {
             ${[['app', 'Janela do app'], ['browser', 'Navegador'], ['none', 'Não abrir']].map(([v, l]) => `<option value="${v}" ${(D.system.settings?.openMode || 'app') === v ? 'selected' : ''}>${l}</option>`).join('')}
           </select>
         </div>
-        <div class="sys-row"><span>Licença</span><span class="db-legal">© Miguel Kallemback / flue.live · <a href="https://www.gnu.org/licenses/agpl-3.0.html" target="_blank" rel="noopener">AGPL-3.0</a>, sem garantia · <a href="https://github.com/aloproducao2/castdeck-local" target="_blank" rel="noopener">código-fonte (GitHub)</a></span></div>
+        <div class="sys-row"><span>Licença</span><span class="db-legal">© Miguel Kallemback / flue.live · <a href="https://www.gnu.org/licenses/agpl-3.0.html" target="_blank" rel="noopener">AGPL-3.0-or-later</a>, sem garantia · <a href="https://github.com/aloproducao2/castdeck-local" target="_blank" rel="noopener">código-fonte (GitHub)</a></span></div>
         ${f.available ? '' : `<p class="hint db-err">${esc(f.error)}</p>`}
       </div>
     </section>`;

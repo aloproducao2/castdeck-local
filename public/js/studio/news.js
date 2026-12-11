@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Notícias (RSS / Atom / XML) no letreiro: vários feeds cadastrados, atualização periódica e rolagem contínua.
 // Os feeds ficam em S.brand.rssFeeds e são salvos junto com a marca do estúdio.

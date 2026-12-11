@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // e2e das janelas flutuantes (painéis destacados). Uso: SCRIPT=test/float-e2e.mjs node test/run-audio-test.mjs
 import fs from 'node:fs';
 const CDP = 'http://127.0.0.1:9333';

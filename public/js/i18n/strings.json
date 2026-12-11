@@ -35429,11 +35429,11 @@
     "licence SPDX obligatoire et engines.castdeck compatible",
     "SPDX-Lizenz erforderlich und engines.castdeck kompatibel"
   ],
-  "license obrigatória (SPDX, ex. MIT ou AGPL-3.0-only)": [
-    "license required (SPDX, e.g. MIT or AGPL-3.0-only)",
-    "licencia obligatoria (SPDX, p. ej. MIT o AGPL-3.0-only)",
-    "licence obligatoire (SPDX, ex. MIT ou AGPL-3.0-only)",
-    "Lizenz erforderlich (SPDX, z. B. MIT oder AGPL-3.0-only)"
+  "license obrigatória (SPDX, ex. MIT ou AGPL-3.0-or-later)": [
+    "license required (SPDX, e.g. MIT or AGPL-3.0-or-later)",
+    "licencia obligatoria (SPDX, p. ej. MIT o AGPL-3.0-or-later)",
+    "licence obligatoire (SPDX, ex. MIT ou AGPL-3.0-or-later)",
+    "Lizenz erforderlich (SPDX, z. B. MIT oder AGPL-3.0-or-later)"
   ],
   "manifesto ilegível: {0}": [
     "unreadable manifest: {0}",
@@ -36652,5 +36652,29 @@
     "¡Gracias por apoyar CastDeck!",
     "Merci de soutenir CastDeck !",
     "Danke, dass Sie CastDeck unterstützen!"
+  ],
+"Pode, de graça, para fazer suas lives. A licença AGPL-3.0-or-later permite usar, estudar, modificar e compartilhar. Se você distribuir uma versão modificada, precisa disponibilizar o código-fonte correspondente sob a mesma licença. Se oferecer o CastDeck modificado como serviço online a terceiros, precisa oferecer o código aos usuários do serviço. Uso interno, sem distribuir nem oferecer o serviço pela rede, não obriga a publicar alterações. Quer usar em produto proprietário, revender ou usar com outra marca? Fale sobre a licença comercial pelo WhatsApp ou @miguel_kallemback.": [
+    "You can use it for free for your live shows. The AGPL-3.0-or-later license lets you use, study, modify and share it. If you distribute a modified version, you must make the corresponding source code available under the same license. If you offer modified CastDeck as an online service to third parties, you must offer the code to the service users. Internal use, without distributing it or offering the service over the network, does not require publishing changes. Want to use it in a proprietary product, resell it or use it under another brand? Talk about the commercial license on WhatsApp or @miguel_kallemback.",
+    "Puedes usarlo gratis para tus directos. La licencia AGPL-3.0-or-later permite usar, estudiar, modificar y compartir. Si distribuyes una versión modificada, debes poner a disposición el código fuente correspondiente bajo la misma licencia. Si ofreces CastDeck modificado como servicio en línea a terceros, debes ofrecer el código a los usuarios del servicio. El uso interno, sin distribuir ni ofrecer el servicio por la red, no obliga a publicar los cambios. ¿Quieres usarlo en un producto propietario, revenderlo o usarlo con otra marca? Habla sobre la licencia comercial por WhatsApp o @miguel_kallemback.",
+    "Vous pouvez l'utiliser gratuitement pour vos directs. La licence AGPL-3.0-or-later permet d'utiliser, d'étudier, de modifier et de partager. Si vous distribuez une version modifiée, vous devez mettre à disposition le code source correspondant sous la même licence. Si vous proposez CastDeck modifié comme service en ligne à des tiers, vous devez offrir le code aux utilisateurs du service. L'usage interne, sans distribuer ni proposer le service sur le réseau, n'oblige pas à publier les modifications. Vous souhaitez l'utiliser dans un produit propriétaire, le revendre ou l'utiliser sous une autre marque ? Parlez de la licence commerciale sur WhatsApp ou @miguel_kallemback.",
+    "Du kannst es kostenlos für deine Livestreams nutzen. Die Lizenz AGPL-3.0-or-later erlaubt Nutzung, Studium, Änderung und Weitergabe. Wenn du eine geänderte Version verbreitest, musst du den entsprechenden Quellcode unter derselben Lizenz verfügbar machen. Wenn du geändertes CastDeck Dritten als Online-Dienst anbietest, musst du den Nutzern des Dienstes den Code anbieten. Interne Nutzung, ohne Weitergabe oder Netzangebot an Dritte, verpflichtet nicht zur Veröffentlichung von Änderungen. Möchtest du es in einem proprietären Produkt nutzen, weiterverkaufen oder unter einer anderen Marke einsetzen? Sprich über die kommerzielle Lizenz per WhatsApp oder @miguel_kallemback."
+  ],
+  "deve disponibilizar o código-fonte": [
+    "must make the source code available",
+    "debe poner a disposición el código fuente",
+    "doit mettre à disposition le code source",
+    "muss den Quellcode verfügbar machen"
+  ],
+  "Oferecer o CastDeck modificado como serviço online a terceiros também obriga a oferecer o código aos usuários do serviço": [
+    "Offering modified CastDeck as an online service to third parties also requires offering the code to the service users",
+    "Ofrecer CastDeck modificado como servicio en línea a terceros también obliga a ofrecer el código a los usuarios del servicio",
+    "Proposer CastDeck modifié comme service en ligne à des tiers oblige également à offrir le code aux utilisateurs du service",
+    "Das Anbieten eines modifizierten CastDeck als Online-Dienst für Dritte verpflichtet auch, den Nutzern des Dienstes den Code anzubieten"
+  ],
+  "Uso interno, sem distribuir nem oferecer o serviço pela rede, não obriga a publicar alterações": [
+    "Internal use, without distributing it or offering the service over the network, does not require publishing changes",
+    "El uso interno, sin distribuir ni ofrecer el servicio por la red, no obliga a publicar los cambios",
+    "L'usage interne, sans distribuer ni proposer le service sur le réseau, n'oblige pas à publier les modifications",
+    "Interne Nutzung, ohne Weitergabe oder Netzangebot an Dritte, verpflichtet nicht zur Veröffentlichung von Änderungen"
   ]
 }

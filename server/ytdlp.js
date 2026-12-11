@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Baixa um vídeo do YouTube com yt-dlp + FFmpeg, juntando vídeo e áudio em MP4.
 // O arquivo fica no cache local; o estúdio busca e adiciona à playlist (IndexedDB).

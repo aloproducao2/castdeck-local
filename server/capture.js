@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Captura DirectShow no servidor para placas SDI/HDMI (Blackmagic DeckLink, UltraStudio,
 // Intensity e similares). O Chromium/Media Foundation esconde filtros DeckLink e força

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // PTZ HUD: controle UVC de pan/tilt/zoom, presets, teclado e MIDI.
 // A HUD é independente do compositor: ela move a câmera física e reutiliza o stream existente.

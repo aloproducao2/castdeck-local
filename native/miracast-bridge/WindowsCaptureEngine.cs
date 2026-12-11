@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Motor de captura nativa do receptor Windows Vídeo sem Fio (Microsoft.PPIProjection / Receiver.exe):
 // Vídeo via Windows.Graphics.Capture + D3D11 (BGRA escalado com proporção) e áudio isolado por processo
 // via WASAPI Process Loopback (VAD\Process_Loopback).

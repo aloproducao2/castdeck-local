@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // "Conectar conta" das redes: autoriza uma vez (tudo local: loopback em 127.0.0.1 ou código do device flow)
 // e o CastDeck passa a criar/renovar a live e a preencher a chave sozinho.

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Túnel público para convidados. Provedores sem conta e sem abrir portas no roteador:
 //  - cloudflare:   cloudflared (quick tunnel), baixado na primeira vez — PADRÃO

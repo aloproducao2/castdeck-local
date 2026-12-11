@@ -9,7 +9,7 @@
 Una alternativa a StreamYard para quien quiere invitados por enlace, escenas profesionales, grabación local
 y multistream sin depender de una suscripción en la nube.
 
-[![Licencia: AGPL-3.0](https://img.shields.io/badge/licencia-AGPL--3.0-7c5cff)](LICENSE)
+[![Licencia: AGPL-3.0-or-later](https://img.shields.io/badge/licencia-AGPL--3.0--or--later-7c5cff)](LICENSE)
 [![Plataformas](https://img.shields.io/badge/plataformas-Windows%20%C2%B7%20Linux%20%C2%B7%20macOS%20%C2%B7%20Android-6f42c1)](#descargas)
 [![Node](https://img.shields.io/badge/Node-%E2%89%A520-339933)](package.json)
 [![CI](https://github.com/aloproducao2/castdeck-local/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/aloproducao2/castdeck-local/actions/workflows/ci.yml)
@@ -53,8 +53,8 @@ audio, escenas, gráficos, replay y transmisión— desde un solo lugar.
 | Grabación | según el plan | **MP4 local** |
 | Salidas | plataformas del plan | **RTMP/RTMPS/SRT donde quieras** |
 | Vertical 9:16 | extra/plan | **simultáneo e independiente** |
-| Coste | suscripción | **gratis y abierto (AGPL-3.0)** |
-| Código | cerrado | **auditable y modificable** |
+| Coste | suscripción | **gratis y abierto (AGPL-3.0-or-later)** |
+| Código | propietario | **auditable y modificable** |
 
 > StreamYard es una marca de sus respectivos propietarios. Esta es una comparación independiente, sin
 > afiliación.
@@ -148,8 +148,8 @@ CastDeck es gratuito e independiente. Si te ayuda en tu producción, puedes apoy
 
 ## Licencia y comunidad
 
-CastDeck es **software libre bajo AGPL-3.0-only**, con una **licencia comercial opcional** para incorporar
-el código en productos cerrados. Los componentes de terceros mantienen sus licencias; consulta
+CastDeck es **software libre bajo AGPL-3.0-or-later**, con una **licencia comercial opcional** para incorporar
+el código en productos propietarios. Los componentes de terceros mantienen sus licencias; consulta
 [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) y [`licenses/`](licenses/).
 
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — CLA y reglas de contribución
@@ -160,4 +160,4 @@ el código en productos cerrados. Los componentes de terceros mantienen sus lice
 
 ## Estado
 
-**Versión 2.1.76** — transmisión local-first con invitados en el navegador, layout de noticias en cuatro columnas, atajos personalizables OBS/vMix, API/Companion, subtítulos en vivo y NDI. Binarios en la página de [releases](https://github.com/aloproducao2/castdeck-local/releases).
+**Versión 2.1.77** — transmisión local-first con invitados en el navegador, layout de noticias en cuatro columnas, atajos personalizables OBS/vMix, API/Companion, subtítulos en vivo y NDI. Binarios en la página de [releases](https://github.com/aloproducao2/castdeck-local/releases).

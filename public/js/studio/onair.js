@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Central "No Ar" (inspirada no YoloBox): botões REC e LIVE independentes, cada um com seu cronômetro,
 // selos no programa e uma pílula de saúde que abre o estado de cada destino (horizontal e vertical).

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Destinos RTMP (YouTube, Facebook, Twitch, Instagram, TikTok, RTMP próprio): janela de criar/editar,
 // remover e ligar/desligar. Usado pelo painel inicial e de dentro do estúdio (sem sair da sala).

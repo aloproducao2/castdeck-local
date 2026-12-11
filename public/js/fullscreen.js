@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Tela cheia de um elemento (monitor de PROGRAMA/PRÉVIA, a mesa inteira, a página da câmera).
 // Usa a Fullscreen API quando existe; senão cai num "falso tela cheia" (elemento fixo cobrindo a janela):

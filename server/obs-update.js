@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Atualizador semiautomático do plugin CastDeck para OBS.
 // Consulta a última release em github.com/aloproducao2/castdeck-obs, baixa o

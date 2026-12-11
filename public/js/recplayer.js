@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Player das gravações dentro do app (antes o botão "Ver" abria o arquivo cru numa aba nova, sem duração nem busca).
 // - antes de tocar pede ao servidor para "preparar" o arquivo: gravações antigas em MP4 fragmentado ganham índice;

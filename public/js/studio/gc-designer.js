@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Template Studio do GC: biblioteca de templates, modo Operador e designer em modal.
 // O render no PGM é feito por overlays.js (style:'custom'), o mesmo da prévia.

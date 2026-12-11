@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Mensagens do público pelo celular: um QR Code no vídeo abre /msg/<estúdio>, onde o espectador
 // manda um texto curto ou um áudio. Mesmo modelo da votação (polls.js): o estúdio (navegador do host)

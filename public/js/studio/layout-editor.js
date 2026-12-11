@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Editor de layouts personalizados: o usuário desenha "espaços" (slots) num canvas 16:9.
 // O espaço nº 1 recebe o 1º item do palco, o nº 2 o 2º, e assim por diante.

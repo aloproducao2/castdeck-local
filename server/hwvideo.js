@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Aceleração de vídeo por SoC: instala o FFmpeg certo (Rockchip MPP) na pasta de dados, com SHA-256,
 // e expõe as informações para a interface. Nada é instalado sem o usuário pedir.

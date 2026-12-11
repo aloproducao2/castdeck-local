@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Origem dos binários externos (FFmpeg e cloudflared) para cada sistema/arquitetura.
 // Usado em dois momentos: no build (para EMBUTIR no executável) e em runtime (fallback de download

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Widgets desenhados no programa: código QR, enquete e placar de jogo.
 // Tudo vai para o canvas (e portanto para a transmissão); o estado "no ar" vive aqui, os dados vêm de funções get().

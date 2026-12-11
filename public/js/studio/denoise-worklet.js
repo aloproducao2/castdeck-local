@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Redução de ruído por canal (RNNoise compilado em WebAssembly), rodando num AudioWorklet.
 // Mono, quadros de 480 amostras a 48 kHz (latência fixa de 10 ms).

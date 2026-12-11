@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Leitor de ZIP mínimo (só o que o catálogo de plugins precisa): entradas "stored" (0) e "deflate" (8).
 // Usado para instalar .cdplug em qualquer sistema sem depender de unzip/tar externos.

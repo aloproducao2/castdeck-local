@@ -30,7 +30,8 @@ try {
   ok('bitrate inválido cai no padrão', bc3.preset.videoKbps === 6000, bc3.preset.videoKbps);
   const bc4 = new Broadcast({ ...base, videoKbps: 9000, presetId: '720p60' });
   ok('preset 720p60 com bitrate customizado', bc4.preset.videoKbps === 9000, bc4.preset.videoKbps);
-  ok('status inicial', bc.status().isRecording === true && bc.status().isStreaming === false, JSON.stringify(bc.status()));
+  // O status inicial é idle: só conta REC/LIVE quando a saída está de fato em `live`.
+  ok('status inicial', bc.status().isRecording === false && bc.status().isStreaming === false, JSON.stringify(bc.status()));
 } catch (e) {
   falhou = true;
   console.log('ERRO:', e.message);

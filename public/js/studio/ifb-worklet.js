@@ -1,4 +1,4 @@
-﻿// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // AudioWorklet do IFB nativo: recebe o mix de intercom do estúdio, reduz para
 // 16 kHz mono e entrega blocos de 20 ms (320 amostras / 640 bytes) ao /ifb.

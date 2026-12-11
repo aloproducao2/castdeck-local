@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Encaixe de overlays no quadro de saída (16:9 ou 9:16) sem distorcer: mesma proporção preenche o quadro,
 // proporção diferente é reduzida por inteiro e centralizada (letterbox), nunca esticada.

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live â€” CastDeck
 // Efeitos de cÃ¢mera processados no PC do estÃºdio (valem para o host e para qualquer convidado):
 //  - Fundo: desfocar, trocar por imagem ou por cor (segmentaÃ§Ã£o de pessoa, MediaPipe Selfie Segmenter)

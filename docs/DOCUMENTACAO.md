@@ -7,7 +7,7 @@
 | | |
 | --- | --- |
 | **Projeto** | CastDeck Local (`castdeck-local` v2.0.46, 2026-11-28) |
-| **Licença** | AGPL-3.0 (código aberto) + licença comercial |
+| **Licença** | AGPL-3.0-or-later (código aberto) + licença comercial |
 | **Autoria / desenvolvimento** | **Miguel Kallemback** (desenvolvedor e idealizador) |
 | **Desenvolvimento assistido por IA** | Claude (Anthropic), Gemini / Antigravity (Google DeepMind) e DeepSeek |
 | **Plataformas** | Windows 64-bit, Linux x64/arm64, macOS Intel/Apple Silicon, Android 8+ (ARM64) |
@@ -82,7 +82,7 @@ O **CastDeck Local** parte da premissa inversa:
 
 | Aspecto | Estúdios na nuvem | CastDeck Local |
 | --- | --- | --- |
-| Modelo | SaaS no navegador (assinatura) | Aplicativo local, código aberto (AGPL-3.0) |
+| Modelo | SaaS no navegador (assinatura) | Aplicativo local, código aberto (AGPL-3.0-or-later) |
 | Onde o vídeo é processado | Nuvem do fornecedor | No seu PC/celular |
 | Custo | Planos pagos para recursos avançados | Gratuito |
 | Convidados | Link no navegador | Link no navegador (WebRTC + túnel Cloudflare) |
@@ -889,5 +889,5 @@ FFmpeg, cloudflared (Cloudflare), Express, `ws`, `selfsigned`, esbuild, `@yao-pk
 <p align="center">
   <strong>CastDeck Local</strong> — desenvolvido por <strong>Miguel Kallemback</strong><br>
   com o apoio das IAs <strong>Claude (Anthropic)</strong>, <strong>Gemini / Antigravity (Google DeepMind)</strong> e <strong>DeepSeek</strong><br>
-  Licença AGPL-3.0 · licença comercial disponível (veja COMMERCIAL-LICENSE.md)
+  Licença AGPL-3.0-or-later · licença comercial disponível (veja COMMERCIAL-LICENSE.md)
 </p>

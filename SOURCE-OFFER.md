@@ -1,14 +1,17 @@
-# Código-fonte correspondente (AGPL-3.0)
+# Código-fonte correspondente (AGPL-3.0-or-later)
 
-O CastDeck é software livre sob **GNU Affero General Public License v3.0 only** (`AGPL-3.0-only`).
-Quem recebe um binário tem direito ao **código-fonte correspondente** àquela versão.
+O CastDeck é software livre sob a **GNU Affero General Public License, versão 3 ou posterior**
+(`AGPL-3.0-or-later`). Quem recebe um binário tem direito ao **código-fonte correspondente**
+àquela versão; quem usa uma versão modificada oferecida como serviço pela rede também tem
+direito ao código dessa versão (seção 13). Uso interno, sem distribuir e sem oferecer o serviço
+pela rede a terceiros, não obriga a publicar modificações.
 
 ## Onde obter
 
 - Repositório: **https://github.com/aloproducao2/castdeck-local**
 - Página oficial: **https://cast.flue.live/downloads/source/**
-- Versão desta árvore: `2.0.10`
-- Pacote de fonte: `castdeck-2.0.10-source.zip` (gerado por `git archive` do mesmo commit/tag)
+- Versão desta árvore: `2.1.77`
+- Pacote de fonte: `castdeck-2.1.77-source.zip` (gerado por `git archive` do mesmo commit/tag)
 
 Cada pacote inclui, no mínimo:
 

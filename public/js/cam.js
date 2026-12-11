@@ -44,7 +44,7 @@ const C = {
   facing: IS_MOBILE ? 'environment' : 'user',
   videoId: '', // câmera escolhida em "Aparelhos" ('' = automática pela frente/traseira)
   audioId: '', // microfone escolhido ('' = padrão do aparelho)
-  quality: '720',
+  quality: '1080',
   fps: 30,
   torch: false,
   name: '',
@@ -226,7 +226,7 @@ async function openVideo() {
     return;
   }
   const t = s.getVideoTracks()[0];
-  t.contentHint = 'motion';
+  t.contentHint = 'detail';
   for (const vt of C.stream.getVideoTracks()) {
     try { C.stream.removeTrack(vt); } catch {}
     try { vt.stop(); } catch {}

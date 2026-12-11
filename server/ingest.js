@@ -240,7 +240,9 @@ export class Ingest {
       `apiAddress: 127.0.0.1:${API_PORT}`,
       // Drone RTMP via Wi-Fi chega em rajadas; a fila padrão (512) do MediaMTX descarta
       // quadros na saída WebRTC (outboundFramesDiscarded) e congela o vídeo até o próximo keyframe.
-      'writeQueueSize: 4096',
+      'writeQueueSize: 8192',
+      // Buffers UDP maiores absorvem rajadas de SRT/WebRTC sem perder pacotes no loopback.
+      'udpReadBufferSize: 4194304',
       'metrics: no',
       'pprof: no',
       'playback: no',
@@ -262,6 +264,10 @@ export class Ingest {
       "webrtcLocalTCPAddress: ''",
       'webrtcIPsFromInterfaces: yes',
       "webrtcAdditionalHosts: ['127.0.0.1']",
+      // Negociação local deve falhar rápido (e o estúdio tentar de novo), não ficar 10 s em "checking".
+      'webrtcSTUNGatherTimeout: 1s',
+      'webrtcHandshakeTimeout: 5s',
+      'webrtcTrackGatherTimeout: 1500ms',
       'paths:',
       // versão convertida (H.264/Opus) publicada pelo FFmpeg deste PC
       `  ${q('~^cam-[a-z0-9]+_web$')}:`,

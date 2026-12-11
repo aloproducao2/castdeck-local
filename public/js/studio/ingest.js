@@ -93,11 +93,24 @@ export function createIngest(ctx) {
         const isMiracast = si?.kind === 'miracast' || S.sources.get(sid(key))?.ingestKind === 'miracast';
         // Miracast captura o receptor oficial do Windows que já reproduz o áudio localmente:
         // por padrão não monitora no fone do CastDeck para evitar som duplicado/eco.
-        mixer()?.addStream(sid(key) + ':audio', new MediaStream([at]), {
+        const audioId = sid(key) + ':audio';
+        mixer()?.addStream(audioId, new MediaStream([at]), {
           ownerId: 'host',
           stageKey: sid(key),
           monitor: !isMiracast,
         });
+        // OMT é uma fonte de programa por padrão: o áudio entra no PGM mesmo que
+        // o vídeo ainda esteja nos bastidores. Uma rota salva pelo operador manda.
+        if (si?.kind === 'omt') {
+          const mx = mixer();
+          const channel = mx?.sources?.get(audioId);
+          const savedProgram = channel?.route?.program;
+          // Sem rota salva, ou rota salva só de monitor (program: null), o OMT vai ao PGM.
+          // Se o operador desligou o PGM (program: false), a escolha dele permanece.
+          if (channel && savedProgram !== true && savedProgram !== false) {
+            mx.setProgram(audioId, true, { save: false });
+          }
+        }
         if (S.tab === 'audio') renderAudioPanel?.();
       };
       pc.ontrack = (e) => {
@@ -317,7 +330,7 @@ export function createIngest(ctx) {
     if (!m) return;
     // Entradas NDI, AirPlay e Miracast têm painéis próprios; misturá-las aqui quebrava
     // "Endereços" e o botão de excluir (a chave não é um path RTMP/SRT) e travava o modal.
-    const list = (info?.sources || []).filter((s) => s.kind !== 'ndi' && s.kind !== 'airplay' && s.kind !== 'miracast');
+    const list = (info?.sources || []).filter((s) => s.kind !== 'ndi' && s.kind !== 'omt' && s.kind !== 'airplay' && s.kind !== 'miracast');
     const struct = info
       ? {
           available: info.available,

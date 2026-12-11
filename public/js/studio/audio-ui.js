@@ -36,6 +36,8 @@ export function createAudioPanel({
   addAudioInput,
   capturePcAudio,
   removeAudioSource,
+  getMediaAudioAuto,
+  setMediaAudioAuto,
   container = '#panel-audio',
   isPopout = false,
 }) {
@@ -122,9 +124,11 @@ export function createAudioPanel({
           ? 'MIRACAST'
           : s.ingestKind === 'airplay'
             ? 'AIRPLAY'
-            : (s.ingestKind === 'ndi' || /^NDI\b/i.test(s.label || ''))
-              ? 'NDI'
-              : 'ENTRADA';
+            : (s.ingestKind === 'omt' || /^OMT\b/i.test(s.label || ''))
+              ? 'OMT'
+              : (s.ingestKind === 'ndi' || /^NDI\b/i.test(s.label || ''))
+                ? 'NDI'
+                : 'ENTRADA';
         rows.push({ id: s.id + ':audio', name: s.label, tag });
       }
       if (s.id === 'uvc:1' && mixer.sources.has('uvc:1:audio')) rows.push({ id: 'uvc:1:audio', name: s.label, tag: 'USB' });
@@ -258,6 +262,11 @@ export function createAudioPanel({
           ${secHeadHtml('channels', 'Canais', `${rows.length} fonte${rows.length === 1 ? '' : 's'}`)}
           <div class="ax-sec-body" data-body="channels" ${isSecOpen('channels') ? '' : 'hidden'}>
         <div class="ax-title"><span>Canais</span><span class="ax-sub">${rows.length} fonte${rows.length === 1 ? '' : 's'}</span></div>
+        <label class="ax-media-auto" title="Vídeo colocado no palco ou no PGM entra com o áudio no programa automaticamente. Desmarque para o áudio não entrar sozinho; use o botão PGM do canal para liberar.">
+          <input type="checkbox" id="ax-media-audio-auto" ${getMediaAudioAuto?.() !== false ? 'checked' : ''}>
+          <span class="sw"></span>
+          <span><b>Áudio automático de vídeo no PGM</b><small>Vídeo no palco/PGM entra com som; você ainda pode desligar esta automação.</small></span>
+        </label>
         <div class="ax-channels">
         ${
           rows
@@ -288,6 +297,7 @@ export function createAudioPanel({
                 ${hasSound ? '<span class="badge ok" style="font-size:10px;padding:2px 6px">Áudio ativo</span>' : '<span class="badge warn" style="font-size:10px;padding:2px 6px">Aguardando áudio</span>'}
                 <div class="ch-actions">
                   ${!isAmbient && typeof mixer.ccOf === 'function' ? `<button class="ch-cc ${mixer.ccOf(r.id) ? 'on' : ''} ${mixer.captionOn ? '' : 'idle'}" data-cc title="${mixer.captionOn ? 'Legenda: enviar este áudio para a legenda ao vivo (clique liga/desliga; duplo clique = só este canal)' : 'Legenda: escolha se este áudio vai para a legenda. Ligue a legenda na aba Legendas do painel.'}" aria-pressed="${mixer.ccOf(r.id)}">CC</button>` : '<span class="ch-slot" aria-hidden="true"></span>'}
+                  <button class="ch-ifb ${mixer.ifbSendOf(r.id) ? 'on' : ''}" data-ifb ${s ? '' : 'disabled'} aria-pressed="${mixer.ifbSendOf(r.id)}" title="IFB: enviar o áudio deste canal para o IFB da comunicação">IFB</button>
                   <button class="ch-pgm ${pgmOn ? 'on' : ''} ${pgmLocked ? 'locked' : ''}" data-pgm ${s ? '' : 'disabled'} aria-pressed="${pgmOn}" title="${esc(pgmTitle)}">PGM</button>
                   <button class="ch-mon ${monOn ? 'on' : 'off'}" data-mon ${s ? '' : 'disabled'} aria-pressed="${monOn}" title="${esc(monTitle)}">MON</button>
                   <button class="ch-solo ${solo ? 'on' : ''}" data-solo title="Solo no fone: ouve este canal sem mudar o programa (funciona até mudo)">S</button>
@@ -424,6 +434,13 @@ export function createAudioPanel({
     if (expandAll) expandAll.onclick = () => { for (const id of Object.keys(DEFAULT_SEC)) { setSecOpen(id, true); applySecUi(p, id); } };
     const collapseAll = $('#ax-collapse-all', p);
     if (collapseAll) collapseAll.onclick = () => { for (const id of Object.keys(DEFAULT_SEC)) { setSecOpen(id, false); applySecUi(p, id); } };
+    const mediaAudioAuto = $('#ax-media-audio-auto', p);
+    if (mediaAudioAuto) {
+      mediaAudioAuto.onchange = () => {
+        setMediaAudioAuto?.(mediaAudioAuto.checked);
+        toast?.(mediaAudioAuto.checked ? 'Áudio automático de vídeo no PGM ativado.' : 'Áudio automático de vídeo no PGM desativado.', mediaAudioAuto.checked ? 'ok' : 'warn');
+      };
+    }
     const btnMute = $('#ax-mute', p);
     if (btnMute) {
       btnMute.onclick = () => {
@@ -526,6 +543,17 @@ export function createAudioPanel({
           if (!s) return;
           mixer.setMonitor(id, !mixer.isMonitored(id), { save: true });
           syncRouting(ch, id);
+        };
+      }
+      const ifbBtn = $('[data-ifb]', ch);
+      if (ifbBtn) {
+        ifbBtn.onclick = () => {
+          if (!s) return;
+          const on = !mixer.ifbSendOf(id);
+          mixer.setIfbSend(id, on);
+          ifbBtn.classList.toggle('on', on);
+          ifbBtn.setAttribute('aria-pressed', String(on));
+          toast?.(on ? 'IFB: canal enviado para a comunicação.' : 'IFB: canal removido da comunicação.');
         };
       }
       for (const sendBtn of $$('[data-send]', ch)) {

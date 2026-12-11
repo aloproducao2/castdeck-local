@@ -223,8 +223,14 @@ export class AudioMixer {
     muteGain.connect(toProgram).connect(this.programBus);
     muteGain.connect(toMonitor).connect(this.monitorBus);
     muteGain.connect(toCaption).connect(this.captionBus);
+    // Envio manual do canal para o IFB da comunicação (pós-fader/mute).
+    // O destino é conectado por câmera em _connectIfbSendSource; assim a
+    // própria câmera nunca recebe o seu próprio áudio de volta.
+    const ifbSend = ctx.createGain();
+    ifbSend.gain.value = p.ifb ? 1 : 0;
+    muteGain.connect(ifbSend);
 
-    const src = { id, input, pre, nr: null, gain, muteGain, toCue, sends, analyser, pull, toProgram, toMonitor, toCaption, cc: typeof p.cc === 'boolean' ? p.cc : null, ownerId, stageKey, keepAlive, persistent, monitor, route, volume: p.volume ?? 1, muted: !!p.muted, nrOn: !!p.nrOn, nrAmount: p.nrAmount ?? 0.8, solo: false, outs: new Map(), ifbOuts: new Map(), meter: { peak: -90, hold: -90, holdT: 0, clipT: 0 } };
+    const src = { id, input, pre, nr: null, gain, muteGain, toCue, sends, analyser, pull, toProgram, toMonitor, toCaption, ifbSend, ifbSendOn: !!p.ifb, ifbSendOuts: new Map(), cc: typeof p.cc === 'boolean' ? p.cc : null, ownerId, stageKey, keepAlive, persistent, monitor, route, volume: p.volume ?? 1, muted: !!p.muted, nrOn: !!p.nrOn, nrAmount: p.nrAmount ?? 0.8, solo: false, outs: new Map(), ifbOuts: new Map(), meter: { peak: -90, hold: -90, holdT: 0, clipT: 0 } };
     gain.gain.value = src.volume;
     muteGain.gain.value = src.muted ? 0 : 1;
     // Rotas de bus salvas (o operador não perde o roteamento ao reconectar um convidado).
@@ -234,7 +240,10 @@ export class AudioMixer {
     }
     this.sources.set(id, src);
     for (const [guestId, out] of this.outputs) this._connectOut(src, guestId, out);
-    for (const [camKey, out] of this.ifbOutputs) this._connectIfbSource(src, camKey, out);
+    for (const [camKey, out] of this.ifbOutputs) {
+      this._connectIfbSource(src, camKey, out);
+      this._connectIfbSendSource(src, camKey, out);
+    }
     this.isos.get(stageKey) && muteGain.connect(this.isos.get(stageKey));
     if (src.nrOn) this._applyNoise(src).catch(() => {});
     this._ccApply(src);
@@ -340,7 +349,7 @@ export class AudioMixer {
     try {
       s.input.disconnect();
     } catch {}
-    for (const n of [s.pre, s.nr, s.gain, s.muteGain, s.toCue, s.analyser, s.pull, s.toProgram, s.toMonitor, s.toCaption, ...(s.sends?.values() || []), ...s.outs.values(), ...(s.ifbOuts?.values() || [])]) {
+    for (const n of [s.pre, s.nr, s.gain, s.muteGain, s.toCue, s.analyser, s.pull, s.toProgram, s.toMonitor, s.toCaption, s.ifbSend, ...(s.sends?.values() || []), ...s.outs.values(), ...(s.ifbOuts?.values() || []), ...(s.ifbSendOuts?.values() || [])]) {
       try {
         n?.disconnect();
       } catch {}
@@ -450,28 +459,45 @@ export class AudioMixer {
     bus.connect(dest);
     const out = { bus, dest, talk, program, host: null, hostProgram: null, sends: new Map() };
     this._connectIntercomHost(out, this.sources.get('host:mic'));
-    for (const src of this.sources.values()) this._connectIfbSource(src, camKey, out);
+    for (const src of this.sources.values()) {
+      this._connectIfbSource(src, camKey, out);
+      this._connectIfbSendSource(src, camKey, out);
+    }
     this.ifbOutputs.set(camKey, out);
     return dest.stream.getAudioTracks()[0];
   }
 
-  _connectIfbSource(src, camKey, out) {
-    if (!src || !out) return;
+  _isOwnIfbSource(src, camKey) {
     // Exclui a própria câmera, seja uma entrada MediaMTX (ingest:<camKey>:audio)
     // ou um convidado/câmera WebRTC (<guestId>:cam:audio).
-    const own = src.id === 'ingest:' + camKey + ':audio' || src.stageKey === 'ingest:' + camKey ||
+    return src.id === 'ingest:' + camKey + ':audio' || src.stageKey === 'ingest:' + camKey ||
       src.id === camKey + ':cam:audio' || src.stageKey === camKey + ':cam' ||
       src.ownerId === camKey || src.id === camKey;
-    if (own) return;
+  }
+
+  _connectIfbSource(src, camKey, out) {
+    if (!src || !out || this._isOwnIfbSource(src, camKey)) return;
     // O microfone da direção entra no programa (como qualquer fonte no palco) e é
     // "duckado" quando o PTT abre o talk, para não duplicar.
     if (src.ifbOuts?.has(camKey)) return;
     const g = this.ctx.createGain();
-    g.gain.value = 1;
+    // Se o canal tem IFB manual ligado, o caminho normal do programa fica mudo
+    // neste retorno; o áudio entra pelo envio pós-fader (sem duplicar).
+    g.gain.value = src.ifbSendOn ? 0 : 1;
     try { src.toProgram.connect(g).connect(out.program); } catch {}
     src.ifbOuts?.set(camKey, g);
     out.sends.set(src.id, g);
     if (src.id === 'host:mic') out.hostProgram = g;
+  }
+
+  // Envio manual de um canal para o bus IFB da câmera (pós-fader/mute).
+  _connectIfbSendSource(src, camKey, out) {
+    if (!src || !out || this._isOwnIfbSource(src, camKey)) return;
+    if (src.ifbSendOuts?.has(camKey)) return;
+    const g = this.ctx.createGain();
+    g.gain.value = 1;
+    try { src.ifbSend.connect(g).connect(out.bus); } catch {}
+    src.ifbSendOuts?.set(camKey, g);
   }
 
   removeIfbOutput(camKey) {
@@ -480,12 +506,36 @@ export class AudioMixer {
     for (const src of this.sources.values()) {
       const g = src.ifbOuts?.get(camKey);
       if (g) { try { g.disconnect(); } catch {} src.ifbOuts.delete(camKey); }
+      const sg = src.ifbSendOuts?.get(camKey);
+      if (sg) { try { sg.disconnect(); } catch {} src.ifbSendOuts.delete(camKey); }
     }
     try { out.host?.disconnect(out.talk); } catch {}
     try { out.bus.disconnect(); } catch {}
     try { out.talk.disconnect(); } catch {}
     try { out.program.disconnect(); } catch {}
     this.ifbOutputs.delete(camKey);
+  }
+
+  ifbSendOf(id) {
+    return !!this.sources.get(id)?.ifbSendOn;
+  }
+
+  // Botão IFB do canal: pós-fader/mute, envia para todos os IFBs de câmera
+  // (exceto a própria câmera, para não gerar eco).
+  setIfbSend(id, on, { save = true } = {}) {
+    const s = this.sources.get(id);
+    if (!s) return false;
+    const en = !!on;
+    s.ifbSendOn = en;
+    const t = this.ctx.currentTime;
+    try { s.ifbSend?.gain.setTargetAtTime(en ? 1 : 0, t, 0.015); } catch {}
+    // O caminho normal deste canal no retorno IFB é substituído pelo envio manual.
+    for (const g of s.ifbOuts?.values() || []) {
+      try { g.gain.setTargetAtTime(en ? 0 : 1, t, 0.015); } catch {}
+    }
+    if (save) this._savePref(id, { ifb: en });
+    this.onChange?.(id, 'ifb');
+    return true;
   }
 
   setIfbLevel(level) {

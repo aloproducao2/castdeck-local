@@ -25,6 +25,7 @@ import { initResizers } from './resize.js';
 import { createExtras } from './extras.js';
 import { createIngest } from './ingest.js';
 import { createWireless } from './wireless.js';
+import { createOmt } from './omt.js';
 import { createWidgets } from './widgets.js';
 import { createRaffle } from './raffle.js';
 import { createMessages } from './messages.js';
@@ -117,6 +118,7 @@ const S = {
 };
 
 let comp, mixer, sig, programStream, broadcaster, ticker, social, news, gcDesigner, audioPanel, vfx, lp, multiRec, plugins;
+const autoTakePgmRoutes = new Set(); // canais cujo PGM foi ligado automaticamente pelo take
 // FPS real do render do programa (janela de 1 s). Serve de medidor do custo dos 4 ISOs no replay.
 let renderFps = 0;
 let renderFrames = 0;
@@ -134,6 +136,7 @@ const onAir = createOnAir({
 let extras; // câmeras extras, sessão automática e limpeza
 let ingest; // drones e câmeras por RTMP/SRT (MediaMTX embutido no servidor)
 let wireless; // entradas sem fio nativas (AirPlay e Android Miracast)
+let omt; // entradas OMT (Open Media Transport)
 let outputs; // sinais separados para OBS/vMix (páginas /out)
 let projectors; // projetor em outra tela/HDMI (janela /projector.html, sem codificar de novo)
 let switcher; // mesa de corte (modo OBS/vMix: prévia + programa)
@@ -387,6 +390,12 @@ async function boot() {
         title: 'Bastidores e fontes',
         body: 'Aqui ficam câmeras, telas, convidados e mídias. Clique ou arraste uma fonte para o palco.',
         target: '#backstage',
+      },
+      {
+        title: 'Áudio de vídeo no PGM',
+        body: 'Ao colocar um vídeo no palco ou no PGM, o áudio entra no programa automaticamente. Para desligar, abra Áudio e desmarque “Áudio automático de vídeo no PGM”.',
+        target: '#btn-audio',
+        enter: () => { openSideTab('audio'); },
       },
       {
         title: 'Mesa de corte',
@@ -810,6 +819,13 @@ async function buildStudio() {
     addAudioInput: (id) => addAudioInput(id),
     capturePcAudio: () => capturePcAudio(),
     removeAudioSource: (id) => removeAudioSource(id),
+    getMediaAudioAuto: () => S.brand.mediaAudioAuto !== false,
+    setMediaAudioAuto: (on) => {
+      S.brand.mediaAudioAuto = !!on;
+      saveStudio?.();
+      syncMediaProgramRoutes();
+      syncTakeProgramRoutes();
+    },
   });
   await mixer.resume();
   music = createMusic({ studioId, mixer, getStudioName: () => S.studio?.name || '' });
@@ -1014,6 +1030,7 @@ async function buildStudio() {
     esc,
     toast,
     sendControl: (to, action, data) => sig?.send({ type: 'control', to, action, data }),
+    onIngestTally: (camKey, pgm, pvw) => ifb?.sendTally(camKey, pgm, pvw),
     onAir: applyAir,
     onPreview: renderTiles,
     openFx: (id) => openFx(id),
@@ -2620,6 +2637,8 @@ async function buildStudio() {
     onCaptureWindow: () => startScreen('screen'),
   });
   window.__castdeck.wireless = wireless;
+  omt = createOmt({ api, $, esc, toast, modal, ingest, removeSource });
+  window.__castdeck.omt = omt;
   browserSources = createBrowserSources({
     S, comp, api, mixer, addVideoSource, removeSource, modal, esc, studioId, toast, saveStudio,
   });
@@ -3430,6 +3449,8 @@ function setStage(ids) {
   comp.solo = S.solo;
   comp.setStage(S.stage);
   mixer.setStage(airKeys());
+  syncMediaProgramRoutes();
+  syncTakeProgramRoutes();
   renderTiles();
   renderStagebar();
   pushStudioState();
@@ -3451,9 +3472,51 @@ function airKeys() {
   return keys;
 }
 
+// Mídia no palco ou em take tem áudio no PGM por padrão. Sem esta rota explícita,
+// um vídeo colocado no palco enquanto o elemento carrega podia ficar mudo.
+function syncMediaProgramRoutes() {
+  for (const m of S.sources.values()) {
+    if (m.kind !== 'media') continue;
+    const auto = S.brand.mediaAudioAuto !== false;
+    const onAirMedia = S.stage.includes(m.id) || S.take === m.id || !!(dsk?.airIds?.() || []).includes(m.id);
+    // Auto ligado: força PGM. Auto desligado: bloqueia o áudio automático dessas
+    // mídias; o operador libera manualmente pelo botão PGM do canal.
+    const desired = auto ? (onAirMedia ? true : null) : (onAirMedia ? false : null);
+    try { mixer.setProgram(m.id, desired, { save: false }); } catch {}
+  }
+}
+
+// Ao cortar uma fonte para o PGM, o canal de áudio dela precisa acender o PGM no mixer.
+// O caminho de palco não vence uma rota antiga "fora do PGM"; esta sincronização
+// desfaz essa rota no take e devolve ao palco quando a fonte sai do ar.
+function syncTakeProgramRoutes() {
+  if (!S.take) {
+    for (const id of autoTakePgmRoutes) {
+      try { mixer.setProgram(id, null, { save: false }); } catch {}
+    }
+    autoTakePgmRoutes.clear();
+    return;
+  }
+  const auto = S.brand.mediaAudioAuto !== false;
+  for (const [id, s] of mixer.sources) {
+    const inTake = id === S.take || s.stageKey === S.take;
+    if (inTake) {
+      // Com a automação desligada, o canal do take fica explicitamente fora do PGM;
+      // o operador acende manualmente pelo botão PGM quando quiser.
+      try { mixer.setProgram(id, auto, { save: false }); } catch {}
+      autoTakePgmRoutes.add(id);
+    } else if (autoTakePgmRoutes.has(id)) {
+      try { mixer.setProgram(id, null, { save: false }); } catch {}
+      autoTakePgmRoutes.delete(id);
+    }
+  }
+}
+
 // chamado pela mesa de corte a cada corte: áudio, vídeo que entra/sai do ar e selos dos bastidores
 function applyAir(prevTake) {
   mixer.setStage(airKeys());
+  syncMediaProgramRoutes();
+  syncTakeProgramRoutes();
   const now = S.take ? S.sources.get(S.take) : null;
   if (now?.kind === 'media' && !now.camOff && now.el.paused && autoPlayMediaEnabled()) {
     if (now.el.ended) now.el.currentTime = 0;
@@ -4180,7 +4243,7 @@ function renderTiles() {
       nmEl.innerHTML = `${esc(s.label || '')} <kbd class="src-key" title="Atalho da câmera automática">${esc(s.autoKey)}</kbd>`;
     }
     el.title = s.autoFrame ? `${s.label || ''}${s.autoKey ? ' · atalho ' + s.autoKey : ''}` : (s.label || '');
-    const badge = { camera: s.ingest ? (s.ingestNdi ? 'NDI' : (s.ingestLive ? 'Drone/RTMP' : 'Sem sinal')) : s.autoFrame ? 'AUTO' + (s.autoKey ? ' ' + s.autoKey : '') : s.extraCam ? 'Câmera' : s.remoteCam ? 'Câmera remota' : s.ownerId === 'host' ? 'Você' : S.guests.get(s.ownerId)?.cohost ? 'Co-host' : 'Convidado', screen: 'Tela', media: 'Mídia', image: 'Imagem', uvc: 'USB', browser: 'Web' }[s.kind];
+    const badge = { camera: s.ingest ? (s.ingestKind === 'omt' ? 'OMT' : s.ingestNdi ? 'NDI' : (s.ingestLive ? 'Drone/RTMP' : 'Sem sinal')) : s.autoFrame ? 'AUTO' + (s.autoKey ? ' ' + s.autoKey : '') : s.extraCam ? 'Câmera' : s.remoteCam ? 'Câmera remota' : s.ownerId === 'host' ? 'Você' : S.guests.get(s.ownerId)?.cohost ? 'Co-host' : 'Convidado', screen: 'Tela', media: 'Mídia', image: 'Imagem', uvc: 'USB', browser: 'Web' }[s.kind];
     const b = el.querySelector('.badge');
     b.textContent = air ? 'NO AR' : pvw ? 'PRÉVIA' : on ? 'NO PALCO' : badge;
     b.className = 'pill badge' + (air ? ' live' : pvw ? ' pvw' : on ? ' live' : '');
@@ -4239,7 +4302,16 @@ function renderTiles() {
       add(icons.trash, 'Excluir Browser', () => removeSource(s.id), 'danger');
     }
     if (s.ingest) {
-      if (s.ingestNdi) {
+      if (s.ingestKind === 'omt') {
+        add(icons.trash, 'Tirar dos bastidores (a fonte OMT continua no ar)', () => removeSource(s.id), 'danger');
+        add(icons.trash, 'Excluir fonte OMT (para a entrada e limpa o MediaMTX)', async () => {
+          try {
+            await api('/omt/sources/' + encodeURIComponent(s.ingestKey), { method: 'DELETE' });
+            removeSource(s.id);
+            toast('Fonte OMT removida.', 'ok');
+          } catch (e) { toast('OMT: ' + e.message, 'err'); }
+        }, 'danger');
+      } else if (s.ingestNdi) {
         add(icons.trash, 'Tirar dos bastidores (a fonte NDI continua no ar)', () => removeSource(s.id), 'danger');
         add(icons.trash, 'Excluir fonte NDI (para a entrada e limpa o MediaMTX)', async () => {
           try {
@@ -6081,8 +6153,13 @@ function playMedia(id, { followOnPlay = true } = {}) {
   if (s.el.ended) s.el.currentTime = 0;
   if (s.el.preload !== 'auto') s.el.preload = 'auto';
   s.el.play().catch(() => { });
-  // mídia só-áudio não tem vídeo para entrar no palco: garante o áudio no PGM
-  if (s.kind === 'media' && s.camOff) { try { mixer.setRoute(id, { program: true, monitor: true }); } catch {} }
+  // Qualquer mídia no palco ou no take vai ao PGM; só-áudio também fica monitorada.
+  if (s.kind === 'media' && (S.stage.includes(id) || S.take === id)) {
+    try {
+      if (S.brand.mediaAudioAuto !== false) mixer.setRoute(id, { program: true, monitor: true });
+      else mixer.setProgram(id, false, { save: false });
+    } catch {}
+  }
   if (prev) followMedia(prev, id);
   armMediaAir(id);
 }
@@ -7690,13 +7767,10 @@ function resolveGuest(g) {
     camOff: st.camOn === false || !camStream?.getVideoTracks().length,
     micOn: st.micOn !== false,
     remoteCam: !!g.cam,
+    remoteScreen: !!st.screen,
   });
   syncAudio(camId + ':audio', camStream, g.id, camId);
-  // CastLink: câmera do app já entra no palco por padrão (o leigo não precisa
-  // arrastar a miniatura) e, com isso, o áudio vai para o PGM e para o CC quando ligado.
-  if (g.cam && S.brand.mochiAutoStage !== false && !g.removed && S.sources.has(camId) && !S.stage.includes(camId)) {
-    try { setStage([...S.stage, camId]); } catch {}
-  }
+  // Câmera remota/app entra sempre nos bastidores. Nunca muda o palco sem ação do operador.
   if (scrStream) {
     addVideoSource(scrId, scrStream, { kind: 'screen', label: `Tela de ${g.name}`, ownerId: g.id });
     syncAudio(scrId + ':audio', scrStream, g.id, scrId);
@@ -11623,6 +11697,7 @@ async function openAddCamera() {
           ${CAN_SHARE_SCREEN ? `<button class="addcam-opt" data-pick="screen"><span class="addcam-ico">${icons.screen}</span><span class="addcam-info"><strong>Compartilhar tela</strong><small>Tela inteira, janela ou aba do navegador.</small></span><span class="addcam-arrow">${icons.arrowRight}</span></button>` : ''}
           ${S.system.platform === 'android' ? '' : `<button class="addcam-opt" data-pick="browser"><span class="addcam-ico">${icons.display}</span><span class="addcam-info"><strong>Página web</strong><small>Painel, placar, YouTube ou dashboard como fonte.</small></span><span class="addcam-arrow">${icons.arrowRight}</span></button>`}
           <button class="addcam-opt addcam-ndi" data-pick="ndi"><span class="addcam-ico">${icons.ndi}</span><span class="addcam-info"><strong>Fonte NDI</strong><small>Recebe NDI de outro PC, câmera ou encoder.</small></span><span class="addcam-badge">NDI</span></button>
+          ${(S.system.platform === 'win32' || S.system.hw?.soc?.platform === 'win32') ? `<button class="addcam-opt" data-pick="omt"><span class="addcam-ico">${icons.signal}</span><span class="addcam-info"><strong>Fonte OMT</strong><small>Open Media Transport (MIT, sem limite de tempo).</small></span><span class="addcam-badge">OMT</span></button>` : ''}
           ${S.system.platform === 'android' ? '' : `<button class="addcam-opt" data-pick="airplay"><span class="addcam-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 17H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-1"/><polygon points="12 15 17 21 7 21 12 15"/></svg></span><span class="addcam-info"><strong>AirPlay (iPhone, iPad, Mac)</strong><small>Espelha com áudio, nome próprio e senha opcional.</small></span><span class="addcam-badge">AirPlay</span></button>`}
           ${S.system.platform === 'android' ? '' : `<button class="addcam-opt" data-pick="miracast"><span class="addcam-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/><path d="M7 10a5 5 0 0 1 5-5"/><path d="M7 13a8 8 0 0 1 8-8"/></svg></span><span class="addcam-info"><strong>Android (Miracast)</strong><small>Espelha tela e áudio sem instalar aplicativo.</small></span><span class="addcam-badge">Miracast</span></button>`}
         </div>
@@ -11679,6 +11754,7 @@ async function openAddCamera() {
   else if (pick === 'ingest') ingest?.openPanel();
   else if (pick === 'browser') browserSources?.openDialog();
   else if (pick === 'ndi') { openSideTab('ndi'); renderNdiPanel(); }
+  else if (pick === 'omt') omt?.openModal();
   else if (pick === 'airplay') wireless?.openAirPlayModal();
   else if (pick === 'miracast') wireless?.openMiracastModal();
   else if (pick === 'autoframe') autoFrame?.openDialog();
@@ -11756,21 +11832,9 @@ async function showRemoteCam({ mochi = false } = {}) {
         <option value="1080" ${quality === '1080' ? 'selected' : ''}>Full HD · 1080p</option>
         <option value="720" ${quality === '720' ? 'selected' : ''}>HD · 720p</option>
       </select></label>` +
-      (mochi ? `<label class="check camqr-autostage"><input type="checkbox" id="camqr-autostage" ${S.brand.mochiAutoStage !== false ? 'checked' : ''}> <span>Entrar no palco automaticamente</span></label>` : '') +
       (lans.length > 1
         ? `<label class="camqr-opt"><span>Rede deste PC</span><select class="input" id="camqr-lan">${lans.map((l, i) => `<option value="${i}" ${i === lanIndex ? 'selected' : ''}>${esc(l.label || 'Rede local')} — ${esc(l.address || `Rede ${i + 1}`)}</option>`).join('')}</select></label>`
         : '');
-    const auto = $('#camqr-autostage', toolbar);
-    if (auto) auto.onchange = () => {
-      S.brand.mochiAutoStage = !!auto.checked;
-      saveStudio?.();
-      if (auto.checked) {
-        const ids = [...S.guests.values()].filter((g) => g.cam && !g.removed && S.sources.has(`${g.id}:cam`)).map((g) => `${g.id}:cam`);
-        const add = ids.filter((id) => !S.stage.includes(id));
-        if (add.length) setStage([...S.stage, ...add]);
-      }
-      renderCards();
-    };
     const q = $('#camqr-quality', toolbar);
     if (q) {
       q.onchange = () => {

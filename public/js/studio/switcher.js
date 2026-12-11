@@ -17,7 +17,7 @@ const KEY = 'castdeck.switcher';
 const MS_OPTS = [300, 500, 1000];
 const BUS_KINDS = new Set(['camera', 'screen', 'media', 'image', 'uvc']);
 
-export function createSwitcher({ S, comp, $, esc, toast, sendControl, onAir, onPreview, toggleStage, addCamera, onMode, openFx, fxActive, toggleCohost, isCohost }) {
+export function createSwitcher({ S, comp, $, esc, toast, sendControl, onIngestTally, onAir, onPreview, toggleStage, addCamera, onMode, openFx, fxActive, toggleCohost, isCohost }) {
   let pref = {};
   try {
     pref = JSON.parse(localStorage.getItem(KEY) || '{}');
@@ -346,7 +346,7 @@ export function createSwitcher({ S, comp, $, esc, toast, sendControl, onAir, onP
     if (scene) scene.classList.toggle('active', S.pvw === null);
   }
 
-  // luz de "no ar"/"prévia" no celular das câmeras remotas (também funciona no modo Estúdio: no palco = no ar)
+  // luz de "no ar"/"prévia" no celular das câmeras remotas (WebRTC e RTMP/SRT+IFB; no modo Estúdio: no palco = no ar)
   function syncTally() {
     for (const g of S.guests.values()) {
       if (!g.cam) continue;
@@ -357,6 +357,16 @@ export function createSwitcher({ S, comp, $, esc, toast, sendControl, onAir, onP
       if (tallySent.get(g.id) === v) continue;
       tallySent.set(g.id, v);
       sendControl(g.id, 'tally', { pgm, pvw });
+    }
+    for (const s of S.sources.values()) {
+      if (!s.ingest || !s.ingestKey) continue;
+      const pgm = S.take ? S.take === s.id : S.stage.includes(s.id) && (!S.solo || S.solo === s.id);
+      const pvw = S.switcher && !pgm && (S.pvw ? S.pvw === s.id : S.stage.includes(s.id));
+      const v = pgm ? 'pgm' : pvw ? 'pvw' : '';
+      const tk = 'ingest:' + s.ingestKey;
+      if (tallySent.get(tk) === v) continue;
+      tallySent.set(tk, v);
+      onIngestTally?.(s.ingestKey, pgm, pvw);
     }
   }
   function guestReset(id) {

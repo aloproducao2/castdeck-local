@@ -25,8 +25,9 @@ Apache-2.0, BSD, ISC, MPL e Zlib; os casos de copyleft estão destacados abaixo.
 
 | Categoria | Exemplos | Licenças | Ação |
 |---|---|---|---|
-| **Binários embutidos** | FFmpeg, cloudflared, MediaMTX, yt-dlp, Node.js | GPLv3, Apache-2.0, MIT, Unlicense, MIT | Licença + fonte/oferta; ver abaixo |
+| **Binários embutidos** | FFmpeg, cloudflared, MediaMTX, yt-dlp, Node.js, OMT (libomt/libvmx) | GPLv3, Apache-2.0, MIT, Unlicense, MIT | Licença + fonte/oferta; ver abaixo |
 | **npm (runtime)** | Express, ws, pino, Baileys, libsignal, sharp/libvips | MIT, Apache-2.0, LGPL-3.0, GPL-3.0 | Textos em `licenses/npm-dependencies.txt`; atenção a libsignal/LGPL |
+| **OMT (runtime)** | Open Media Transport (libomt/libvmx) | MIT | Licença em build/vendor/win-x64/libomt-LICENSE.txt; redistribuir junto do bridge |
 | **Rust (launcher)** | tray-icon, muda, windows-sys, serde, open | MIT/Apache-2.0/MPL-2.0/Zlib/Unicode-3.0 | Textos em `licenses/rust-dependencies.txt` |
 | **Android** | NanoHTTPD WebSocket, JSch; JUnit/JSON (teste) | BSD-3-Clause / EPL-1.0 / Public Domain | Avisos no app/instalador |
 | **Web vendor** | MediaPipe Tasks Vision + modelos, RNNoise WASM, Longpipe SDK + pesos | Apache-2.0/BSD-3/MIT | `licenses/components/` |

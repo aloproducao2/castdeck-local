@@ -1,4 +1,4 @@
-﻿// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 //
 // IFB nativo por câmera: o host abre um WebSocket local por camKey; cada um
@@ -44,7 +44,7 @@ export class IfbHub {
       host.closeTimer = null;
       host.ws = ws;
     } else {
-      host = { ws, listeners: new Set(), closeTimer: null };
+      host = { ws, listeners: new Set(), closeTimer: null, lastTally: null };
       this.hosts.set(key, host);
     }
     ws.on('message', (data, isBinary) => {
@@ -52,6 +52,14 @@ export class IfbHub {
         let m;
         try { m = JSON.parse(String(data)); } catch { return; }
         if (m?.type === 'host-hello') this.notify(host);
+        else if (m?.type === 'tally') {
+          host.lastTally = { pgm: !!m.pgm, pvw: !!m.pvw };
+          const msg = JSON.stringify({ type: 'tally', ...host.lastTally });
+          for (const dev of host.listeners) {
+            if (dev.readyState !== 1) continue;
+            try { dev.send(msg); } catch {}
+          }
+        }
         return;
       }
       for (const dev of host.listeners) {
@@ -92,6 +100,9 @@ export class IfbHub {
         v: 2,
         audio: { codec: 'pcm_s16le', rate: 16000, channels: 1, blockMs: 20 },
       }));
+      if (host.lastTally) {
+        ws.send(JSON.stringify({ type: 'tally', pgm: !!host.lastTally.pgm, pvw: !!host.lastTally.pvw }));
+      }
     } catch {}
     this.notify(host);
     ws.on('message', (data, isBinary) => {

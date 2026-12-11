@@ -1,4 +1,4 @@
-﻿; CastDeck Local — instalador Windows (Inno Setup 6)
+; CastDeck Local — instalador Windows (Inno Setup 6)
 ; Build: npm run build:installer
 ; O executável portátil continua sendo dist\CastDeck.exe.
 
@@ -63,6 +63,12 @@ Name: "launch"; Description: "Abrir o CastDeck agora"; GroupDescription: "Depois
 [Files]
 Source: "..\..\dist\CastDeck.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\dist\castdeck-ndi.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\dist\castdeck-omt.exe"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "..\..\dist\libomt.dll"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "..\..\dist\libvmx.dll"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "..\..\dist\libomt-LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "..\..\dist\castdeck-miracast.exe"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "..\..\dist\castdeck-airplay.exe"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "..\..\dist\browser-host-cef\*"; DestDir: "{app}\browser-host-cef"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\NOTICE"; DestDir: "{app}"; Flags: ignoreversion

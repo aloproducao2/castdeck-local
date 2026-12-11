@@ -19,6 +19,33 @@ import os from 'node:os';
 // Windows: o CastDeck.exe final é um lançador nativo (sem console, com ícone, splash e bandeja)
 // que embute o servidor empacotado pelo pkg. Compilado com o csc.exe que acompanha o Windows (.NET Framework 4).
 const CSC = ['Framework64', 'Framework'].map((f) => path.join(process.env.WINDIR || 'C:\\Windows', 'Microsoft.NET', f, 'v4.0.30319', 'csc.exe')).find((p) => fs.existsSync(p));
+// OMT (Open Media Transport): bridge Rust + runtime MIT (libomt/libvmx). O binário entra
+// no pacote e ao lado do CastDeck.exe; sem ele o modal OMT só mostra "indisponível".
+function buildOmtBridge(vdir) {
+  const manifest = path.resolve('native', 'omt-bridge', 'Cargo.toml');
+  if (!fs.existsSync(manifest)) {
+    console.warn('  ⚠ castdeck-omt: native/omt-bridge ausente');
+    return;
+  }
+  const cargo = spawnSync('cargo', ['build', '--release', '--manifest-path', manifest], { stdio: 'inherit', shell: true });
+  const src = path.resolve('native', 'omt-bridge', 'target', 'release', 'castdeck-omt.exe');
+  if (cargo.status !== 0 || !fs.existsSync(src)) {
+    console.warn('  ⚠ castdeck-omt não compilou; OMT ficará indisponível nesta build.');
+    return;
+  }
+  fs.copyFileSync(src, path.join(vdir, 'castdeck-omt.exe'));
+  fs.copyFileSync(src, path.join('dist', 'castdeck-omt.exe'));
+  for (const f of ['libomt.dll', 'libvmx.dll', 'libomt-LICENSE.txt']) {
+    const from = path.join(vdir, f);
+    if (!fs.existsSync(from)) {
+      console.warn(`  ⚠ OMT: ${f} ausente em build/vendor/win-x64; OMT ficará indisponível.`);
+      continue;
+    }
+    fs.copyFileSync(from, path.join('dist', f));
+  }
+  console.log(`  castdeck-omt: ${(fs.statSync(src).size / 1024).toFixed(0)} KB`);
+}
+
 function buildLauncher(serverExe, out, version) {
   // Garante que o PATH inclua o diretório ~/.cargo/bin se instalado
   const cargoBinDir = path.join(process.env.USERPROFILE || '', '.cargo', 'bin');
@@ -200,6 +227,7 @@ for (const key of list) {
     } else {
       console.warn('  ⚠ castdeck-miracast não compilado: compile native/miracast-bridge antes do build.');
     }
+    buildOmtBridge(vdir);
   }
   // helper CEF (BrowserSource nativo no Windows): mantém dist/browser-host-cef atualizado junto do executável
   if (key === 'win-x64' && key === host) {

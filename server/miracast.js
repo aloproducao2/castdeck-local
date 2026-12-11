@@ -272,18 +272,19 @@ export class MiracastManager {
         rt.ff = null;
         try { old.kill('SIGKILL'); } catch {}
       }
-      const srtOut = `srt://127.0.0.1:${SRT_PORT}?streamid=publish:${ingestKey}`;
+      const srtOut = `srt://127.0.0.1:${SRT_PORT}?streamid=publish:${ingestKey}&latency=80000`;
       const args = useWgc
         ? [
             '-hide_banner', '-loglevel', 'error', '-nostats',
             '-fflags', '+nobuffer+genpts', '-flags', 'low_delay',
-            '-thread_queue_size', '64', '-f', 'rawvideo', '-pix_fmt', 'bgra', '-video_size', '1280x720', '-framerate', '30',
+            '-thread_queue_size', '64', '-f', 'rawvideo', '-pix_fmt', 'bgra', '-video_size', '1920x1080', '-framerate', '30',
             '-i', `tcp://127.0.0.1:${videoPort}`,
             '-thread_queue_size', '64', '-f', 's16le', '-ar', '48000', '-ac', '2',
             '-i', `tcp://127.0.0.1:${audioPort}`,
             '-map', '0:v:0', '-map', '1:a:0',
-            '-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-pix_fmt', 'yuv420p', '-g', '30',
-            '-b:v', '4500k', '-maxrate', '5500k', '-bufsize', '3000k',
+            // 1080p + preset veryfast: o ultrafast em 720p deixava blocos e perdia detalhe.
+            '-c:v', 'libx264', '-preset', 'veryfast', '-tune', 'zerolatency', '-pix_fmt', 'yuv420p', '-g', '30',
+            '-b:v', '8M', '-maxrate', '10M', '-bufsize', '6M',
             '-c:a', 'libopus', '-b:a', '128k', '-ar', '48000', '-ac', '2',
             '-f', 'mpegts', '-flush_packets', '1',
             srtOut,
@@ -315,8 +316,8 @@ export class MiracastManager {
           'capture',
           '--video-port', String(videoPort),
           '--audio-port', String(audioPort),
-          '--width', '1280',
-          '--height', '720',
+          '--width', '1920',
+          '--height', '1080',
           '--fps', '30',
           '--parent-pid', String(process.pid),
           ...(forcedHwnd > 0

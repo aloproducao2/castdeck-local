@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Sinalização WebRTC em topologia estrela: o host (estúdio) conecta-se a cada convidado.
 // O host compõe a cena e devolve o "programa" para os convidados – igual a um estúdio web.

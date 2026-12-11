@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Binários externos (FFmpeg e cloudflared). O executável já traz os dois EMBUTIDOS: na primeira
 // execução (ou depois de uma atualização) eles são copiados para a pasta de dados do app.

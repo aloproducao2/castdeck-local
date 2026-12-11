@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Votação do público pelo celular: a enquete no ar ganha um QR Code que abre /vote/<estúdio>.
 // O estúdio (navegador do host) continua sendo a fonte da verdade: a cada ~1 s ele envia a enquete

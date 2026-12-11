@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // "Author": APIs para uma IA/agente criar, validar e TESTAR plugins do CastDeck sem abrir a interface.
 //

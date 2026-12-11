@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Isolamento de processos no Windows via Job Object (KILL_ON_JOB_CLOSE).
 // Garante que o servidor Node, FFmpeg, MediaMTX e navegadores DSK fechem

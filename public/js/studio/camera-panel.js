@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Painel "Câmeras" (broadcast): trilho de câmeras colapsável, preview grande, seções de ajuste
 // colapsáveis e sem rolagem na janela. Celulares recebem os ajustes por signaling ('camera').

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Playback quadro-a-quadro de um clipe WebM usando WebCodecs (VideoDecoder) desenhando em canvas.
 // Suporta play, pause, seek, passo de quadro e velocidade negativa (reverse), com uma janela de

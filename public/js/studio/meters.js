@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Medidores de áudio sempre à vista (estilo YoloBox): o operador vê se cada microfone está chegando sem abrir a aba Áudio.
 //  - Mestre: barras L/R finas na lateral do PROGRAMA, verde/amarelo/vermelho, com aviso "CLIP" perto de 0 dBFS.

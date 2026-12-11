@@ -3,7 +3,7 @@ name = "castdeck-parakeet"
 version = "1.2.71"
 description = "CastDeck Local - worker de legenda ao vivo (Parakeet-TDT ONNX via transcribe-rs)"
 authors = ["Miguel Kallemback <miguel@flue.live>"]
-license = "AGPL-3.0-only"
+license = "AGPL-3.0-or-later"
 edition = "2021"
 
 [dependencies]

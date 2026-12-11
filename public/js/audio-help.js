@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Ajuda de áudio/eco compartilhada pelo lobby (host/convidado) e pelo painel de áudio.
 // É só orientação: não altera microfone, AEC, mixer nem preferências.

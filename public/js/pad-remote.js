@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Controle mobile/externo do Pad via QR Code (/pad-remote/:id?k=<chave>).
 import { Signaling } from './rtc.js';

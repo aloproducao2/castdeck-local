@@ -1,6 +1,6 @@
 # Contribuindo com o CastDeck
 
-Obrigado pelo interesse! O CastDeck é distribuído sob **AGPL-3.0-only** e também sob uma
+Obrigado pelo interesse! O CastDeck é distribuído sob **AGPL-3.0-or-later** e também sob uma
 **licença comercial** (veja [NOTICE](NOTICE), [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md) e
 [CLA.md](CLA.md)). Para que o licenciamento duplo continue possível, toda contribuição precisa do CLA.
 
@@ -19,7 +19,7 @@ Ao enviar uma contribuição (código, documentação, imagens, traduções, tes
 concorda com o [CLA.md](CLA.md), que em resumo declara:
 
 1. A contribuição é de sua autoria, ou você tem autorização para enviá-la.
-2. Você a licencia ao projeto sob **AGPL-3.0-only**.
+2. Você a licencia ao projeto sob **AGPL-3.0-or-later**.
 3. Você concede a **Miguel Kallemback / flue.live** uma licença mundial, perpétua, irrevogável,
    não exclusiva, gratuita e sublicenciável para usar, modificar, distribuir e **relicenciar** a
    contribuição, inclusive sob termos comerciais.
@@ -28,7 +28,7 @@ concorda com o [CLA.md](CLA.md), que em resumo declara:
 
 Inclua no pull request a frase:
 
-> “Li e concordo com o CLA do CastDeck (CLA.md) e licencio minha contribuição sob AGPL-3.0-only, com a
+> “Li e concordo com o CLA do CastDeck (CLA.md) e licencio minha contribuição sob AGPL-3.0-or-later, com a
 > licença de relicenciamento descrita acima.”
 
 Pull requests sem essa declaração não podem ser aceitos enquanto o licenciamento duplo existir.

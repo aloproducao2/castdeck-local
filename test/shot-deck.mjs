@@ -1,4 +1,4 @@
-﻿// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Captura a barra #gcbar do estúdio (conferência visual). Uso: SCRIPT=test/shot-deck.mjs node test/run-audio-test.mjs
 import fs from 'node:fs';
 const CDP = 'http://127.0.0.1:9333';

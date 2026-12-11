@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Controlador da janela dedicada "Pad" (/pad.html): funciona integrada ao mixer do estúdio
 // (via window.opener.__castdeck.music) ou em modo local se aberta diretamente.

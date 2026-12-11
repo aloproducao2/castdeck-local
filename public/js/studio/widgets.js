@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Aba Widgets: enquetes (votação pelo chat e pelo celular via QR Code) e códigos QR no ar.
 import { renderQr, normalizeUrl, qrValid, paintWidgetPreview } from './widgets-draw.js';

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Módulo de jornalismo: gerador de GC (lower third) estilo telejornal, com etiqueta (AO VIVO...),
 // logo da emissora/matéria e lista de nomes salvos. Os GCs salvos são banners com style 'news'.

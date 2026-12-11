@@ -1,9 +1,9 @@
 [package]
 name = "castdeck-launcher"
-version = "2.1.76"
+version = "2.1.77"
 description = "CastDeck Local - Lançador Desktop em Rust"
 authors = ["Miguel Kallemback <miguel@flue.live>"]
-license = "AGPL-3.0-only"
+license = "AGPL-3.0-or-later"
 edition = "2021"
 
 

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Gerador de QR Code (modo byte/UTF-8, versões 1–10, correção L/M/Q/H), sem dependências.
 // Baseado no algoritmo do padrão ISO/IEC 18004, implementação própria.

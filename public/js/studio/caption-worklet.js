@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // AudioWorklet da legenda ao vivo: recebe o captionBus (mono, taxa do AudioContext, normalmente 48 kHz),
 // reduz para 16 kHz (filtro passa-baixa simples + decimação) e entrega blocos de ~100 ms em PCM int16

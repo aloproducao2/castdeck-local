@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Integração com o Social Stream Ninja (https://socialstream.ninja, código aberto).
 // O SSN agrega o chat de Twitch, YouTube, Kick, Facebook, TikTok etc. (via extensão/app) e republica no servidor de API

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Página de saída (/out/<estúdio>?src=pgm|vpgm|guest:1|<fonte>&k=<chave>): mostra só o sinal pedido,
 // em tela cheia e sem interface, para usar como fonte de navegador no OBS ou no vMix.

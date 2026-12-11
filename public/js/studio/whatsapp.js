@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // WhatsApp local (Baileys): QR de conexão, QR do público (wa.me), inbox, áudio e fila do programa.
 // O bridge é experimental; nada é enviado automaticamente e o host sempre aprova o que vai ao ar.

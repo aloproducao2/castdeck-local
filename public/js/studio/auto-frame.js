@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // CÂMERAS AUTOMÁTICAS: uma fonte do CastDeck vira várias "câmeras" que enquadram as pessoas sozinhas.
 // A detecção usa o MediaPipe Face Detector (mesmo modelo dos efeitos de câmera) e cada saída é um

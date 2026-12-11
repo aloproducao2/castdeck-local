@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Legenda ao vivo: gerencia o worker Rust (castdeck-caption, embutido no executável como o FFmpeg),
 // baixa o modelo do Whisper na primeira vez, recebe o áudio do estúdio (PCM 16 kHz mono) e distribui

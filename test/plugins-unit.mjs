@@ -36,7 +36,7 @@ const bom = {
   description: 'x',
   version: '1.0.0',
   author: { name: 'flue.live — Miguel Kallemback' },
-  license: 'AGPL-3.0-only',
+  license: 'AGPL-3.0-or-later',
   engines: { castdeck: '>=1.8.25', api: API_VERSION },
   tier: 'declarative',
   permissions: ['events:chat', 'chat:send', 'overlay:show'],

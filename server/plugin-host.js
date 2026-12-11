@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Processo do plugin (nível B). Roda FORA do processo principal, com uma API pequena por JSON-RPC no stdio.
 // Nada de fs/rede para o plugin: toda ação privilegiada é pedida ao processo principal, que valida as

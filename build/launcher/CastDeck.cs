@@ -22,7 +22,7 @@ using Microsoft.Win32;
 [assembly: AssemblyDescription("CastDeck Local - estúdio de transmissão ao vivo")]
 [assembly: AssemblyProduct("CastDeck Local")]
 [assembly: AssemblyCompany("CastDeck")]
-[assembly: AssemblyCopyright("(C) 2026 Miguel Kallemback - AGPL-3.0")]
+[assembly: AssemblyCopyright("(C) 2026 Miguel Kallemback - AGPL-3.0-or-later")]
 [assembly: AssemblyVersion(CastDeck.Info.Version)]
 [assembly: AssemblyFileVersion(CastDeck.Info.Version)]
 

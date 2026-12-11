@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Página pública de mensagens: o espectador escaneia o QR Code e manda um texto curto ou um áudio para a live.
 // Mesmo esquema da votação (vote.js): consulta a caixa a cada poucos segundos e envia por POST.

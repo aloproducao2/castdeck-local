@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Modal / visualização de QR Code para controlar o Pad de Efeitos Sonoros pelo celular (/pad-remote/:id).
 import { api, copyText, esc, modal, toast } from './ui.js';

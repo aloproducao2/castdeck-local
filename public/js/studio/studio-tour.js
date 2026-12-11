@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Guia animado do painel principal. Usa os mesmos componentes (.card/.btn) e
 // destaca cada área com spotlight. Abre uma vez por navegador e pode ser

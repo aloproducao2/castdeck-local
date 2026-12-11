@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Validação de manifesto, versões e capacidades dos plugins (API 1).
 export const API_VERSION = 1;
@@ -71,7 +71,7 @@ export function validarManifesto(m, { castdeckVersion = '0.0.0' } = {}) {
   }
   if (!m.name || String(m.name).length > 60) erros.push('name obrigatório (até 60 caracteres)');
   if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(String(m.version || ''))) erros.push('version deve ser semver (x.y.z)');
-  if (!m.license) erros.push('license obrigatória (SPDX, ex. MIT ou AGPL-3.0-only)');
+  if (!m.license) erros.push('license obrigatória (SPDX, ex. MIT ou AGPL-3.0-or-later)');
   if (!m.engines || Number(m.engines.api) !== API_VERSION) erros.push(`engines.api deve ser ${API_VERSION}`);
   if (!m.engines?.castdeck || !vence(castdeckVersion, m.engines.castdeck)) {
     erros.push(`incompatível com o CastDeck ${castdeckVersion} (engines.castdeck: ${m.engines?.castdeck || '—'})`);

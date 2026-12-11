@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Cliente ONVIF local: descoberta WS-Discovery, HTTPS self-signed, WS-Security/HTTP Digest,
 // perfis, PTZ absoluto/contínuo, presets e GetStatus.

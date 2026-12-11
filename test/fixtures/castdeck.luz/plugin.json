@@ -5,7 +5,7 @@
   "description": "Acende uma luz (tomada inteligente, Home Assistant ou ESPHome) quando alguém entra no palco, apaga quando sai e aceita o comando !luz no chat.",
   "version": "1.1.0",
   "author": { "name": "flue.live — Miguel Kallemback", "url": "https://cast.flue.live" },
-  "license": "AGPL-3.0-only",
+  "license": "AGPL-3.0-or-later",
   "homepage": "https://cast.flue.live/plugins",
   "engines": { "castdeck": ">=2.0.0", "api": 1 },
   "tier": "code",

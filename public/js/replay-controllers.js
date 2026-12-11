@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Controladores externos do console de Replay/VAR:
 //   - MIDI (Web MIDI): mesas, pads, nanokontrol, X-Touch, teclados MIDI

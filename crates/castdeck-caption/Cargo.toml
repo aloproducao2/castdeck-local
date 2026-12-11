@@ -3,7 +3,7 @@ name = "castdeck-caption"
 version = "1.2.66"
 description = "CastDeck Local - worker de legenda ao vivo (whisper.cpp)"
 authors = ["Miguel Kallemback <miguel@flue.live>"]
-license = "AGPL-3.0-only"
+license = "AGPL-3.0-or-later"
 edition = "2021"
 
 # Processo separado do servidor: se travar ou faltar memória, só a legenda cai (o servidor reinicia o worker).

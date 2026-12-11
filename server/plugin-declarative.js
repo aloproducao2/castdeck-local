@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Motor dos plugins declarativos (nível A): casa gatilhos e executa ações, sem código de terceiro.
 import { normalizarPermissoes } from './plugin-manifest.js';

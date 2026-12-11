@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Gera os executáveis únicos do CastDeck (sem precisar de Node, FFmpeg ou cloudflared instalados).
 //   npm run build:exe            -> só para o sistema em que você está (Windows: dist/CastDeck.exe)
@@ -282,8 +282,8 @@ for (const key of list) {
     // "Node.js JavaScript Runtime" (assinatura de dropper) para antivírus e para o usuário.
     description: 'CastDeck Local — servidor',
     author: 'flue.live — Miguel Kallemback',
-    copyright: 'Copyright © 2026 Miguel Kallemback / flue.live. AGPL-3.0.',
-    license: 'AGPL-3.0-only',
+    copyright: 'Copyright © 2026 Miguel Kallemback / flue.live. AGPL-3.0-or-later.',
+    license: 'AGPL-3.0-or-later',
     homepage: 'https://cast.flue.live',
     bin: '../dist/castdeck.cjs',
     pkg: { assets: ['../public/**/*', `./vendor/${key}/*`], targets: [t.pkg] },

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Compila o worker de legenda (crates/castdeck-caption, Rust + whisper.cpp) e o coloca em
 // build/vendor/<alvo>/castdeck-caption(.exe), de onde o build-exe o embute no executável (como o FFmpeg).

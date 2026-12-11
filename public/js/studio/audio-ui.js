@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Mesa de áudio do estúdio (aba Áudio): estilo console de broadcast simples.
 import { openEchoHelp } from '../audio-help.js';

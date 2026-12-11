@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Efeitos de vídeo avançados via Longpipe (SDK MIT, vendorizado em /vendor/longpipe):
 //  - fundo virtual: desfocar, imagem, cor ou nenhum (modelo próprio + estabilidade temporal)

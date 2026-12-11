@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Adaptadores das plataformas para o "Conectar conta" (OAuth) e para criar/renovar a live automaticamente.
 //

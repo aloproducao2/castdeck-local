@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Atualização dentro do app (desktop): baixa do site oficial o build desta plataforma
 // (releases.json publicado pelo "npm run release"), confere o SHA-256 e troca o executável.

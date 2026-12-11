@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Aba "Redes": agrega chat simultâneo de YouTube, Twitch e outras plataformas,
 // com moderação detalhada, rolagem estável sem pular, duplo clique e popout destacável.

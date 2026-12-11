@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Central de Redes Sociais: agrega chat ao vivo de múltiplas plataformas (YouTube, Twitch e outras) simultaneamente,
 // com zero consumo de cota de API e comunicação bidirecional para moderação destacada.

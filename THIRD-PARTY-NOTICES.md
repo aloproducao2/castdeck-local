@@ -3,7 +3,7 @@
 Copyright © 2026 Miguel Kallemback / flue.live.
 
 O CastDeck redistribui e/ou utiliza componentes de terceiros. Cada componente permanece sob sua própria
-licença; a **AGPL-3.0 do CastDeck não altera** essas licenças e a **licença comercial do CastDeck não
+licença; a **AGPL-3.0-or-later do CastDeck não altera** essas licenças e a **licença comercial do CastDeck não
 relicencia** componentes de terceiros.
 
 Esta é a visão humana. Os textos completos estão em:
@@ -65,7 +65,7 @@ Apache-2.0, BSD, ISC, MPL e Zlib; os casos de copyleft estão destacados abaixo.
 
 - `libsignal` está na árvore de produção do Baileys e é **GPL-3.0**.
 - Consequência: o binário que inclui libsignal precisa de análise GPL/AGPL e oferecimento de fonte; não pode
-  ser tratado como “código fechado” pela licença comercial.
+  ser tratado como “código proprietário” pela licença comercial.
 - Ação recomendada antes de vender licença comercial para o binário completo: revisar com advogado,
   isolar o WhatsApp em componente separado/opcional ou remover a dependência.
 - Detalhe: [`licenses/components/libsignal.txt`](licenses/components/libsignal.txt).

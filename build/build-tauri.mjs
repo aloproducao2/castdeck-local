@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Script de compilação do lançador desktop em Rust com Tauri 2.0.
 // Substitui a dependência do csc.exe/.NET 4 por compilação nativa em Rust.
@@ -26,7 +26,7 @@ export function buildTauriLauncher(serverExe, outPath) {
 
   console.log('🦀 Compilando lançador nativo em Rust (Tauri 2.0)...');
   const tauriDir = path.resolve('src-tauri');
-  
+
   // Compila o binário em release
   const res = spawnSync(cargo, ['build', '--release'], {
     cwd: tauriDir,

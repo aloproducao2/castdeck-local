@@ -160,4 +160,4 @@ el código en productos propietarios. Los componentes de terceros mantienen sus 
 
 ## Estado
 
-**Versión 2.1.78** — transmisión local-first con invitados en el navegador, layout de noticias en cuatro columnas, atajos personalizables OBS/vMix, API/Companion, subtítulos en vivo y NDI. Binarios en la página de [releases](https://github.com/aloproducao2/castdeck-local/releases).
+**Versión 2.1.79** — transmisión local-first con invitados en el navegador, layout de noticias en cuatro columnas, atajos personalizables OBS/vMix, API/Companion, subtítulos en vivo y NDI. Binarios en la página de [releases](https://github.com/aloproducao2/castdeck-local/releases).

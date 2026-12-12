@@ -8643,8 +8643,11 @@ function applyPip() {
 
 function togglePip() {
   const p = S.brand.pip || {};
-  if (!p.enabled) {
-    const id = p.id || pipFontes()[0]?.id;
+  // A fonte salva pode ter sido removida (ex.: estúdio reaberto): nesse caso o
+  // clique antigo desligava um PIP que já estava "off" e parecia não funcionar.
+  const savedOk = !!p.id && S.sources.has(p.id);
+  if (!p.enabled || !savedOk) {
+    const id = savedOk ? p.id : pipFontes()[0]?.id;
     if (!id) {
       openSideTab('pip');
       toast('Nenhuma fonte de vídeo disponível para o PIP. Adicione uma câmera ou mídia.', 'warn');
@@ -8652,7 +8655,7 @@ function togglePip() {
     }
     setPipCfg({ enabled: true, id }, true);
     const nome = S.sources.get(id)?.label || id;
-    toast(`PIP ligado: ${nome} no canto.`, 'ok');
+    toast(`${p.enabled && !savedOk ? 'PIP religado' : 'PIP ligado'}: ${nome} no canto.`, 'ok');
   } else {
     setPipCfg({ enabled: false }, true);
     toast('PIP desligado.', 'info');

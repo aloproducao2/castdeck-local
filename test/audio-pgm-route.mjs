@@ -96,6 +96,18 @@ try {
   })()`);
   ok('desligar PIP mantém o browser no PGM por padrão', off?.pip === false && off?.routeProgram === true && off?.gain > 0.5, JSON.stringify(off));
 
+  // 2b) legenda continua entrando quando o canal tem rota explícita de PGM (PIP/take/mídia)
+  const cc = await studio.ev(`(() => {
+    const a = window.__castdeck, m = a.mixer;
+    const id = 'fake-browser:audio';
+    m.setCaptionOn(true);
+    m.setCc(id, true);
+    m.setProgram(id, true, { save: false });
+    const s = m.sources.get(id);
+    return { pgm: m.isInProgram(id), cc: m.ccOf(id), captionOn: m.captionOn, toCaption: s?.toCaption?.gain?.value ?? null, route: s?.route };
+  })()`);
+  ok('CC funciona com rota PGM explícita', cc?.pgm === true && cc?.cc === true && cc?.captionOn === true && cc?.toCaption > 0.5, JSON.stringify(cc));
+
   // 3) Todos os canais no Mixer (host:mic, Miracast, AirPlay, Browser) têm PGM e MON independentes,
   // e Miracast entra com MON desligado por padrão.
   const mixerSetup = await studio.ev(`(async () => {

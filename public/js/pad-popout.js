@@ -1074,20 +1074,33 @@ function bindPinButton() {
         pipWin.document.head.appendChild(node.cloneNode(true));
       }
       pipWin.document.title = 'Pad de Efeitos (No Topo) — CastDeck';
+      // Copia o tema/tokens do <html> além do <body>; sem isso o Pad no PiP
+      // perde variáveis de cor/escala e fica com aparência quebrada.
+      pipWin.document.documentElement.className = document.documentElement.className;
+      pipWin.document.documentElement.style.cssText = document.documentElement.style.cssText;
       pipWin.document.body.className = document.body.className;
 
       const root = $('#pad-win-root');
       const ph = document.createElement('div');
       ph.className = 'pad-pip-ph';
       ph.innerHTML = '<b>Pad fixado sempre no topo 📌</b><p>Os efeitos estão visíveis acima de todos os aplicativos.</p><button type="button" class="btn sm ghost" id="pad-return-pip">↩ Trazer de volta</button>';
-      root.parentNode.insertBefore(ph, root);
-      pipWin.document.body.appendChild(root);
+      try {
+        root.parentNode.insertBefore(ph, root);
+        pipWin.document.body.appendChild(root);
+      } catch (e) {
+        ph.remove();
+        pipWin.close();
+        pipWin = null;
+        throw e;
+      }
       updatePinUi(true);
 
       const restore = () => {
         if (!pipWin) return;
-        ph.parentNode.insertBefore(root, ph);
-        ph.remove();
+        try {
+          if (ph.parentNode) ph.parentNode.insertBefore(root, ph);
+          ph.remove();
+        } catch {}
         pipWin = null;
         updatePinUi(false);
       };

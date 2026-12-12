@@ -10,8 +10,8 @@ pela rede a terceiros, não obriga a publicar modificações.
 
 - Repositório: **https://github.com/aloproducao2/castdeck-local**
 - Página oficial: **https://cast.flue.live/downloads/source/**
-- Versão desta árvore: `2.1.78`
-- Pacote de fonte: `castdeck-2.1.78-source.zip` (gerado por `git archive` do mesmo commit/tag)
+- Versão desta árvore: `2.1.77`
+- Pacote de fonte: `castdeck-2.1.77-source.zip` (gerado por `git archive` do mesmo commit/tag)
 
 Cada pacote inclui, no mínimo:
 

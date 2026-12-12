@@ -1289,3 +1289,70 @@
   .pad-win-tracklist{position:fixed;inset:0 0 0 auto;z-index:20;width:min(360px,92vw);box-shadow:-18px 0 40px #0008}
   .pad-win-root:not(.tracklist-open) .pad-win-tracklist{display:none}
 }
+
+/* ===== Controle Remoto (/pad-remote): o timer é compacto em qualquer tela =====
+   As regras da janela /pad.html (flex 0 0 400px) vazavam para o celular e
+   abriam um bloco vazio de 400px acima da grade. Aqui o HUD volta a ser natural. */
+.pad-rem-hud .pad-win-now,
+.pad-rem-hud .pad-win-now:not(.active),
+.pad-rem-hud .pad-rem-timer {
+  flex: 0 0 auto !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: none !important;
+  min-height: 0 !important;
+  height: auto !important;
+  padding: 7px 10px !important;
+  box-sizing: border-box;
+}
+.pad-rem-hud .pad-win-now .pad-now-top,
+.pad-rem-hud .pad-win-now:not(.active) .pad-now-top { width: 100%; flex-wrap: wrap; row-gap: 3px; }
+.pad-rem-hud .pad-win-now .pad-win-clocks { margin-top: 0; }
+.pad-rem-hud .pad-win-now .pad-player-acts { margin-left: auto; }
+.pad-rem-hud .pad-rem-ambient { flex: 0 0 auto; }
+.pad-rem-main { overscroll-behavior: contain; }
+
+@media (max-width: 520px) {
+  .pad-rem-top { padding: 6px 8px; gap: 6px; }
+  .pad-rem-title strong { font-size: 12.5px; }
+  .pad-rem-title small { font-size: 9.5px; }
+  .pad-rem-stop { padding: 6px 9px; }
+  .pad-rem-hud { padding: 6px 8px; gap: 5px; max-height: 58dvh; }
+  .pad-rem-volrow { padding: 4px 6px; gap: 5px; }
+  .pad-rem-main { padding: 8px 8px 20px; }
+  .pad-rem-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+  .pad-rem-btn { min-height: 88px; }
+}
+
+/* Ordem operacional do HUD no celular/PC: efeito atual primeiro, trilha depois. */
+.pad-rem-hud .pad-rem-timer { order: 0 !important; }
+.pad-rem-hud .pad-rem-ambient { order: 1 !important; }
+.pad-rem-hud .pad-rem-volrow { order: 2 !important; }
+.pad-rem-hud .pad-rem-switches { order: 3 !important; }
+.pad-rem-hud .pad-rem-search-row { order: 4 !important; }
+
+@media (min-width: 900px) {
+  .pad-rem-hud {
+    display: grid;
+    grid-template-columns: minmax(0, 1.08fr) minmax(0, .92fr);
+    grid-auto-rows: min-content;
+    gap: 8px 10px;
+    max-height: none;
+  }
+  .pad-rem-hud .pad-rem-timer { grid-column: 1; grid-row: 1; }
+  .pad-rem-hud .pad-rem-ambient { grid-column: 2; grid-row: 1; align-self: start; }
+  .pad-rem-hud .pad-rem-volrow { grid-column: 1; grid-row: 2; }
+  .pad-rem-hud .pad-rem-switches { grid-column: 1 / -1; grid-row: 3; }
+  .pad-rem-hud .pad-rem-search-row { grid-column: 1 / -1; grid-row: 4; }
+  .pad-rem-top { padding: 8px 14px; }
+  .pad-rem-main { padding: 12px 14px 24px; }
+  .pad-rem-grid { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; }
+}
+
+@media (min-width: 900px) {
+  .pad-rem-hud .pad-rem-timer { align-self: start; }
+  .pad-rem-hud .pad-rem-ambient { align-self: start; }
+}
+@media (max-width: 520px) {
+  #pr-grouped { margin-left: 0; }
+}

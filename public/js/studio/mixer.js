@@ -260,11 +260,13 @@ export class AudioMixer {
     return this.ccDefault ? !!this.ccDefault(id, s) : false;
   }
 
-  // vai para a legenda = legenda ligada + no ar (palco) + CC ligado; rota fixa (Replay) nunca entra.
-  // ccRoute permite fontes de áudio avulsas (entrada/PC/tela) que têm rota própria de programa.
+  // vai para a legenda = legenda ligada + no ar (PGM/palco) + CC ligado.
+  // O Replay fica fora: é material de VT, não fala do apresentador.
+  // Rotas explícitas (PGM manual, take, PIP, mídia) também entram — antes o `route`
+  // existir bloqueava o CC e a legenda parava justamente ao direcionar o áudio.
   _ccApply(s, t = this.ctx.currentTime) {
     const onProgram = s.route ? !!s.route.program : this.onStage.has(s.stageKey);
-    const eligible = s.ccRoute ? onProgram : (!s.route && this.onStage.has(s.stageKey));
+    const eligible = s.id !== 'replay:out' && onProgram;
     const on = this.captionOn && eligible && this.ccOf(s.id);
     s.toCaption.gain.setTargetAtTime(on ? 1 : 0, t, 0.05);
     // valor imediato também: o CC não pode depender de um ciclo de render do WebAudio

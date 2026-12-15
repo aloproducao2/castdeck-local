@@ -29,10 +29,14 @@ O CastDeck é oferecido sob duas licenças, à sua escolha:
      Uso interno, sem distribuir e sem oferecer o serviço pela rede a
      terceiros, não obriga a publicar as modificações.
 
-  2. Licença comercial (paga): para quem quiser incorporar o código original
-     do CastDeck em produto ou serviço próprio sem as obrigações da AGPL
-     (por exemplo, manter o código proprietário, revender, oferecer como SaaS
-     ou white-label). Veja COMMERCIAL-LICENSE.md.
+  2. Licença comercial (paga, opcional): apenas para quem quiser incorporar o
+     código original do CastDeck em produto proprietário, fazer white-label
+     fechado ou oferecer uma versão modificada como SaaS/serviço hospedado sem
+     cumprir as obrigações da AGPL. Não é necessária para usar, modificar,
+     redistribuir, revender cópias, criar fork/white-label com marca própria e
+     código aberto sob AGPL ou prestar serviços sobre o software livre. O uso da
+     marca oficial CastDeck exige contrato de marca separado. Veja
+     COMMERCIAL-LICENSE.md.
 
 A licença comercial NÃO cobre componentes de terceiros (FFmpeg, cloudflared,
 MediaMTX, yt-dlp, Node.js, modelos, fontes etc.), que continuam sob suas
@@ -76,6 +80,13 @@ licenses/.
   - Whisper ggml (ggerganov/whisper.cpp) ............. MIT
   - Parakeet pt-BR ONNX (calneymgp) .................. CC-BY-4.0 (atribuição)
   - Fonte Inter ...................................... SIL OFL 1.1
+
+O NDI® é marca da Vizrt NDI AB. O CastDeck **não redistribui o NDI SDK/runtime**:
+o usuário instala o NDI Tools/Runtime e o bridge `castdeck-ndi` carrega o runtime
+em tempo de execução; o uso de NDI está sujeito à licença Vizrt/NewTek.
+O bridge AirPlay (`castdeck-airplay` / `rust-airplay`) é GPL-3.0-or-later e sua
+fonte correspondente é oferecida em `native/airplay-bridge`; não é coberto pela
+licença comercial.
 
 O FFmpeg distribuído é um binário GPL; a fonte correspondente do FFmpeg e a
 configuração de build devem ser disponibilizadas junto ou por oferta escrita.

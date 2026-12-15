@@ -56,10 +56,22 @@ try {
   const info = await req('/');
   ok('info com versão e endpoints', info.json?.api === 1 && Array.isArray(info.json?.endpoints) && info.json.endpoints.length >= 6, info.texto.slice(0, 200));
   ok('chave disponível para localhost', String(info.json?.chave || '').startsWith('cdk_'), String(info.json?.chave).slice(0, 10));
+  const origemEvil = await fetch(BASE + '/api/v1/status', { headers: { origin: 'https://evil.example' } }).then((r) => r.status).catch(() => 0);
+  ok('origem externa sem chave é 401 (anti-CSRF)', origemEvil === 401, String(origemEvil));
+  const origemLocal = await fetch(BASE + '/api/v1/status', { headers: { origin: BASE } }).then((r) => r.status).catch(() => 0);
+  ok('origem do próprio app sem chave é 200', origemLocal === 200, String(origemLocal));
   const chave = info.json.chave;
   const acts = await req('/actions');
   ok('endpoint /actions lista atalhos e shortcut.run', (acts.json?.acoes || []).includes('shortcut.run') && acts.json?.comandoGenerico?.tipo === 'shortcut.run', acts.texto.slice(0, 200));
   ok('API lista acoes de PGM/cena/fonte/estado', ['scene.cut', 'scene.preview', 'source.cut', 'source.preview', 'mode.set'].every((a) => (acts.json?.acoes || []).includes(a)), acts.texto.slice(0, 300));
+  const cat = await req('/commands');
+  ok('catálogo de comandos completo', ['mixer.setVolume','mixer.setMaster','media.pause','captions.engine','record.start','live.start','intercom.talk','ifb.talk','pad.play','pad.stopAll','pad.volume'].every((c) => (cat.json?.comandos || []).some((x) => x.tipo === c)), cat.texto.slice(0, 300));
+  ok('rotas REST anunciadas', (cat.json?.rotas || []).some((r) => r.rota === '/studios/:id/audio/:canal/volume') && (cat.json?.rotas || []).some((r) => r.rota === '/studios/:id/pad/play'), cat.texto.slice(0, 200));
+  ok('rotas de plataforma anunciadas', (cat.json?.plataforma || []).some((r) => r.rota === '/platform/ndi/status'), cat.texto.slice(0, 200));
+  const plat = await req('/platform/ndi/status');
+  ok('proxy de plataforma /platform/ndi/status', plat.status === 200 && typeof plat.json === 'object', plat.texto.slice(0, 200));
+  const platBloq = await req('/platform/nao-existe');
+  ok('proxy de plataforma bloqueia rota fora da allowlist', platBloq.status === 404, platBloq.texto.slice(0, 160));
 
   // openapi
   const oa = await req('/openapi.json');
@@ -103,6 +115,30 @@ try {
   await esperar(300);
   const estado = await req('/studios/' + sid + '/state');
   ok('GET /state devolve snapshot do host', estado.status === 200 && estado.json?.estado?.modo === 'pgm' && estado.json?.estado?.cenas?.[0]?.id === 'scene.1', estado.texto.slice(0, 300));
+  const cmd = await req('/studios/' + sid + '/command', { method: 'POST', body: { tipo: 'mixer.setVolume', fonte: 'cam1', volume: 0.5 } });
+  ok('POST /command aceita mixer.setVolume', cmd.status === 200 && cmd.json?.ok === true, cmd.texto);
+  const cmdTipo = await req('/studios/' + sid + '/command/mixer.mute', { method: 'POST', body: { fonte: 'cam1', on: true } });
+  ok('POST /command/:tipo aceita mixer.mute', cmdTipo.status === 200, cmdTipo.texto);
+  const audioVol = await req('/studios/' + sid + '/audio/cam1/volume', { method: 'POST', body: { volume: 0.25 } });
+  ok('REST /audio/:canal/volume', audioVol.status === 200, audioVol.texto);
+  const audioMute = await req('/studios/' + sid + '/audio/cam1/mute', { method: 'POST', body: { on: false } });
+  ok('REST /audio/:canal/mute', audioMute.status === 200, audioMute.texto);
+  const stageAdd = await req('/studios/' + sid + '/sources/cam1/stage', { method: 'POST', body: { on: true } });
+  ok('REST /sources/:fonte/stage', stageAdd.status === 200, stageAdd.texto);
+  const swCut = await req('/studios/' + sid + '/switcher/cut', { method: 'POST', body: {} });
+  ok('REST /switcher/cut', swCut.status === 200, swCut.texto);
+  await esperar(300);
+  ok('host recebeu comandos expandidos', ['mixer.setVolume','mixer.mute','stage.add','switcher.cut'].every((t) => msgs.some((m) => m.type === 'api' && m.acao?.tipo === t)), JSON.stringify(msgs.slice(-8)));
+  const comandosEstudio = await req('/studios/' + sid + '/commands');
+  ok('GET /studios/:id/commands', comandosEstudio.status === 200 && (comandosEstudio.json?.comandos || []).length > 20, comandosEstudio.texto.slice(0, 160));
+  const padVol = await req('/studios/' + sid + '/pad/volume', { method: 'POST', body: { volume: 0.33 } });
+  ok('REST /pad/volume', padVol.status === 200, padVol.texto);
+  const padStop = await req('/studios/' + sid + '/pad/stopAll', { method: 'POST', body: {} });
+  ok('REST /pad/stopAll', padStop.status === 200, padStop.texto);
+  await esperar(250);
+  ok('host recebeu comandos do Pad', ['pad.volume','pad.stopAll'].every((t) => msgs.some((m) => m.type === 'api' && m.acao?.tipo === t)), JSON.stringify(msgs.slice(-6)));
+  const padState = await req('/studios/' + sid + '/pad');
+  ok('GET /pad', padState.status === 200, padState.texto.slice(0, 120));
   const cenaCut = await req('/studios/' + sid + '/action', { method: 'POST', body: { tipo: 'scene.cut', numero: 1 } });
   ok('scene.cut aceito', cenaCut.status === 200 && cenaCut.json?.ok === true, cenaCut.texto);
   await esperar(300);
@@ -144,7 +180,7 @@ try {
         const { value, done } = await leitor.read();
         if (done) break;
         buffer += dec.decode(value, { stream: true });
-        if (buffer.includes('event: plugin') || buffer.includes('event: chat')) break;
+        if (buffer.includes('event: plugin') || buffer.includes('event: chat') || buffer.includes('event: state')) break;
       }
     } catch {}
     clearTimeout(t);
@@ -152,6 +188,10 @@ try {
   await req('/studios/' + sid + '/action', { method: 'POST', body: { tipo: 'chat.send', texto: 'evento sse' } });
   await ler(4000);
   ok('SSE recebe evento de chat', /event: chat/.test(buffer), buffer.slice(0, 200));
+  buffer = '';
+  ws.send(JSON.stringify({ type: 'api-state', estado: { modo: 'pgm', switcher: true, take: null, audio: { master: 1, channels: [] }, fontes: [] } }));
+  await ler(4000);
+  ok('SSE recebe event: state', /event: state/.test(buffer), buffer.slice(0, 200));
 
   ws.close();
 

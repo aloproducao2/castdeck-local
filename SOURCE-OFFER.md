@@ -10,8 +10,8 @@ pela rede a terceiros, não obriga a publicar modificações.
 
 - Repositório: **https://github.com/aloproducao2/castdeck-local**
 - Página oficial: **https://cast.flue.live/downloads/source/**
-- Versão desta árvore: `2.1.77`
-- Pacote de fonte: `castdeck-2.1.77-source.zip` (gerado por `git archive` do mesmo commit/tag)
+- Versão desta árvore: `2.1.80`
+- Pacote de fonte: `castdeck-2.1.80-source.zip` (gerado por `git archive` do mesmo commit/tag)
 
 Cada pacote inclui, no mínimo:
 
@@ -31,7 +31,7 @@ da data da distribuição do binário:
 > correspondente à versão distribuída do CastDeck. A fonte pode ser obtida em
 > https://cast.flue.live/downloads/source/ ou solicitada pelo contato do site.
 
-Versão desta árvore: `2.0.10`. Tag `v2.0.10`, pacote de fonte `castdeck-2.0.10-source.zip` (gerado por
+Versão desta árvore: `2.1.80`. Tag `v2.1.80`, pacote de fonte `castdeck-2.1.80-source.zip` (gerado por
 `git archive` deste commit). O SHA-256, o tamanho e a data do pacote publicado são registrados na release do
 GitHub (`https://github.com/aloproducao2/castdeck-local/releases`) e na página de fonte no momento da publicação.
 
@@ -51,7 +51,7 @@ mantêm suas próprias licenças e fontes:
 - **Whisper ggml** (MIT) e **Parakeet pt-BR** (CC-BY-4.0): modelos e atribuição em `licenses/components/`;
 - **Node.js** (MIT) e dependências npm/Rust: avisos em `THIRD-PARTY-NOTICES.md` e `licenses/`.
 
-A AGPL do CastDeck não relicencia esses componentes.
+A AGPL do CastDeck não relicencia esses componentes. O NDI SDK/runtime não é redistribuído (o usuário instala o NDI Tools); o bridge AirPlay é GPL-3.0-or-later e sua fonte está em native/airplay-bridge.
 
 ## Modificações
 

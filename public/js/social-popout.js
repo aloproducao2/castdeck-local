@@ -660,7 +660,7 @@ if (pinBtn) {
         ph.id = 'pip-soc-ph';
         ph.style.cssText = 'padding:40px;text-align:center;color:var(--text-1);display:flex;flex-direction:column;align-items:center;gap:12px;margin:auto;';
         ph.innerHTML = '<div><b>Central de moderação fixada no topo</b><div style="font-size:12px;color:var(--text-2);margin-top:4px">A janela está suspensa sobre os outros aplicativos (Picture-in-Picture).</div></div><button class="btn sm ghost" id="btn-return-pip" style="gap:6px"><span>↩</span> Trazer de volta</button>';
-
+        
         main.parentNode.insertBefore(ph, main);
         if (onair) pipWin.document.body.appendChild(onair);
         if (toolbar) pipWin.document.body.appendChild(toolbar);

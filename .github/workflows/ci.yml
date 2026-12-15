@@ -28,6 +28,8 @@ jobs:
         run: npm ci --ignore-scripts
       - name: Sintaxe, SPDX e traduções
         run: node test/ci-static.mjs
+      - name: Licenças das dependências npm
+        run: node test/ci-licenses.mjs
       - name: Testes unitários seguros
         run: |
           node test/broadcast-unit.mjs

@@ -148,6 +148,12 @@ process.on('uncaughtException', (e) => console.error('[uncaughtException]', e?.s
     studioExists: (id) => !!store.getStudio(id),
     outKey: (id) => store.studioOutKey(id),
     // chat interno do estúdio (host + convidados) também alimenta os plugins e a API v1
+    // snapshot publicado pelo host também vai para o SSE da API (Companion/automação)
+    onState: (id, estado) => {
+      try {
+        apiV1?.publicar({ tipo: 'state', estudio: id, estado, em: new Date().toISOString() });
+      } catch {}
+    },
     onChat: (msg) => {
       try {
         plugins?.emitirEvento("chat", {

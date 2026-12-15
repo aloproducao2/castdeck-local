@@ -9,7 +9,7 @@ import { spawnSync } from 'node:child_process';
 
 const root = process.cwd();
 const roots = ['server', 'public', 'build', 'native', 'src-tauri', 'android/app/src', 'crates', 'test', 'docs'];
-const skip = /(^|[\\/])(node_modules|dist|vendor|tmp|backups?|target|recordings|data|scratch|android[\\/]app[\\/]build)([\\/]|$)|docs[\\/]ai([\\/]|$)/;
+const skip = /(^|[\\/])(node_modules|dist|vendor|tmp|backups?|target|recordings|data|scratch|android[\\/]app[\\/]build)([\\/]|$)|docs[\\/](ai|audit)([\\/]|$)/;
 const jsExt = new Set(['.js', '.mjs', '.cjs']);
 const allCodeExt = new Set([...jsExt, '.ts', '.tsx']);
 const textExt = new Set([...allCodeExt, '.html', '.css', '.json', '.md', '.toml', '.yml', '.yaml', '.xml', '.iss']);
@@ -40,6 +40,9 @@ for (const f of files) {
   try { text = fs.readFileSync(f, 'utf8'); } catch { continue; }
   const oldSpdx = 'AGPL-3.0-' + 'only';
   if (text.includes(oldSpdx)) errors.push(`SPDX antigo (${oldSpdx}): ${path.relative(root, f)}`);
+  // O SDK/runtime NDI não pode ser redistribuído no repositório público.
+  const ndiPattern = new RegExp(['Processing\\.NDI\\.Lib', '(^|[\\\\/])libndi\\.', 'NDI SDK ' + 'License Agreement', '^grandiose\\.node$'].join('|'), 'i');
+  if (ndiPattern.test(f)) errors.push(`NDI SDK proibido no repositório: ${path.relative(root, f)}`);
   if (!jsExt.has(ext)) continue;
   const r = spawnSync(process.execPath, ['--check', f], { encoding: 'utf8' });
   if (r.status !== 0) errors.push(`Sintaxe: ${path.relative(root, f)}\n${(r.stderr || '').trim()}`);

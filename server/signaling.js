@@ -70,11 +70,12 @@ const cleanState = (s = {}) => {
 export { cleanState, cleanCamCaps, cleanCamCtl, cleanDevices };
 
 export class SignalingHub {
-  constructor({ studioExists, outKey, onChat }) {
+  constructor({ studioExists, outKey, onChat, onState }) {
     this.rooms = new Map(); // roomId -> { host, clients: Map }
     this.studioExists = studioExists;
     this.outKey = outKey || (() => ''); // chave das saídas para OBS/vMix (links /out)
     this.onChat = typeof onChat === 'function' ? onChat : null; // chat interno -> plugins/API
+    this.onState = typeof onState === 'function' ? onState : null; // snapshot do host -> SSE/API
     setInterval(() => this.heartbeat(), 15000).unref();
   }
 
@@ -338,6 +339,7 @@ export class SignalingHub {
         if (c.role !== 'host') return;
         const estado = msg.estado && typeof msg.estado === 'object' ? msg.estado : null;
         r.apiState = { atualizadoEm: Date.now(), estado };
+        try { this.onState?.(r.id, estado); } catch {}
         break;
       }
       case 'remote-audio': {

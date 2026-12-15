@@ -5,6 +5,7 @@ import { $, $$, h, esc, icons, toast, modal, confirmDialog, promptDialog, api, c
 import { Signaling, Peer, loadIce } from '../rtc.js';
 import { lobby, getCamera, getMic, getScreen, getTab, cursorOn, cursorSupported, setCursor, listDevices, savePrefs, loadPrefs } from '../media.js';
 import { Compositor, GuestView, VerticalView, PreviewView, VERTICAL_LAYOUTS, LAYOUTS, DEFAULT_BRAND, normalizeAdjust, drawFramed } from './compositor.js';
+import { isPortraitVideo } from './source-orientation.js';
 import { openLayoutEditor, slotsIcon } from './layout-editor.js';
 import { createJournal, newsPayload } from './journal.js';
 import { createGcDesigner } from './gc-designer.js';
@@ -1735,13 +1736,87 @@ async function buildStudio() {
   }
 
   function apiState() {
-    const sources = [...S.sources.values()].filter((x) => !x.derivedFrom).map((x) => ({
-      id: x.id,
-      label: x.label || x.id,
-      kind: x.kind || '',
-      onStage: (S.stage || []).includes(x.id),
-      onAir: S.take === x.id || S.solo === x.id,
+    const sources = [...S.sources.values()].filter((x) => !x.derivedFrom).map((x) => {
+      const ifb = mixer?.ifbState?.(x.id) || null;
+      const vw = Number(x.el?.videoWidth || x.el?.naturalWidth || 0);
+      const vh = Number(x.el?.videoHeight || x.el?.naturalHeight || 0);
+      return {
+        id: x.id,
+        label: x.label || x.id,
+        kind: x.kind || '',
+        width: vw || null,
+        height: vh || null,
+        portrait: x.kind === 'camera' && isPortraitVideo(vw, vh),
+        onStage: (S.stage || []).includes(x.id),
+        onAir: S.take === x.id || S.solo === x.id,
+        audio: {
+          volume: x.id && mixer?.sources?.has(x.id) ? Number(mixer.sources.get(x.id).volume) : null,
+          muted: x.id && mixer?.sources?.has(x.id) ? !!mixer.sources.get(x.id).muted : null,
+          program: mixer?.isInProgram ? !!mixer.isInProgram(x.id) : null,
+          monitor: mixer?.isMonitored ? !!mixer.isMonitored(x.id) : null,
+          solo: !!mixer?.sources?.get?.(x.id)?.solo,
+          cc: mixer?.ccOf ? !!mixer.ccOf(x.id) : null,
+          ifb,
+        },
+      };
+    });
+    const channels = [...(mixer?.sources?.values?.() || [])].map((s) => ({
+      id: s.id,
+      label: s.id,
+      kind: s.kind || '',
+      volume: Number(s.volume ?? 1),
+      muted: !!s.muted,
+      program: mixer?.isInProgram ? !!mixer.isInProgram(s.id) : false,
+      monitor: mixer?.isMonitored ? !!mixer.isMonitored(s.id) : false,
+      solo: !!s.solo,
+      cc: mixer?.ccOf ? !!mixer.ccOf(s.id) : false,
+      ifb: mixer?.ifbState?.(s.id) || null,
     }));
+    const media = [...S.sources.values()].filter((x) => x.kind === 'media').map((x) => {
+      const el = x.el;
+      return {
+        id: x.id,
+        label: x.label || x.id,
+        onStage: (S.stage || []).includes(x.id),
+        onAir: S.take === x.id || S.solo === x.id,
+        playing: !!el && !el.paused && !el.ended,
+        paused: !!el?.paused,
+        currentTime: Number(el?.currentTime) || 0,
+        duration: Number.isFinite(el?.duration) ? Number(el.duration) : 0,
+        loop: !!el?.loop,
+      };
+    });
+    const tocando = media.find((m) => m.playing || m.onAir)?.id || null;
+    const audio = {
+      master: Number(mixer?.master ?? 1),
+      masterMuted: !!mixer?.masterMuted,
+      dim: !!mixer?.dim,
+      safeMuted: !!mixer?.safeMuted,
+      captionOn: !!mixer?.captionOn,
+      monitorVolume: Number(mixer?.monitorVolume ?? 1),
+      buses: (mixer?.busList?.() || []).map((b) => ({ id: b.id, level: Number(b.level ?? 1), mute: !!b.mute })),
+      ifb: mixer?.ifbSummary?.() || { destinations: 0, level: 0, manual: 0, available: false },
+      channels,
+    };
+    const padSnap = music?.getPadSnapshot?.();
+    const pad = padSnap ? {
+      volume: Number(padSnap.volume ?? 1),
+      muted: !!padSnap.muted,
+      monitor: !!padSnap.monitor,
+      overlap: !!padSnap.overlap,
+      ducking: !!padSnap.ducking,
+      grouped: !!padSnap.grouped,
+      category: padSnap.category || 'all',
+      search: padSnap.search || '',
+      playingCount: Number(padSnap.playingCount || 0),
+      nowPlaying: padSnap.nowPlaying || null,
+      lastSampleId: padSnap.lastSampleId || '',
+      lastSampleName: padSnap.lastSampleName || '',
+      activeSamples: Object.keys(padSnap.activeSamples || {}),
+      groups: (padSnap.groups || []).map((g) => ({ id: g.id, name: g.name, icon: g.icon, color: g.color })),
+      samples: (padSnap.samples || []).map((s) => ({ id: s.id, name: s.name, category: s.category, color: s.color, fav: !!s.fav, builtin: !!s.builtin, duration: Number(s.duration) || 0, kind: s.kind || 'audio', overlayMode: s.overlayMode || 'once' })),
+      ambient: padSnap.ambient || null,
+    } : null;
     return {
       atualizadoEm: new Date().toISOString(),
       modo: S.switcher ? 'pgm' : 'estudio',
@@ -1753,12 +1828,28 @@ async function buildStudio() {
       palco: [...(S.stage || [])],
       ftb: !!S.ftb,
       gc: S.activeBanner || null,
+      gcs: (S.banners || []).map((b) => ({ id: b.id, label: b.label || b.name || b.id, active: S.activeBanner === b.id })),
       gravando: !!S.recording,
       transmitindo: !!S.streaming,
       microfone: !!S.local?.micOn,
       cenas: (S.brand.quickScenes || []).map((sc, i) => sc ? { index: i + 1, id: 'scene.' + (i + 1), nome: sc.name, layout: sc.layout } : null).filter(Boolean),
       layouts: [...LAYOUTS.map((l) => ({ id: l.id, nome: l.label })), ...((S.brand.customLayouts || []).map((l) => ({ id: l.id, nome: l.label, custom: true })))],
       fontes: sources,
+      audio,
+      midia: media,
+      tocando,
+      legenda: {
+        engine: !!S.brand.cc?.engine,
+        show: S.brand.cc?.show !== false,
+        ccOn: !!mixer?.captionOn,
+      },
+      ifb: mixer?.ifbSummary?.() || { destinations: 0, level: 0, manual: 0, available: false },
+      pad,
+      intercom: { talk: [...(mixer?.intercomOutputs?.keys?.() || [])] },
+      replay: { buffer: !!replayEngine?.isBufferActive?.(), onAir: !!replayEngine?.isPlayoutOnAir?.() },
+      vertical: { ativo: !!S.vlive, gravando: !!S.vlive?.record, destinos: S.vlive?.destinationIds || [] },
+      status: S.status ? { isStreaming: !!S.status.isStreaming, isRecording: !!S.status.isRecording, outputs: S.status.outputs || [] } : null,
+      destinos: (S.destinations || []).map((d) => ({ id: d.id, name: d.name || d.label || d.id })),
     };
   }
 
@@ -4562,7 +4653,7 @@ function uiTick() {
         const vw = isImg ? v.naturalWidth : v.videoWidth;
         const vh = isImg ? v.naturalHeight : v.videoHeight;
         if (!s.camOff && vw && (isImg || v.readyState >= 2)) {
-          const contain = s.kind !== 'camera';
+          const contain = s.kind !== 'camera' || isPortraitVideo(vw, vh);
           ctx.fillStyle = '#000';
           ctx.fillRect(0, 0, 320, 180);
           const fx = !contain && !isImg ? vfx?.frame(id, v) : null;
@@ -4935,6 +5026,7 @@ async function openSourceAdjust(id) {
               <button type="button" data-v="cover" title="Preenche o espaço (pode cortar as bordas)">Preencher</button>
               <button type="button" data-v="contain" title="Mostra a fonte inteira (pode deixar tarjas)">Conter</button>
             </div>
+            <p class="hint">Câmera enviada em retrato (ex.: CastLink na vertical) aparece inteira com fundo desfocado; “Preencher” força o corte em 16:9.</p>
           </div>
           <div class="srcadj-group">
             <div class="srcadj-group-head"><span>02</span><div><b>Movimento</b><small>Zoom e posição da imagem</small></div></div>
@@ -7427,7 +7519,7 @@ function connectSignaling() {
           if (a.fonte) mixer?.setVolume?.(String(a.fonte), Math.max(0, Math.min(1, Number(a.volume) || 0)));
           break;
         case 'mixer.mute':
-          if (a.fonte) mixer?.setVolume?.(String(a.fonte), a.on === false ? 1 : 0);
+          if (a.fonte) mixer?.setMuted?.(String(a.fonte), a.on !== false);
           break;
         case 'media.play':
           if (a.fonte) playMedia(String(a.fonte));
@@ -7488,6 +7580,192 @@ function connectSignaling() {
           break;
         case 'shortcut.run':
           if (a.id) window.__castdeck?.runShortcut?.(String(a.id));
+          break;
+        // ---- comandos expandidos da API v1 (Companion / automação) ----
+        case 'pgm.cut':
+        case 'switcher.cut':
+          if (a.fonte) switcher?.cutTo?.(String(a.fonte));
+          else if (switcher) switcher.take('cut');
+          break;
+        case 'pgm.auto':
+        case 'switcher.auto':
+          if (switcher) switcher.take('mix');
+          break;
+        case 'switcher.preview':
+          if (a.fonte) switcher?.setPreview?.(String(a.fonte));
+          break;
+        case 'switcher.ftb':
+          if (switcher) switcher.setBlack(a.on !== false);
+          break;
+        case 'stage.set':
+          if (Array.isArray(a.fontes)) setStage(a.fontes.map(String));
+          break;
+        case 'gc.hide':
+          if (S.activeBanner) toggleBanner(S.activeBanner);
+          break;
+        case 'mode.set':
+          setStudioMode(a.mode);
+          break;
+        case 'layout.set':
+          if (a.layout) setLayout(String(a.layout));
+          break;
+        case 'mixer.setProgram':
+          if (a.fonte) mixer?.setProgram?.(String(a.fonte), a.on !== false, { save: true });
+          break;
+        case 'mixer.setMonitor':
+          if (a.fonte) mixer?.setMonitor?.(String(a.fonte), a.on !== false, { save: true });
+          break;
+        case 'mixer.setSolo':
+          if (a.fonte) mixer?.setSolo?.(String(a.fonte), a.on !== false);
+          break;
+        case 'mixer.setCc':
+        case 'captions.cc':
+          if (a.fonte) mixer?.setCc?.(String(a.fonte), a.on !== false);
+          break;
+        case 'mixer.setMaster':
+          if (a.volume != null) mixer?.setMaster?.(Number(a.volume));
+          break;
+        case 'mixer.setMasterMuted':
+          mixer?.setMasterMuted?.(a.on !== false);
+          break;
+        case 'mixer.setDim':
+          mixer?.setDim?.(a.on !== false);
+          break;
+        case 'mixer.setSend':
+          if (a.fonte && a.bus) mixer?.setSend?.(String(a.fonte), String(a.bus), a.on !== false);
+          break;
+        case 'mixer.setIfbSend':
+          if (a.fonte) mixer?.setIfbSend?.(String(a.fonte), a.on !== false);
+          break;
+        case 'mixer.setIfbMute':
+          if (a.fonte) mixer?.setIfbMute?.(String(a.fonte), a.on !== false);
+          break;
+        case 'mixer.setIfbLevel':
+          if (a.level != null) mixer?.setIfbLevel?.(Number(a.level));
+          break;
+        case 'mixer.setIfbTalk':
+          if (a.camKey) mixer?.setIfbTalk?.(String(a.camKey), a.on !== false);
+          break;
+        case 'ifb.talk':
+          if (a.camKey) mixer?.setIfbTalk?.(String(a.camKey), a.on !== false);
+          break;
+        case 'ifb.level':
+          if (a.level != null) mixer?.setIfbLevel?.(Number(a.level));
+          break;
+        case 'mixer.setIntercomTalk':
+        case 'intercom.talk':
+          if (a.participantId) mixer?.setIntercomTalk?.(String(a.participantId), a.on !== false);
+          break;
+        case 'mixer.setIntercomProgram':
+          if (a.participantId) mixer?.setIntercomProgram?.(String(a.participantId), a.on !== false, Number(a.level) || undefined);
+          break;
+        case 'mixer.setIntercomListen':
+        case 'intercom.listen':
+          if (a.sourceId) mixer?.setIntercomListen?.(String(a.sourceId), a.on !== false);
+          break;
+        case 'media.pause': {
+          const el = a.fonte ? S.sources.get(String(a.fonte))?.el : null;
+          if (el) { try { if (a.on === false) el.play().catch(() => {}); else el.pause(); } catch {} }
+          break;
+        }
+        case 'media.seek': {
+          const el = a.fonte ? S.sources.get(String(a.fonte))?.el : null;
+          if (el && Number.isFinite(Number(a.segundos))) { try { el.currentTime = Math.max(0, Number(a.segundos)); } catch {} }
+          break;
+        }
+        case 'media.next':
+        case 'media.prev': {
+          const cur = (S.take && S.sources.get(S.take)?.kind === 'media' ? S.take : null)
+            || [...S.sources.values()].find((x) => x.kind === 'media' && x.el && !x.el.paused)?.id;
+          if (cur) playlistStep(cur, a.tipo === 'media.next' ? 1 : -1, { auto: false });
+          break;
+        }
+        case 'captions.engine':
+          void captions?.setEngine?.(a.on !== false);
+          break;
+        case 'captions.show':
+          captions?.setShow?.(a.on !== false);
+          break;
+        case 'captions.toggle':
+          captions?.toggleShow?.();
+          break;
+        case 'record.start':
+          if (!S.recording) void startRecording({ vertical: !!a.vertical });
+          break;
+        case 'record.stop':
+          void stopRecordNow();
+          break;
+        case 'record.toggle':
+          if (S.recording) void stopRecordNow(); else void startRecording({ vertical: !!a.vertical });
+          break;
+        case 'live.start': {
+          const destinos = Array.isArray(a.destinos) ? a.destinos.map(String) : Array.isArray(a.destinationIds) ? a.destinationIds.map(String) : [];
+          if (!destinos.length) { void openGoLive(); break; }
+          void startLive({ destinationIds: destinos, record: !!a.record, vertical: !!a.vertical }).catch((e) => toast(e.message, 'err'));
+          break;
+        }
+        case 'live.stop':
+          void stopLiveNow();
+          break;
+        case 'live.toggle':
+          if (S.streaming) void stopLiveNow(); else void openGoLive();
+          break;
+        case 'replay.open':
+          openReplayConsole();
+          break;
+        case 'vertical.toggle':
+          $('#btn-vertical')?.click();
+          break;
+        // ---- Pad de efeitos sonoros (samples/vinhetas/overlays) ----
+        case 'pad.play':
+          if (a.amostra || a.sampleId) void music?.playPad?.(String(a.amostra || a.sampleId), { offset: Number(a.offset) || 0 });
+          break;
+        case 'pad.replay':
+          music?.replayLastPad?.();
+          break;
+        case 'pad.stop':
+          if (a.amostra || a.sampleId) music?.stopPadSample?.(String(a.amostra || a.sampleId));
+          else music?.stopAllPads?.();
+          break;
+        case 'pad.stopAll':
+          music?.stopAllPads?.();
+          break;
+        case 'pad.pause':
+          if (a.amostra || a.sampleId) music?.togglePadPause?.(String(a.amostra || a.sampleId));
+          break;
+        case 'pad.seek':
+          if (a.amostra || a.sampleId) music?.seekPad?.(String(a.amostra || a.sampleId), Number(a.segundos) || 0);
+          break;
+        case 'pad.volume':
+          if (a.volume != null) music?.setPadVolume?.(Number(a.volume));
+          break;
+        case 'pad.mute':
+          music?.setPadMuted?.(a.on !== false);
+          break;
+        case 'pad.monitor':
+          music?.setPadMonitor?.(a.on !== false);
+          break;
+        case 'pad.overlap':
+          music?.setPadOverlap?.(a.on !== false);
+          break;
+        case 'pad.ducking':
+          music?.setPadDucking?.(a.on !== false);
+          break;
+        case 'pad.category':
+          music?.setPadCategory?.(String(a.categoria || a.category || 'all'));
+          break;
+        case 'pad.search':
+          music?.setPadSearch?.(String(a.termo || a.q || ''));
+          break;
+        case 'pad.open':
+          music?.setViewMode?.('pad');
+          openSideTab('music');
+          break;
+        case 'pad.openWindow':
+          music?.openPadWindow?.();
+          break;
+        case 'pad.close':
+          music?.closePadWindow?.();
           break;
         default:
           console.warn('[api] ação não suportada:', a.tipo);
@@ -10798,6 +11076,28 @@ async function stopRecord() {
   toast('Gravação finalizada e salva em MP4', 'ok');
 }
 
+async function stopRecordNow() {
+  if (!S.recording) return false;
+  if (S.streaming) broadcaster?.stopRecord();
+  else broadcaster?.stop();
+  const v = vLinked();
+  if (v?.record) {
+    if (v.destinationIds?.length) {
+      vBroadcaster.stopRecord();
+      vPatch({ record: false });
+    } else {
+      vBroadcaster.stop();
+    }
+  }
+  S.recording = null;
+  syncLiveCompat();
+  renderLiveStats();
+  if (tabOpen('output')) renderOutputPanel();
+  pushStudioState();
+  toast('Gravação finalizada e salva em MP4', 'ok');
+  return true;
+}
+
 // =====================================================================
 // Transmissão ao Vivo (Independente)
 // =====================================================================
@@ -11123,6 +11423,28 @@ async function stopLive() {
   if (tabOpen('output')) renderOutputPanel();
   pushStudioState();
   toast('Transmissão ao vivo encerrada', 'ok');
+}
+
+async function stopLiveNow() {
+  if (!S.streaming) return false;
+  if (S.recording) broadcaster?.stopDestinations();
+  else broadcaster?.stop();
+  const v = vLinked();
+  if (v?.destinationIds?.length) {
+    if (v.record) {
+      vBroadcaster.stopDestinations();
+      vPatch({ destinationIds: [] });
+    } else {
+      vBroadcaster.stop();
+    }
+  }
+  S.streaming = null;
+  syncLiveCompat();
+  renderLiveStats();
+  if (tabOpen('output')) renderOutputPanel();
+  pushStudioState();
+  toast('Transmissão ao vivo encerrada', 'ok');
+  return true;
 }
 
 // botões REC/LIVE, selos no programa e pílula de saúde: tudo em onair.js

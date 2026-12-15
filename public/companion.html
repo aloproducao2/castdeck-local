@@ -112,8 +112,13 @@ GET  /api/v1/status
 GET  /api/v1/studios
 GET  /api/v1/studios/:id
 GET  /api/v1/studios/:id/actions
+GET  /api/v1/studios/:id/commands
+GET  /api/v1/commands
 POST /api/v1/studios/:id/action
-GET  /api/v1/events        (SSE, ao vivo)
+POST /api/v1/studios/:id/command
+POST /api/v1/studios/:id/command/:tipo
+GET  /api/v1/events        (SSE, ao vivo; inclui event: state)
+GET  /api/v1/platform/...  (NDI, AirPlay, Miracast, OMT, DSK, ingest)
 GET  /api/v1/openapi.json</pre>
     <p class="hint">A lista de ações é publicada pelo estúdio aberto. Sem estúdio aberto, o endpoint retorna a lista vazia com orientação. A API aceita requisições locais sem chave; de outro PC use <code>Authorization: Bearer ...</code> ou <code>X-CastDeck-Key</code>.</p>
     <div class="row"><a href="/api/v1/openapi.json" target="_blank"><button>Ver OpenAPI</button></a><a href="/api.html" target="_blank"><button>Documentação da API</button></a></div>
@@ -130,6 +135,7 @@ let base = location.origin;
 let studios = [];
 let current = q.get('studio') || '';
 let actions = [];
+let commands = [];
 let hostOpen = false;
 
 async function call(path, opts = {}) {
@@ -167,29 +173,47 @@ async function loadActions() {
   $('#endpoint').textContent = base + '/api/v1/studios/' + current + '/action';
   const r = await call('/studios/' + encodeURIComponent(current) + '/actions');
   actions = r.acoes || [];
+  try {
+    const c = await call('/commands');
+    commands = (c.comandos || []).filter((x) => x.tipo !== 'shortcut.run').map((x) => ({
+      id: x.tipo,
+      label: x.descricao || x.tipo,
+      hint: (x.campos || []).map((f) => f.nome).join(', '),
+      cat: x.categoria || '',
+      body: { tipo: x.tipo, ...(x.exemplo || {}) },
+    }));
+  } catch { commands = []; }
   hostOpen = !!r.aberto;
   $('#actions-hint').innerHTML = hostOpen
-    ? (actions.length ? 'Selecione uma ação para testar ou copiar o body.' : 'O estúdio está aberto, mas ainda não publicou os atalhos. Aguarde alguns segundos e clique em Atualizar.')
-    : 'Abra o estúdio no CastDeck para publicar a lista de ações.';
+    ? 'Comandos da API + atalhos do estúdio. Selecione para testar ou copiar o body.'
+    : 'Abra o estúdio no CastDeck para executar comandos de palco; o catálogo de comandos continua disponível.';
   paintActions();
+}
+function itens() {
+  return [...commands, ...actions.map((a) => ({ id: a.id, label: a.label || a.id, hint: a.hint || '', cat: a.cat || '', body: { tipo: 'shortcut.run', id: a.id } }))];
 }
 function paintActions() {
   const term = $('#search').value.trim().toLowerCase();
-  const list = actions.filter((a) => !term || [a.id, a.label, a.hint, a.cat].join(' ').toLowerCase().includes(term));
-  $('#count').textContent = list.length + ' de ' + actions.length;
-  $('#actions').innerHTML = list.length ? list.map((a) => `<div class="action">
-    <div><b>${esc(a.label || a.id)}</b><small><code>${esc(a.id)}</code>${a.hint ? ' · ' + esc(a.hint) : ''}</small></div>
+  const all = itens();
+  const list = all.filter((a) => !term || [a.id, a.label, a.hint, a.cat].join(' ').toLowerCase().includes(term));
+  $('#count').textContent = list.length + ' de ' + all.length;
+  $('#actions').innerHTML = list.length ? list.map((a, i) => `<div class="action">
+    <div><b>${esc(a.label || a.id)}</b><small><code>${esc(a.id)}</code>${a.hint ? ' · ' + esc(a.hint) : ''}${a.cat ? ' · ' + esc(a.cat) : ''}</small></div>
     <button data-test="${esc(a.id)}">Testar</button>
     <button data-copy-id="${esc(a.id)}">Copiar body</button>
-  </div>`).join('') : '<p class="hint">Nenhuma ação encontrada.</p>';
+  </div>`).join('') : '<p class="hint">Nenhum comando encontrado.</p>';
   document.querySelectorAll('[data-test]').forEach((b) => b.onclick = () => send(b.dataset.test, b));
-  document.querySelectorAll('[data-copy-id]').forEach((b) => b.onclick = () => copy(JSON.stringify({ tipo: 'shortcut.run', id: b.dataset.copyId })));
+  document.querySelectorAll('[data-copy-id]').forEach((b) => b.onclick = () => {
+    const item = itens().find((x) => x.id === b.dataset.copyId);
+    copy(JSON.stringify(item?.body || { tipo: 'shortcut.run', id: b.dataset.copyId }));
+  });
 }
 async function send(id, btn) {
   if (!id) return;
   const old = btn.textContent; btn.textContent = '…'; btn.disabled = true;
   try {
-    await call('/studios/' + encodeURIComponent(current) + '/action', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tipo: 'shortcut.run', id }) });
+    const item = itens().find((x) => x.id === id);
+    await call('/studios/' + encodeURIComponent(current) + '/command', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(item?.body || { tipo: 'shortcut.run', id }) });
     btn.textContent = 'OK'; btn.className = 'ok';
   } catch (e) { btn.textContent = 'Erro'; btn.title = e.message; }
   setTimeout(() => { btn.textContent = old; btn.disabled = false; btn.className = ''; }, 1200);
@@ -211,7 +235,7 @@ $('#copy-curl').onclick = () => copy(`curl -X POST "${base}/api/v1/studios/${cur
 $('#copy-body').onclick = () => copy($('#body-sample').textContent);
 $('#copy-key').onclick = () => copy(key);
 $('#download').onclick = () => {
-  const data = { api: base + '/api/v1', studio: current, endpoint: base + '/api/v1/studios/' + current + '/action', authorizacao: key ? 'Bearer ' + key : 'localhost', acoes: actions.map((a) => ({ id: a.id, nome: a.label, categoria: a.cat, tecla: a.key || null, body: { tipo: 'shortcut.run', id: a.id } })) };
+  const data = { api: base + '/api/v1', studio: current, endpoint: base + '/api/v1/studios/' + current + '/action', authorizacao: key ? 'Bearer ' + key : 'localhost', acoes: actions.map((a) => ({ id: a.id, nome: a.label, categoria: a.cat, tecla: a.key || null, body: { tipo: 'shortcut.run', id: a.id } })), comandos: commands };
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })); a.download = 'castdeck-companion.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 };
 document.querySelectorAll('[data-tab]').forEach((b) => b.onclick = () => {

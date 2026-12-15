@@ -886,5 +886,22 @@ export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, s
     if (sw) sw.checked = c.show;
   }
 
-  return { init, render, renderModels, toggleShow, isOn: () => cfg().engine };
+  async function setEngine(on) {
+    const en = !!on;
+    if (en === !!cfg().engine) return true;
+    await setCfg({ engine: en });
+    if (en) await startEngine();
+    else await stopEngine();
+    return true;
+  }
+
+  function setShow(on) {
+    const show = !!on;
+    setCfg({ show });
+    const sw = $('#cc-show');
+    if (sw) sw.checked = show;
+    return true;
+  }
+
+  return { init, render, renderModels, toggleShow, setEngine, setShow, isOn: () => cfg().engine };
 }

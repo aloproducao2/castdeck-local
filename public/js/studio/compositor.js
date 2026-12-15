@@ -8,6 +8,7 @@ import { drawBanner as drawBannerFx, drawSocial } from './overlays.js';
 import { drawGt, gtImage } from './gt-title.js';
 import { WidgetLayer } from './widgets-draw.js';
 import { ajustarOverlay } from './overlay-fit.js';
+import { sourceContain, isAutoPortrait } from './source-orientation.js';
 export const LAYOUTS = [
   { id: 'solo', label: 'Solo', icon: '<rect x="2" y="2" width="44" height="24" rx="2"/>' },
   { id: 'grid', label: 'Grade', icon: '<rect x="2" y="2" width="21" height="11" rx="2"/><rect x="25" y="2" width="21" height="11" rx="2"/><rect x="2" y="15" width="21" height="11" rx="2"/><rect x="25" y="15" width="21" height="11" rx="2"/>' },
@@ -715,14 +716,15 @@ export class Compositor {
     // enquadramento da fonte tambÃ©m vale no PIP: ajuste manual (zoom/posiÃ§Ã£o/corte/fit) e enquadramento
     // automÃ¡tico (efeitos de vÃ­deo) sÃ£o respeitados, igual ao desenho do palco.
     const adjust = s.adjust ? normalizeAdjust(s.adjust) : null;
-    // conteÃºdo wide (browser, tela, mÃ­dia) aparece inteiro no PIP, com fundo desfocado; cÃ¢mera pode preencher.
+    // conteúdo wide (browser, tela, mídia) aparece inteiro no PIP, com fundo desfocado; câmera em retrato também.
     const wideContent = ['browser', 'screen', 'media', 'image'].includes(s.kind) && vw / vh > w / h * 1.05;
-    const contain = adjust ? adjust.fit === 'contain' : wideContent;
+    const autoPortrait = isAutoPortrait({ source: s, vw, vh, vertical: this.vertical, adjust });
+    const contain = sourceContain({ source: s, vw, vh, vertical: this.vertical, adjust, baseContain: wideContent });
     const fx = !contain && this.vfx && s.kind === 'camera' && !isImg ? this.vfx.frame(s.id, el) : null;
     const gFocus = !contain && s.kind === 'camera' ? this.vfx?.globalFocus?.(s.id, el, { vertical: this.vertical }) || null : null;
     const focus = gFocus || fx?.focus || null;
     if (contain) {
-      if (wideContent) {
+      if (wideContent || autoPortrait) {
         this.blurredCover(el, x, y, w, h, vw, vh, `pip:${s.id}`);
       } else {
         ctx.fillStyle = '#000';
@@ -1785,15 +1787,18 @@ export class Compositor {
     // No vertical "Tela cheia", encaixa o quadro inteiro (com fundo desfocado) em vez de cortar
     // as laterais de um vÃ­deo 16:9. Ajuste manual de corte continua mandando quando existe.
     const fillVerticalFit = this.vertical && this.layout === 'vfill';
-    const contain = adjust ? adjust.fit === 'contain' : fillVerticalFit || s.remoteScreen || s.kind === 'screen' || s.kind === 'media' || s.kind === 'image' || s.kind === 'browser';
+    const baseContain = fillVerticalFit || s.remoteScreen || s.kind === 'screen' || s.kind === 'media' || s.kind === 'image' || s.kind === 'browser';
+    const autoPortrait = isAutoPortrait({ source: s, vw, vh, vertical: this.vertical, adjust });
+    const contain = sourceContain({ source: s, vw, vh, vertical: this.vertical, adjust, baseContain });
     const hasCache = s.kind === 'media' && !s.camOff && this._frameCache.has(s.id);
     // Durante o seek, segura o Ãºltimo quadro bom mesmo que o readyState ainda esteja 2 (superfÃ­cie pode estar vazia).
     if (ready && !s.camOff && !(seeking && hasCache)) {
       // Guarda o quadro bom continuamente (a 120 ms) para o seek nÃ£o cair no avatar de iniciais.
       if (s.kind === 'media' && !isImg) this.cacheFrame(s.id, el, vw, vh);
       if (contain) {
-        if (this.vertical && !isImg && vw / vh > a.w / a.h * 1.05) {
-          // 16:9 dentro de 9:16: preenche com o prÃ³prio quadro desfocado e mostra a pÃ¡gina inteira
+        if (autoPortrait || (this.vertical && !isImg && vw / vh > a.w / a.h * 1.05)) {
+          // Retrato no palco horizontal (ou 16:9 dentro de 9:16): preenche com o próprio quadro
+          // desfocado e mostra a fonte inteira, sem forçar o enquadramento horizontal.
           this.blurredCover(el, a.x, a.y, a.w, a.h, vw, vh, `v:${s.id}`);
         } else {
           ctx.fillStyle = '#000';
@@ -1810,7 +1815,7 @@ export class Compositor {
       // Seek/rebuffer: mostra o Ãºltimo quadro bom em vez do desenho de iniciais.
       const c = this._frameCache.get(s.id);
       if (contain) {
-        if (this.vertical && c.width / c.height > a.w / a.h * 1.05) {
+        if (autoPortrait || (this.vertical && c.width / c.height > a.w / a.h * 1.05)) {
           this.blurredCover(c, a.x, a.y, a.w, a.h, c.width, c.height, `vcache:${s.id}`);
         } else {
           ctx.fillStyle = '#000';

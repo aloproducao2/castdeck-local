@@ -1,0 +1,14 @@
+﻿NDI — marca e runtime de terceiros
+==================================
+NDI® é marca registrada da Vizrt NDI AB (ou NewTek).
+
+O CastDeck NÃO redistribui o NDI SDK/runtime: headers, bibliotecas de desenvolvimento,
+Processing.NDI.Lib.x64.dll e libndi não fazem parte do repositório nem dos pacotes oficiais.
+
+A função NDI do CastDeck usa o bridge `castdeck-ndi.exe`, que carrega o runtime NDI instalado
+pelo usuário (NDI Tools/Runtime 6.3 ou superior) em tempo de execução. O uso do NDI está sujeito
+à licença e aos termos da Vizrt/NewTek; o usuário/empresa precisa obter o runtime e respeitar
+essa licença.
+
+A licença comercial do CastDeck não sublicencia NDI, não distribui o SDK e não autoriza o uso
+das marcas NDI/NewTek.

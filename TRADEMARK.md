@@ -22,9 +22,14 @@ terceiros ou material promocional de forma que sugira origem, endosso ou afilia�
 ## Usos que exigem autorização
 
 - Distribuir versões modificadas com o nome, logotipo ou identidade visual “CastDeck”.
-- Usar as marcas em produto comercial, white-label, SaaS, nome de empresa, domínio, aplicativo ou loja.
-- Sugerir que uma versão de terceiro é oficial, certificada ou endossada.
-- Usar o logotipo em material promocional de terceiros.
+- Usar as marcas oficiais em produto/serviço como se fosse o projeto oficial, certificado ou endossado.
+- Usar o logotipo em material promocional de terceiros como se fosse o CastDeck oficial.
+
+**White-label com marca própria e código aberto é permitido** sem autorização, desde que a versão
+cumpra a AGPL-3.0-or-later, remova as marcas oficiais e não sugira origem/endosso da Flue.
+White-label **fechado** exige licença comercial (se o código não for disponibilizado); usar a
+marca oficial CastDeck exige contrato de marca separado. O contrato de marca é opcional para
+quem usa marca própria.
 
 ## Fork e versões derivadas
 

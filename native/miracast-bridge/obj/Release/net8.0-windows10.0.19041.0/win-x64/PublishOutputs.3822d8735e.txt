@@ -1,0 +1,2 @@
+d:\REA\native\miracast-bridge\publish\castdeck-miracast.pdb
+d:\REA\native\miracast-bridge\publish\castdeck-miracast.exe

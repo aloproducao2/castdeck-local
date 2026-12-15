@@ -1,0 +1,18 @@
+﻿AirPlay bridge (castdeck-airplay) — GPL-3.0-or-later
+====================================================
+Copyright (C) 2026 Miguel Kallemback / flue.live
+
+O bridge `native/airplay-bridge` é licenciado sob GNU General Public License,
+versão 3 ou posterior (GPL-3.0-or-later). O texto completo está em
+`licenses/GPL-3.0-or-later.txt`.
+
+A dependência `rust-airplay` 0.3.2 (https://github.com/rust-airplay/rust-airplay)
+também é GPL-3.0-or-later; o código-fonte correspondente está disponível no
+repositório do projeto e em https://github.com/rust-airplay/rust-airplay.
+
+O bridge é um processo separado do aplicativo CastDeck (AGPL-3.0-or-later) e é
+compatível com a AGPL. A licença comercial do CastDeck não cobre este bridge.
+A fonte correspondente do bridge está em `native/airplay-bridge` no repositório
+oficial e no pacote de código-fonte da versão publicada.
+
+AirPlay é marca da Apple Inc. O CastDeck não é afiliado nem certificado pela Apple.

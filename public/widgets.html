@@ -71,6 +71,7 @@
     .timer{position:fixed;top:16px;right:18px;padding:7px 11px;border-radius:11px;background:rgba(8,32,52,.8);border:1px solid rgba(255,255,255,.22);color:#fff;font:800 13px Outfit,Inter,sans-serif;z-index:6}
     @media (max-aspect-ratio:1/1){ body{overflow:auto} main{grid-template-columns:1fr;grid-template-rows:auto auto auto} .clockcard{grid-column:auto;flex-wrap:wrap;gap:8px} .clockcard .loc{margin-left:0;width:100%} .hero{grid-template-columns:minmax(0,1fr) auto} .forecast{grid-template-columns:repeat(3,minmax(0,1fr))} }
   .place{min-height:1.02em}.range{min-height:1.25em}.desc{min-height:1.25em}.metrics{min-height:1.6em}.temp,.clockcard .t,.day .hi,.day .lo{font-variant-numeric:tabular-nums}.heroicon img{width:clamp(110px,13vw,240px)!important}.day .di img{width:clamp(46px,5vw,78px)!important}.day .hi{font-size:clamp(22px,2.5vw,38px)}.day .lo{font-size:clamp(13px,1.4vw,22px)}.day .dc{font-size:clamp(10px,1vw,14px)}</style>
+  <script src="/js/analytics.js"></script>
 </head>
 <body>
   <div class="clouds" aria-hidden="true"><i></i><i></i><i></i></div>
@@ -124,5 +125,6 @@
     .day:nth-child(3) { animation: riseIn .65s .18s both; }
     .heroicon img { animation: floatIcon 5.5s ease-in-out infinite; }
   </style>
+  <script src="/js/castdeck-footer.js" defer></script>
 </body>
 </html>

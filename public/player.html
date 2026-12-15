@@ -31,6 +31,7 @@
     .toast { position: fixed; bottom: 18px; right: 18px; padding: 8px 14px; border-radius: 8px; background: #1e293b; border: 1px solid rgba(255,255,255,.15); font-size: 12px; z-index: 20; opacity: 0; transition: opacity .2s; pointer-events: none; }
     .toast.show { opacity: 1; }
   </style>
+  <script src="/js/analytics.js"></script>
 </head>
 <body>
   <div class="stage">
@@ -58,5 +59,6 @@
   </div>
   <div class="toast" id="toast"></div>
   <script type="module" src="/js/player.js"></script>
+  <script src="/js/castdeck-footer.js" defer></script>
 </body>
 </html>

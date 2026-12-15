@@ -43,6 +43,7 @@
   .steps li { margin:5px 0; }
   .kbd { border:1px solid var(--line); border-bottom-width:2px; border-radius:5px; padding:1px 5px; background:#1a1929; font:11px ui-monospace, monospace; }
 </style>
+  <script src="/js/analytics.js"></script>
 </head>
 <body>
 <div class="wrap">
@@ -245,5 +246,6 @@ document.querySelectorAll('[data-tab]').forEach((b) => b.onclick = () => {
 if (!key) $('#auth').classList.remove('hidden');
 load();
 </script>
+  <script src="/js/castdeck-footer.js" defer></script>
 </body>
 </html>

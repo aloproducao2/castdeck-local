@@ -18,6 +18,7 @@ import { createAutoFrame } from './auto-frame.js';
 import { VideoFx, FX_BACKGROUNDS } from './vfx.js';
 import { LongpipeFx, LP_DEFAULT } from './longpipe-fx.js';
 import { Broadcaster } from './broadcaster.js';
+import { createAudioGroups, audioBusLabel as audioBusName, normalizeAudioBus, AUDIO_BUS_IDS, PROGRAM_BUS } from './audio-groups.js';
 import { createOnAir } from './onair.js';
 import { createPlugins } from './plugins.js';
 import { createSocial } from './social-ui.js';
@@ -119,6 +120,8 @@ const S = {
 };
 
 let comp, mixer, sig, programStream, broadcaster, ticker, social, news, gcDesigner, audioPanel, vfx, lp, multiRec, plugins;
+let audioGroups; // roteamento avançado por bus (multi-idioma): um Broadcaster por bus/orientação
+let verticalLinked = false; // vertical iniciada pelos modais Transmitir/Gravar (avançado)
 const autoTakePgmRoutes = new Set(); // canais cujo PGM foi ligado automaticamente pelo take
 // FPS real do render do programa (janela de 1 s). Serve de medidor do custo dos 4 ISOs no replay.
 let renderFps = 0;
@@ -129,7 +132,13 @@ const onAir = createOnAir({
   S,
   // chips de saúde: Reconectar/Parar UM destino, sem derrubar os outros
   onDestAction: (action, id) => {
-    if (!broadcaster || !id) return;
+    if (!id) return;
+    if (audioGroups?.hasDestination(id)) {
+      if (action === 'reconnect') audioGroups.reconnectDestination(id);
+      else if (action === 'stop') audioGroups.stopDestination(id);
+      return;
+    }
+    if (!broadcaster) return;
     if (action === 'reconnect') broadcaster.reconnectDest?.(id);
     else if (action === 'stop') broadcaster.stopDest?.(id);
   },
@@ -866,6 +875,19 @@ async function buildStudio() {
   // O áudio do programa é compartilhado com o horizontal; clone evita que os dois
   // MediaRecorders disputem a mesma track e um deles saia sem pacotes de áudio.
   vStream = new MediaStream([vview.track, mixer.programTrackAlt]);
+  // Avançado (multi-idioma): um grupo completo (vídeo + áudio do bus) por bus usado.
+  // Só é acionado com S.brand.audioAdvanced ligado; sem isso, o caminho de um único Broadcaster continua igual.
+  audioGroups = createAudioGroups({
+    studioId,
+    getVideoTrack: (vertical) => (vertical ? vStream : programStream)?.getVideoTracks?.()[0] || null,
+    getAudioTrack: (vertical, bus) => {
+      if (bus === PROGRAM_BUS) return vertical ? mixer.programTrackAlt : mixer.programTrack;
+      return vertical ? mixer.busTrackAlt?.(bus) : mixer.busTrack?.(bus);
+    },
+    getBusLabel: (bus) => busDisplayName(bus),
+    onUpdate: () => syncAudioGroupsState(),
+    onError: (msg, vertical, bus) => toast(`${vertical ? 'Vertical' : 'Horizontal'}${bus && bus !== 'mixed' ? ` (${busDisplayName(bus)})` : ''}: ${msg}`, 'err'),
+  });
   outputs = createOutputs({
     S,
     studioId,
@@ -1849,7 +1871,9 @@ async function buildStudio() {
       replay: { buffer: !!replayEngine?.isBufferActive?.(), onAir: !!replayEngine?.isPlayoutOnAir?.() },
       vertical: { ativo: !!S.vlive, gravando: !!S.vlive?.record, destinos: S.vlive?.destinationIds || [] },
       status: S.status ? { isStreaming: !!S.status.isStreaming, isRecording: !!S.status.isRecording, outputs: S.status.outputs || [] } : null,
-      destinos: (S.destinations || []).map((d) => ({ id: d.id, name: d.name || d.label || d.id })),
+      destinos: (S.destinations || []).map((d) => ({ id: d.id, name: d.name || d.label || d.id, audioBus: normalizeAudioBus(d.audioBus) })),
+      audioAvancado: !!S.brand.audioAdvanced,
+      gravacaoAudioBus: normalizeAudioBus(S.brand.recordAudioBus || S.brand.recordAudioBusV),
     };
   }
 
@@ -5319,6 +5343,7 @@ $('#c-intercom').onclick = () => toggleIntercomMini();
     ))) return;
     if (S.live) broadcaster?.stop();
     if (S.vlive) vBroadcaster?.stop();
+    if (audioGroups?.active()) audioGroups.stopAll();
     sig?.close();
     setTimeout(() => (location.href = '/'), S.live || S.vlive ? 1500 : 0);
   };
@@ -10769,6 +10794,36 @@ async function startVertical({ destinationIds, record, linked = false }) {
   S.vstarting = true;
   if (!S.brand.vOn) setVerticalDock(true);
   updateVerticalDock();
+  if (audioAdvancedOn() && audioGroups) {
+    try {
+      if (destinationIds?.length) await prepareConnectedDestinations(destinationIds);
+      try { vview?.render(); } catch {}
+      if (!audioGroups.hasVertical()) verticalLinked = !!linked;
+      else if (linked) verticalLinked = true;
+      const dests = (destinationIds || []).map((id) => S.destinations.find((d) => d.id === id)).filter(Boolean);
+      const recordBus = record ? normalizeAudioBus(S.brand.recordAudioBusV || S.brand.recordAudioBus) : null;
+      const id = vPresetId();
+      const verticalEncoder = S.encoder === 'h264_amf' ? 'libx264' : S.encoder;
+      await audioGroups.start({
+        vertical: true,
+        destinations: dests,
+        recordBus,
+        preset: id,
+        presetInfo: S.system.presets[id],
+        encoder: verticalEncoder,
+        videoKbps: S.bitrate || S.system.presets[id]?.videoKbps,
+      });
+      syncAudioGroupsState();
+      if (!audioGroups.hasVertical()) throw new Error('Não foi possível iniciar a saída vertical.');
+      toast(record && !dests.length ? 'Gravando na vertical…' : 'Vertical AO VIVO!', 'ok');
+    } catch (e) {
+      toast('Vertical: ' + e.message, 'err');
+    }
+    S.vstarting = false;
+    renderLiveStats();
+    updateVerticalDock();
+    return;
+  }
   vBroadcaster = new Broadcaster();
   vBroadcaster.on('status', (st) => {
     S.vstatus = st;
@@ -10837,7 +10892,7 @@ async function startVertical({ destinationIds, record, linked = false }) {
 // A vertical "vinculada" (ligada pelos modais Gravar/Transmitir) acompanha os botões REC e LIVE:
 // cada botão liga ou desliga só a sua parte (gravação ou destinos), sem derrubar a outra.
 function vLinked() {
-  return S.vlive?.linked && vBroadcaster?.active ? S.vlive : null;
+  return S.vlive?.linked && (vBroadcaster?.active || audioGroups?.hasVertical()) ? S.vlive : null;
 }
 function vPatch(p) {
   if (!S.vlive) return;
@@ -10852,6 +10907,13 @@ async function stopVertical() {
   const rec = S.vlive?.recordOnly;
   if (!(await confirmDialog(rec ? 'Parar a gravação vertical?' : 'Encerrar a transmissão vertical?', { ok: rec ? 'Parar' : 'Encerrar', danger: true }))) return;
   if (!S.vlive) return; // já tinha parado enquanto o modal estava aberto
+  if (audioGroups?.hasVertical()) {
+    audioGroups.stopOrientation(true);
+    verticalLinked = false;
+    syncAudioGroupsState();
+    toast('Saída vertical encerrada', 'ok');
+    return;
+  }
   vBroadcaster?.stop();
 }
 
@@ -10905,6 +10967,10 @@ function setupBroadcasterEvents() {
 }
 
 async function startLocalOutput() {
+  if (audioGroups?.active()) {
+    toast('A saída local (OBS/vMix) não participa do áudio por bus. Desligue o Avançado ou pare os grupos antes de usá-la.', 'err');
+    return false;
+  }
   if (broadcaster?.active) {
     broadcaster.startLocal();
     if (S.status) S.status = { ...S.status, isLocalOutput: true };
@@ -10944,8 +11010,193 @@ function stopLocalOutput() {
 }
 
 // =====================================================================
+// Áudio por bus (Avançado / multi-idioma): helpers da tela de transmissão/gravação
+// =====================================================================
+function busDisplayName(bus) {
+  const id = normalizeAudioBus(bus);
+  if (id === PROGRAM_BUS) return 'Programa (Master)';
+  const custom = S.brand?.busLabels?.[id];
+  return custom ? `Bus ${id} · ${custom}` : `Bus ${id}`;
+}
+function audioAdvancedOn() {
+  return !!S.brand?.audioAdvanced;
+}
+function audioSelectOptions(selected) {
+  const cur = normalizeAudioBus(selected);
+  const opts = [`<option value="program"${cur === PROGRAM_BUS ? ' selected' : ''}>Programa (Master)</option>`];
+  for (const b of AUDIO_BUS_IDS) opts.push(`<option value="${b}"${cur === b ? ' selected' : ''}>${esc(busDisplayName(b))}</option>`);
+  return opts.join('');
+}
+function audioSelectHtml(selected, { id = '', cls = 'input' } = {}) {
+  return `<select class="${cls}"${id ? ` id="${id}"` : ''}>${audioSelectOptions(selected)}</select>`;
+}
+function audioBusChannelInfo(bus) {
+  const id = normalizeAudioBus(bus);
+  if (id === PROGRAM_BUS) return null;
+  let n = 0;
+  for (const src of mixer?.sources?.values?.() || []) {
+    if ((src?.sends?.get(id)?.gain?.value || 0) > 0.01) n++;
+  }
+  return { n, muted: !!mixer?.getBus?.(id)?.mute };
+}
+// Bloco recolhido "Avançado · áudio por bus" usado em "Transmitir ao vivo" e "Gravar localmente".
+// Os seletores por destino ficam nas próprias linhas (quando existirem); aqui ficam o switch e a gravação.
+function audioAdvancedBlockHtml({ recH = 'program', recV = 'program', recVisible = true, vertical = false } = {}) {
+  const adv = audioAdvancedOn();
+  const active = !!(S.streaming || S.recording || S.vlive);
+  return `<details class="gl-adv" id="gl-adv"${adv ? ' open' : ''}>
+    <summary><span class="gl-adv-title">Avançado · áudio por bus</span><span class="hint">multi-idioma</span></summary>
+    <div class="gl-adv-in">
+      <label class="check gl-adv-switch"><input type="checkbox" id="gl-adv-toggle" ${adv ? 'checked' : ''} ${active ? 'disabled' : ''}><span>Áudio por bus (multi-idioma)</span></label>
+      <div id="gl-adv-body" ${adv ? '' : 'hidden'}>
+        <p class="hint gl-adv-help">Cada destino/gravação usa o Programa ou um Bus A–G. O bus precisa ter canais enviados na Mesa de áudio. Sem ligar esta opção, tudo funciona como hoje (Programa).</p>
+        <div class="gl-adv-rec" id="gl-adv-rec" ${recVisible ? '' : 'hidden'}>
+          <label class="field grow"><span>Áudio da gravação (horizontal)</span>${audioSelectHtml(recH, { id: 'gl-rec-audio-h' })}</label>
+          <label class="field grow" id="gl-rec-audio-v-wrap" ${vertical ? '' : 'hidden'}><span>Áudio da gravação (vertical)</span>${audioSelectHtml(recV, { id: 'gl-rec-audio-v' })}</label>
+        </div>
+        <p class="hint gl-adv-sum" id="gl-adv-summary"></p>
+        <details class="gl-adv-labels">
+          <summary>Rótulos dos buses (opcional)</summary>
+          <div class="gl-adv-label-grid">
+            ${AUDIO_BUS_IDS.map((b) => `<label class="field"><span>Bus ${b}</span><input class="input" data-bus-label="${b}" maxlength="24" placeholder="Ex.: ${b === 'A' ? 'Português' : b === 'B' ? 'English' : b === 'C' ? 'Español' : 'Idioma'}" value="${esc(S.brand?.busLabels?.[b] || '')}"></label>`).join('')}
+          </div>
+          <p class="hint">Só aparecem nos seletores desta tela; não mudam o roteamento nem os nomes dos arquivos (o sufixo continua <code>_audio-A/B/…</code>).</p>
+        </details>
+      </div>
+    </div>
+  </details>`;
+}
+function audioAdvancedSummary(m, { vertical = false, recVisible = true } = {}) {
+  const sel = (id) => m.querySelector(`.gl-dest-audio[data-gl-audio="${id}"]`);
+  const ids = [...$$('input[name=dest]:checked, input[name=vdest-gl]:checked', m)].map((i) => i.value);
+  const byBus = new Map();
+  for (const id of ids) {
+    const bus = normalizeAudioBus(sel(id)?.value);
+    byBus.set(bus, (byBus.get(bus) || 0) + 1);
+  }
+  const parts = [...byBus].map(([bus, n]) => `${n} destino${n > 1 ? 's' : ''} em ${busDisplayName(bus)}`);
+  const used = new Set(byBus.keys());
+  if (recVisible) {
+    const rh = normalizeAudioBus($('#gl-rec-audio-h', m)?.value);
+    parts.push(`gravação H em ${busDisplayName(rh)}`);
+    used.add(rh);
+    if (vertical) {
+      const rv = normalizeAudioBus($('#gl-rec-audio-v', m)?.value || rh);
+      parts.push(`gravação V em ${busDisplayName(rv)}`);
+      used.add(rv);
+    }
+  }
+  const warn = [];
+  for (const bus of used) {
+    const info = audioBusChannelInfo(bus);
+    if (!info) continue;
+    if (info.n === 0) warn.push(`${busDisplayName(bus)} sem canais`);
+    else if (info.muted) warn.push(`${busDisplayName(bus)} mudo`);
+  }
+  return `${parts.length ? 'Resumo: ' + parts.join(' · ') : 'Selecione destinos/gravação para ver o resumo.'}${warn.length ? ' — atenção: ' + warn.join(', ') + ' (a saída pode ficar silenciosa).' : ''}`;
+}
+function syncAudioAdvancedUi(m, { vertical = false, recVisible = true } = {}) {
+  const adv = !!$('#gl-adv-toggle', m)?.checked;
+  m.querySelectorAll('[data-gl-audio-wrap]').forEach((el) => {
+    el.hidden = !adv;
+  });
+  const body = $('#gl-adv-body', m);
+  if (body) body.hidden = !adv;
+  const rec = $('#gl-adv-rec', m);
+  if (rec) rec.hidden = !adv || !recVisible;
+  const vwrap = $('#gl-rec-audio-v-wrap', m);
+  if (vwrap) vwrap.hidden = !adv || !recVisible || !vertical;
+  const sum = $('#gl-adv-summary', m);
+  if (sum) sum.textContent = adv ? audioAdvancedSummary(m, { vertical, recVisible }) : '';
+}
+async function wireAudioAdvanced(m, { vertical = () => false, recVisible = () => true, onChange = () => {} } = {}) {
+  const toggle = $('#gl-adv-toggle', m);
+  if (!toggle) return { sync: () => {} };
+  const sync = () => syncAudioAdvancedUi(m, { vertical: vertical(), recVisible: recVisible() });
+  toggle.addEventListener('change', async () => {
+    if (!toggle.checked) {
+      const hasBus = [...m.querySelectorAll('.gl-dest-audio')].some((s) => normalizeAudioBus(s.value) !== PROGRAM_BUS)
+        || [$('#gl-rec-audio-h', m)?.value, $('#gl-rec-audio-v', m)?.value].some((v) => normalizeAudioBus(v) !== PROGRAM_BUS);
+      if (hasBus) {
+        const ok = await confirmDialog('Desligar o áudio por bus? Transmissões e gravações voltam ao Programa; as seleções de bus ficam salvas para quando você reativar.', { ok: 'Desligar áudio por bus' });
+        if (!ok) {
+          toggle.checked = true;
+          sync();
+          return;
+        }
+      }
+    }
+    S.brand.audioAdvanced = !!toggle.checked;
+    const det = $('#gl-adv', m);
+    if (det) det.open = true;
+    saveStudio();
+    sync();
+    onChange();
+  });
+  $$('.gl-dest-audio, #gl-rec-audio-h, #gl-rec-audio-v', m).forEach((el) => el.addEventListener('change', () => { sync(); onChange(); }));
+  const refreshLabels = () => {
+    for (const sel of m.querySelectorAll('.gl-dest-audio, #gl-rec-audio-h, #gl-rec-audio-v')) {
+      for (const opt of sel.options) opt.textContent = busDisplayName(opt.value);
+    }
+  };
+  $$('[data-bus-label]', m).forEach((inp) => inp.addEventListener('input', () => {
+    const id = inp.dataset.busLabel;
+    S.brand.busLabels = { ...(S.brand.busLabels || {}), [id]: String(inp.value || '').trim().slice(0, 24) };
+    saveStudio();
+    refreshLabels();
+    sync();
+    onChange();
+  }));
+  sync();
+  return { sync };
+}
+
+// =====================================================================
 // Gravação Local (Independente)
 // =====================================================================
+// Estado agregado do modo avançado (múltiplos grupos) para a UI existente (botões REC/LIVE,
+// onAir, saúde, pílula vertical, API local). Só é chamado quando o roteador avançado está em uso.
+function syncAudioGroupsState() {
+  if (!audioGroups) return;
+  const hs = audioGroups.snapshot(false);
+  const vs = audioGroups.snapshot(true);
+  mixer.setOutputBuses([...(hs?.buses || []), ...(vs?.buses || [])]);
+  if (hs) {
+    S.status = hs.status;
+    S.streaming = hs.destinationIds.length
+      ? { startedAt: hs.startedAt, destinationIds: hs.destinationIds, vertical: false, groups: hs.groups }
+      : null;
+    const recs = hs.groups.filter((g) => g.record);
+    S.recording = recs.length
+      ? { startedAt: Math.min(...recs.map((g) => g.startedAt || hs.startedAt)), vertical: false, audioBus: recs[0].audioBus, groups: recs }
+      : null;
+  } else {
+    S.status = null;
+    S.streaming = null;
+    S.recording = null;
+  }
+  if (vs) {
+    S.vstatus = vs.status;
+    S.vlive = {
+      startedAt: vs.startedAt,
+      record: vs.record,
+      destinationIds: vs.destinationIds,
+      recordOnly: !vs.destinationIds.length && vs.record,
+      linked: !!verticalLinked,
+      changedAt: S.vlive?.changedAt || Date.now(),
+      groups: vs.groups,
+    };
+  } else {
+    S.vstatus = null;
+    S.vlive = null;
+  }
+  syncLiveCompat();
+  renderLiveStats();
+  if (tabOpen('output')) renderOutputPanel();
+  outputs?.refresh?.();
+  pushStudioState();
+}
+
 async function openRecordModal() {
   const recDir = S.system.recordingsDir || '';
   const vWanted = S.brand.recVert ?? !!S.brand.vOn;
@@ -10953,6 +11204,8 @@ async function openRecordModal() {
   const vLinkLive = !!(vLinked() && !S.vlive.record);
   const vBusy = !!S.vlive && !vLinkLive;
   const vChecked = vWanted && !vBusy;
+  const recH = normalizeAudioBus(S.brand.recordAudioBus);
+  const recV = normalizeAudioBus(S.brand.recordAudioBusV || recH);
 
   const result = await modal(
     `
@@ -10963,6 +11216,7 @@ async function openRecordModal() {
       <label class="rc-opt ${vBusy ? 'disabled' : ''}"><input type="radio" name="glv" value="hv" ${vChecked ? 'checked' : ''} ${vBusy ? 'disabled' : ''}><span class="rc-ico hv"></span><span class="rc-txt"><strong>Horizontal + vertical</strong><span>16:9 e 9:16 ao mesmo tempo · 2 arquivos (…_vertical.mp4)</span></span></label>
     </div>
     <div class="rec-where" id="gl-where"><span class="rw-lbl">Gravações em</span><code id="gl-dir-path" title="${esc(recDir)}">${esc(recDir)}</code><button class="btn sm ghost" id="gl-dir" type="button">Alterar…</button></div>
+    ${audioAdvancedBlockHtml({ recH, recV, recVisible: true, vertical: vChecked })}
     <div class="row" style="margin-top:10px">
       <label class="field grow"><span>Qualidade</span><select class="input" id="gl-preset">${Object.entries(S.system.presets)
       .filter(([, v]) => !v.vertical)
@@ -10979,6 +11233,10 @@ async function openRecordModal() {
     <div class="modal-actions"><button class="btn" data-close>Cancelar</button><button class="btn primary" id="gl-go">${icons.record} Começar a gravar</button></div>`,
     {
       onMount(m, close) {
+        const isHV = () => $('input[name=glv]:checked', m)?.value === 'hv';
+        const syncAdv = () => syncAudioAdvancedUi(m, { vertical: isHV(), recVisible: true });
+        void wireAudioAdvanced(m, { vertical: isHV, recVisible: () => true, onChange: syncAdv });
+        $$('input[name=glv]', m).forEach((i) => (i.onchange = syncAdv));
         $('#gl-dir', m).onclick = async () => {
           const dir = await chooseRecordingsDir(S.system.recordingsDir);
           if (!dir) return;
@@ -10988,8 +11246,11 @@ async function openRecordModal() {
           c.title = dir;
         };
         $('#gl-go', m).onclick = () => {
-          const vertical = $('input[name=glv]:checked', m)?.value === 'hv';
-          close({ vertical, preset: $('#gl-preset', m).value, bitrate: Number($('#gl-bitrate', m).value) || 0, encoder: $('#gl-enc', m).value });
+          const vertical = isHV();
+          const advanced = !!S.brand.audioAdvanced;
+          const recordBusH = advanced ? normalizeAudioBus($('#gl-rec-audio-h', m)?.value) : 'program';
+          const recordBusV = advanced ? normalizeAudioBus($('#gl-rec-audio-v', m)?.value || recordBusH) : 'program';
+          close({ vertical, preset: $('#gl-preset', m).value, bitrate: Number($('#gl-bitrate', m).value) || 0, encoder: $('#gl-enc', m).value, advanced, recordBusH, recordBusV });
         };
       },
     },
@@ -11002,6 +11263,10 @@ async function openRecordModal() {
   }
   S.encoder = result.encoder;
   if (!vBusy) S.brand.recVert = result.vertical;
+  if (result.advanced) {
+    S.brand.recordAudioBus = result.recordBusH;
+    S.brand.recordAudioBusV = result.recordBusV;
+  }
   saveStudio();
 
   await startRecording(result);
@@ -11010,8 +11275,12 @@ async function openRecordModal() {
       await startVertical({ destinationIds: [], record: true, linked: true });
       buildVDests();
     } else if (vLinked() && !S.vlive.record) {
-      vBroadcaster.startRecord();
-      vPatch({ record: true });
+      if (audioGroups?.hasVertical()) {
+        await startVertical({ destinationIds: S.vlive.destinationIds || [], record: true, linked: true });
+      } else {
+        vBroadcaster.startRecord();
+        vPatch({ record: true });
+      }
     }
   }
 }
@@ -11020,6 +11289,25 @@ async function startRecording({ vertical }) {
   const recBtn = $('#btn-record');
   recBtn.disabled = true;
   try {
+    const advanced = audioAdvancedOn() && !!audioGroups;
+    if (advanced) {
+      const bus = normalizeAudioBus(S.brand.recordAudioBus || PROGRAM_BUS);
+      await audioGroups.start({
+        vertical: false,
+        destinations: [],
+        recordBus: bus,
+        preset: S.preset,
+        presetInfo: S.system.presets[S.preset],
+        encoder: S.encoder,
+        videoKbps: S.bitrate || S.system.presets[S.preset].videoKbps,
+      });
+      syncAudioGroupsState();
+      if (!audioGroups.hasHorizontal()) throw new Error('Não foi possível iniciar a gravação local.');
+      renderLiveStats();
+      toast('Gravação iniciada!', 'ok');
+      pushStudioState();
+      return;
+    }
     if (broadcaster?.active) {
       broadcaster.startRecord();
     } else {
@@ -11053,6 +11341,19 @@ async function stopRecord() {
   if (!S.recording) return;
   if (!(await confirmDialog('Deseja parar a gravação local?', { ok: 'Parar gravação', danger: true }))) return;
   if (!S.recording) return;
+  if (audioGroups?.hasHorizontal()) {
+    const vl = vLinked();
+    audioGroups.stopRecord(false);
+    if (vl) audioGroups.stopRecord(true);
+    syncAudioGroupsState();
+    S.recording = null;
+    syncLiveCompat();
+    renderLiveStats();
+    if (tabOpen('output')) renderOutputPanel();
+    pushStudioState();
+    toast('Gravação finalizada e salva em MP4', 'ok');
+    return;
+  }
   if (S.streaming) {
     broadcaster?.stopRecord();
   } else {
@@ -11078,6 +11379,19 @@ async function stopRecord() {
 
 async function stopRecordNow() {
   if (!S.recording) return false;
+  if (audioGroups?.hasHorizontal()) {
+    const vl = vLinked();
+    audioGroups.stopRecord(false);
+    if (vl) audioGroups.stopRecord(true);
+    syncAudioGroupsState();
+    S.recording = null;
+    syncLiveCompat();
+    renderLiveStats();
+    if (tabOpen('output')) renderOutputPanel();
+    pushStudioState();
+    toast('Gravação finalizada e salva em MP4', 'ok');
+    return true;
+  }
   if (S.streaming) broadcaster?.stopRecord();
   else broadcaster?.stop();
   const v = vLinked();
@@ -11116,10 +11430,18 @@ async function openGoLive() {
   const vSel = new Set(S.brand.vdest || vDests.filter((d) => d.enabled).map((d) => d.id));
   const destRow = (d, name, checked) => {
     const st = destState(d);
-    return `<label class="list-item card check gl-dest">
-      <input type="checkbox" name="${name}" value="${d.id}" ${checked ? 'checked' : ''}>
-      <span class="plat ${d.platform}">${PLATFORMS[d.platform]?.short || '⚡'}</span>
-      <span class="meta"><strong>${esc(d.name)} ${fmtBadge(d)} <span class="dest-chip ${st.cls}">${st.cls === 'ok' ? '●' : '!'} ${esc(st.label)}</span></strong><span>${esc(d.url)}${d.hasKey || d.connectionId ? '' : ' · sem chave'}</span></span></label>`;
+    const adv = audioAdvancedOn();
+    return `<div class="list-item card check gl-dest gl-dest-wrap">
+      <label class="gl-dest-pick">
+        <input type="checkbox" name="${name}" value="${d.id}" ${checked ? 'checked' : ''}>
+        <span class="plat ${d.platform}">${PLATFORMS[d.platform]?.short || '⚡'}</span>
+        <span class="meta"><strong>${esc(d.name)} ${fmtBadge(d)} <span class="dest-chip ${st.cls}">${st.cls === 'ok' ? '●' : '!'} ${esc(st.label)}</span></strong><span>${esc(d.url)}${d.hasKey || d.connectionId ? '' : ' · sem chave'}</span></span>
+      </label>
+      <label class="gl-audio-pick" data-gl-audio-wrap="${d.id}" ${adv ? '' : 'hidden'}>
+        <span>Áudio</span>
+        <select class="input gl-dest-audio" data-gl-audio="${d.id}" aria-label="Áudio para ${esc(d.name)}">${audioSelectOptions(d.audioBus)}</select>
+      </label>
+    </div>`;
   };
   const noDest = (f) => `<div class="empty gl-empty">${f === 'v' ? 'Nenhum destino vertical (9:16) cadastrado ainda.' : 'Nenhum destino horizontal (16:9) cadastrado ainda.'}</div>`;
   const addBtn = (f) => `<div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn sm ghost gl-add" type="button" data-gl-add="${f}">${f === 'v' ? '＋ Novo destino vertical' : '＋ Novo destino horizontal'}</button><button class="btn sm ghost gl-add" type="button" data-gl-help="${f}">❓ <span>Onde pego a chave?</span></button></div>`;
@@ -11154,6 +11476,7 @@ async function openGoLive() {
     </div>
     ${isAlreadyRecording ? '<p class="hint" style="color:var(--ok);margin:6px 0">⏺ Gravação local já está ativa.</p>' : `<label class="check gl-rec-row"><input type="checkbox" id="gl-rec" ${S.brand.liveRec ? 'checked' : ''}> <span>Também gravar MP4 neste PC <span class="hint" id="gl-rec-hint">${vChecked ? '(horizontal e vertical)' : ''}</span></span></label>`}
     <div class="rec-where" id="gl-where" ${isAlreadyRecording || S.brand.liveRec ? '' : 'hidden'}><span class="rw-lbl">Gravações em</span><code id="gl-dir-path" title="${esc(recDir)}">${esc(recDir)}</code><button class="btn sm ghost" id="gl-dir" type="button">Alterar…</button></div>
+    ${audioAdvancedBlockHtml({ recH: normalizeAudioBus(S.brand.recordAudioBus), recV: normalizeAudioBus(S.brand.recordAudioBusV || S.brand.recordAudioBus), recVisible: !!S.recording || !!S.brand.liveRec, vertical: vChecked })}
     <div class="row" style="margin-top:10px">
       <label class="field grow"><span>Qualidade (horizontal)</span><select class="input" id="gl-preset">${Object.entries(S.system.presets)
       .filter(([, v]) => !v.vertical)
@@ -11183,6 +11506,7 @@ async function openGoLive() {
           if (hint) hint.textContent = hv ? '(horizontal e vertical)' : '';
           const go = $('#gl-go', m);
           go.innerHTML = `${icons.broadcast} ${hv ? 'Entrar ao vivo (16:9 + 9:16)' : 'Entrar ao vivo'}`;
+          syncAudioAdvancedUi(m, { vertical: hv, recVisible: rec });
           // checagem pré-live: mic, imagem, chaves e disco antes de apertar o botão
           const destIds = [...$$('input[name=dest]:checked', m), ...(hv ? $$('input[name=vdest-gl]:checked', m) : [])].map((i) => i.value);
           onAir.preflight($('#gl-check', m), { destIds, record: rec, lastSignal: () => meters?.lastSignal() || 0, hasMic: () => !!meters?.hasMic(), api });
@@ -11191,6 +11515,12 @@ async function openGoLive() {
         $$('input[name=dest], input[name=vdest-gl]', m).forEach((i) => (i.onchange = sync));
         const rc = $('#gl-rec', m);
         if (rc) rc.onchange = sync;
+        // Avançado: switch e seletores de áudio (ocultos no modo normal; mesma tela de transmissão).
+        wireAudioAdvanced(m, {
+          vertical: isHV,
+          recVisible: () => isAlreadyRecording || !!$('#gl-rec', m)?.checked,
+          onChange: () => sync(),
+        });
         // ---- cenários: 1 clique monta formato + destinos + gravação ----
         const liveProfileKey = `castdeck.liveProfile.${studioId}`;
         const readProfile = () => {
@@ -11277,7 +11607,12 @@ async function openGoLive() {
           if (!destinationIds.length && !vDestinationIds.length) return toast('Selecione ao menos um destino de transmissão.', 'err');
           if (!destinationIds.length) return toast('Escolha um destino horizontal.', 'err');
           if (vertical && !vDestinationIds.length) return toast('Escolha um destino vertical.', 'err');
-          close({ destinationIds, vDestinationIds, record, preset: $('#gl-preset', m).value, bitrate: Number($('#gl-bitrate', m).value) || 0, encoder: $('#gl-enc', m).value, vertical, countdown: !!$('#gl-count', m)?.checked });
+          const advanced = !!S.brand.audioAdvanced;
+          const destAudio = {};
+          if (advanced) $$('.gl-dest-audio', m).forEach((sel) => { destAudio[sel.dataset.glAudio] = normalizeAudioBus(sel.value); });
+          const recordBusH = advanced ? normalizeAudioBus($('#gl-rec-audio-h', m)?.value) : 'program';
+          const recordBusV = advanced ? normalizeAudioBus($('#gl-rec-audio-v', m)?.value || recordBusH) : 'program';
+          close({ destinationIds, vDestinationIds, record, preset: $('#gl-preset', m).value, bitrate: Number($('#gl-bitrate', m).value) || 0, encoder: $('#gl-enc', m).value, vertical, countdown: !!$('#gl-count', m)?.checked, advanced, destAudio, recordBusH, recordBusV });
         };
       },
     },
@@ -11293,6 +11628,26 @@ async function openGoLive() {
   S.brand.liveRec = result.record;
   if (result.vertical) S.brand.vdest = result.vDestinationIds;
   S.brand.liveCountdown = !!result.countdown;
+  if (result.advanced) {
+    // Persistir a escolha de áudio dos destinos selecionados e das gravações.
+    const selectedIds = new Set([...result.destinationIds, ...(result.vertical ? result.vDestinationIds : [])]);
+    const updates = [];
+    for (const [id, bus] of Object.entries(result.destAudio || {})) {
+      if (!selectedIds.has(id)) continue;
+      const d = S.destinations.find((x) => x.id === id);
+      if (!d) continue;
+      const next = normalizeAudioBus(bus);
+      if (normalizeAudioBus(d.audioBus) !== next) {
+        d.audioBus = next;
+        updates.push(api('/destinations/' + id, { method: 'PUT', body: { ...d, audioBus: next } }));
+      }
+    }
+    if (updates.length) {
+      try { await Promise.all(updates); } catch (e) { toast('Não foi possível salvar o áudio de um destino: ' + e.message, 'err'); }
+    }
+    S.brand.recordAudioBus = normalizeAudioBus(result.recordBusH);
+    S.brand.recordAudioBusV = normalizeAudioBus(result.recordBusV || result.recordBusH);
+  }
   saveStudio();
 
   if (result.countdown && !(await onAir.countdown(3))) return toast('Entrada ao vivo cancelada');
@@ -11301,6 +11656,16 @@ async function openGoLive() {
   // outra terminar. Se uma falhar, a outra continua no ar em vez de ficar só uma.
   const vRequested = !!result.vertical;
   const vStartedHere = vRequested && !S.vlive;
+  if (audioAdvancedOn() && audioGroups) {
+    // Avançado: cada bus vira um grupo; horizontal e vertical sobem em paralelo.
+    const hTask = startLive(result).catch((e) => toast('Horizontal: ' + e.message, 'err'));
+    const vTask = vRequested
+      ? startVertical({ destinationIds: result.vDestinationIds, record: result.record, linked: true }).catch((e) => toast('Vertical: ' + e.message, 'err'))
+      : Promise.resolve();
+    await Promise.all([hTask, vTask]);
+    if (vRequested) buildVDests();
+    return;
+  }
   const hTask = startLive(result).catch((e) => toast('Horizontal: ' + e.message, 'err'));
   const vTask = vStartedHere
     ? startVertical({ destinationIds: result.vDestinationIds, record: result.record, linked: true }).catch((e) => toast('Vertical: ' + e.message, 'err'))
@@ -11352,6 +11717,34 @@ async function startLive({ destinationIds, record, vertical }) {
   const btn = $('#btn-live');
   btn.disabled = true;
   try {
+    if (audioAdvancedOn() && audioGroups) {
+      await prepareConnectedDestinations(destinationIds);
+      const dests = (destinationIds || []).map((id) => S.destinations.find((d) => d.id === id)).filter(Boolean);
+      if (!dests.length) throw new Error('Nenhum destino válido selecionado.');
+      const recordBus = record ? normalizeAudioBus(S.brand.recordAudioBus) : null;
+      await audioGroups.start({
+        vertical: false,
+        destinations: dests,
+        recordBus,
+        preset: S.preset,
+        presetInfo: S.system.presets[S.preset],
+        encoder: S.encoder,
+        videoKbps: S.bitrate || S.system.presets[S.preset].videoKbps,
+      });
+      syncAudioGroupsState();
+      if (!audioGroups.hasHorizontal()) throw new Error('Não foi possível iniciar a transmissão.');
+      try {
+        localStorage.setItem(
+          `castdeck.liveProfile.${studioId}`,
+          JSON.stringify({ destIds: destinationIds, hv: !!vertical, preset: S.preset, record: !!record || !!S.recording, at: Date.now() }),
+        );
+      } catch {}
+      syncLiveCompat();
+      toast('Você está AO VIVO!', 'ok');
+      renderLiveStats();
+      pushStudioState();
+      return;
+    }
     await prepareConnectedDestinations(destinationIds);
     if (broadcaster?.active) {
       broadcaster.startDestinations(destinationIds);
@@ -11402,6 +11795,18 @@ async function stopLive() {
   const both = vl?.destinationIds?.length ? ' (horizontal e vertical)' : '';
   if (!(await confirmDialog(`Encerrar a transmissão ao vivo${both}?`, { ok: 'Encerrar', danger: true }))) return;
   if (!S.streaming) return;
+  if (audioGroups?.hasHorizontal()) {
+    audioGroups.stopDestinations(false);
+    if (vl?.destinationIds?.length) audioGroups.stopDestinations(true);
+    syncAudioGroupsState();
+    S.streaming = null;
+    syncLiveCompat();
+    renderLiveStats();
+    if (tabOpen('output')) renderOutputPanel();
+    pushStudioState();
+    toast('Transmissão ao vivo encerrada', 'ok');
+    return;
+  }
   if (S.recording) {
     broadcaster?.stopDestinations();
   } else {
@@ -11427,6 +11832,19 @@ async function stopLive() {
 
 async function stopLiveNow() {
   if (!S.streaming) return false;
+  const vl = vLinked();
+  if (audioGroups?.hasHorizontal()) {
+    audioGroups.stopDestinations(false);
+    if (vl?.destinationIds?.length) audioGroups.stopDestinations(true);
+    syncAudioGroupsState();
+    S.streaming = null;
+    syncLiveCompat();
+    renderLiveStats();
+    if (tabOpen('output')) renderOutputPanel();
+    pushStudioState();
+    toast('Transmissão ao vivo encerrada', 'ok');
+    return true;
+  }
   if (S.recording) broadcaster?.stopDestinations();
   else broadcaster?.stop();
   const v = vLinked();

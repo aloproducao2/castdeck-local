@@ -19,6 +19,20 @@ import { finalizeRecording } from './recordings.js';
 const MAX_OUTPUT_BUFFER = 24 * 1024 * 1024; // destino lento demais -> reinicia
 const RESTART_DELAY_MS = 3000;
 const MAX_RESTARTS = 20;
+const AUDIO_BUS_IDS = ['A', 'B', 'C', 'D', 'E', 'F', 'G'];
+
+// Bus de áudio desta sessão: 'program' (Master) ou A–G. Qualquer outro valor cai no Programa.
+export function normalizeAudioBus(value) {
+  const v = String(value || 'program').trim();
+  if (v === 'program') return 'program';
+  const up = v.toUpperCase();
+  return AUDIO_BUS_IDS.includes(up) ? up : 'program';
+}
+
+export function audioBusLabel(audioBus) {
+  const b = normalizeAudioBus(audioBus);
+  return b !== 'program' ? `Bus ${b}` : 'Programa';
+}
 
 export const PRESETS = {
   '720p30': { width: 1280, height: 720, fps: 30, videoKbps: 4500, audioKbps: 160 },
@@ -205,9 +219,11 @@ class Output extends EventEmitter {
 }
 
 export class Broadcast extends EventEmitter {
-  constructor({ ffmpegPath, recordingsDir, studio, destinations, record, localUrl = null, presetId, encoder, inputMime, vertical, vi, soc = null, videoKbps, audioKbps }) {
+  constructor({ ffmpegPath, recordingsDir, studio, destinations, record, localUrl = null, presetId, encoder, inputMime, vertical, vi, soc = null, videoKbps, audioKbps, audioBus = 'program' }) {
     super();
     this.ffmpegPath = ffmpegPath;
+    this.audioBus = normalizeAudioBus(audioBus);
+    this.audioBusLabel = audioBusLabel(this.audioBus);
     this.recordingsDir = recordingsDir;
     this.studio = studio;
     this.vertical = !!vertical;
@@ -244,8 +260,9 @@ export class Broadcast extends EventEmitter {
       const recDir = typeof recordingsDir === 'function' ? recordingsDir() : recordingsDir;
       fs.mkdirSync(recDir, { recursive: true });
       const safe = String(studio.name).replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-') || 'estudio';
-      const file = path.join(recDir, `${safe}_${timestamp()}${this.vertical ? '_vertical' : ''}.mp4`);
-      this.outputs.push(new Output({ id: 'rec', name: this.vertical ? 'Gravação local (vertical)' : 'Gravação local', kind: 'record', file, ffmpegPath }));
+      const audioSuffix = this.audioBus !== 'program' ? `_audio-${this.audioBus}` : '';
+      const file = path.join(recDir, `${safe}_${timestamp()}${this.vertical ? '_vertical' : ''}${audioSuffix}.mp4`);
+      this.outputs.push(new Output({ id: 'rec', name: `${this.vertical ? 'Gravação local (vertical)' : 'Gravação local'}${this.audioBus !== 'program' ? ` · ${this.audioBusLabel}` : ''}`, kind: 'record', file, ffmpegPath }));
       this.outputs.at(-1).on('recorded', (files) => files.forEach((f) => finalizeRecording(ffmpegPath, f)));
     }
     if (!this.outputs.length) throw new Error('Nenhum destino válido nem gravação selecionados.');
@@ -287,10 +304,11 @@ export class Broadcast extends EventEmitter {
     const recDir = typeof this.recordingsDir === 'function' ? this.recordingsDir() : this.recordingsDir;
     fs.mkdirSync(recDir, { recursive: true });
     const safe = String(this.studio.name).replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-') || 'estudio';
-    const file = path.join(recDir, `${safe}_${timestamp()}${this.vertical ? '_vertical' : ''}.mp4`);
+    const audioSuffix = this.audioBus !== 'program' ? `_audio-${this.audioBus}` : '';
+    const file = path.join(recDir, `${safe}_${timestamp()}${this.vertical ? '_vertical' : ''}${audioSuffix}.mp4`);
     const out = new Output({
       id: 'rec',
-      name: this.vertical ? 'Gravação local (vertical)' : 'Gravação local',
+      name: `${this.vertical ? 'Gravação local (vertical)' : 'Gravação local'}${this.audioBus !== 'program' ? ` · ${this.audioBusLabel}` : ''}`,
       kind: 'record',
       file,
       ffmpegPath: this.ffmpegPath,
@@ -493,6 +511,8 @@ export class Broadcast extends EventEmitter {
     return {
       type: 'status',
       vertical: this.vertical,
+      audioBus: this.audioBus,
+      audioBusLabel: this.audioBusLabel,
       uptime: Date.now() - this.startedAt,
       preset: this.presetId,
       encoder: this.encoder,
@@ -585,8 +605,10 @@ export class BroadcastManager {
         const studio = this.store.getStudio(msg.studioId);
         if (!studio) return send({ type: 'error', message: 'Estúdio não encontrado' });
         const vertical = !!msg.vertical;
-        const key = studio.id + (vertical ? ':v' : '');
-        if (this.active.has(key)) return send({ type: 'error', message: vertical ? 'A saída vertical deste estúdio já está ativa.' : 'Este estúdio já está transmitindo.' });
+        const audioBus = normalizeAudioBus(msg.audioBus);
+        if (audioBus !== 'program' && msg.localOut) return send({ type: 'error', message: 'A saída local (OBS/vMix) usa somente o Programa; selecione Programa para essa saída.' });
+        const key = studio.id + (vertical ? ':v' : '') + ':bus:' + audioBus;
+        if (this.active.has(key)) return send({ type: 'error', message: `Já existe uma saída ativa neste estúdio para ${audioBusLabel(audioBus)}${vertical ? ' (vertical)' : ''}.` });
         const destinations = (msg.destinationIds || []).map((id) => this.store.getDestination(id)).filter(Boolean);
         let localUrl = null;
         if (msg.localOut) {
@@ -610,6 +632,7 @@ export class BroadcastManager {
             encoder: encoderOk ? msg.encoder : 'libx264',
             inputMime: msg.mime,
             vertical,
+            audioBus,
             videoKbps: msg.videoKbps,
             soc: this.ffmpegInfo.soc || null,
           });

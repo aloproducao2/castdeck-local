@@ -65,18 +65,26 @@ export class AudioMixer {
     this.buses = new Map();
     this.busOrder.forEach((id) => {
       const gain = ctx.createGain();
+      // Gate de saída: só corta o bus quando ele é usado por uma transmissão/gravação avançada
+      // e o Mudo geral/Cena segura está ativo. Fora disso fica em 1 (Multi-Rec/saída física iguais).
+      const gate = ctx.createGain();
+      gate.gain.value = 1;
       const dest = ctx.createMediaStreamDestination();
+      const destAlt = ctx.createMediaStreamDestination();
       const an = ctx.createAnalyser();
       an.fftSize = 512;
       const pull = ctx.createGain();
       pull.gain.value = 0;
-      gain.connect(dest);
-      gain.connect(an);
+      gain.connect(gate);
+      gate.connect(dest);
+      gate.connect(destAlt);
+      gate.connect(an);
       an.connect(pull).connect(ctx.destination);
-      this.buses.set(id, { id, gain, dest, analyser: an, pull, mute: false, level: 1, deviceId: '', el: null });
+      this.buses.set(id, { id, gain, gate, dest, destAlt, analyser: an, pull, mute: false, level: 1, deviceId: '', el: null });
     });
     this.masterMuted = false;
-    this.safeMuted = false; // Cena segura: corta o áudio do PGM sem perder o estado do master
+    this.safeMuted = false;
+    this.outputBusIds = new Set(); // buses usados por transmissão/gravação avançada (para o gate de Mudo/Cena segura) // Cena segura: corta o áudio do PGM sem perder o estado do master
     this.dim = false;
     this.masterDeviceId = '';
     this.masterEl = null;
@@ -737,6 +745,20 @@ export class AudioMixer {
   _applyMaster() {
     const v = this.safeMuted || this.masterMuted ? 0 : this.master * (this.dim ? 0.2 : 1);
     this.programBus.gain.setTargetAtTime(v, this.ctx.currentTime, 0.03);
+    this._applyBusGates();
+  }
+  // Só os buses usados por um grupo de transmissão/gravação entram no gate de Mudo/Cena segura.
+  // Buses não usados (Multi-Rec/saída física) seguem exatamente como antes.
+  setOutputBuses(ids = []) {
+    this.outputBusIds = new Set([...ids].map((v) => String(v || '').toUpperCase()).filter((id) => this.buses.has(id)));
+    this._applyBusGates();
+  }
+  _applyBusGates() {
+    for (const [id, bus] of this.buses) {
+      if (!bus?.gate) continue;
+      const cut = this.outputBusIds.has(id) && (this.safeMuted || this.masterMuted);
+      bus.gate.gain.setTargetAtTime(cut ? 0 : 1, this.ctx.currentTime, 0.03);
+    }
   }
   setMaster(v) {
     this.master = v;
@@ -860,6 +882,10 @@ export class AudioMixer {
   busTrack(id) {
     const bus = this.buses.get(id);
     return bus ? bus.dest.stream.getAudioTracks()[0] : null;
+  }
+  busTrackAlt(id) {
+    const bus = this.buses.get(id);
+    return bus ? (bus.destAlt || bus.dest).stream.getAudioTracks()[0] : null;
   }
   busDb(id) {
     const bus = this.buses.get(id);

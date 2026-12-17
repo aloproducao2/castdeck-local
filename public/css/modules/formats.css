@@ -43,6 +43,34 @@
 .gl-dest .plat { width: 28px; height: 28px; flex: none; }
 .gl-dest .meta { min-width: 0; }
 .gl-empty { padding: 14px; grid-column: 1 / -1; }
+/* ===== Avançado: áudio por bus (multi-idioma) na tela de transmissão/gravação ===== */
+.gl-dest-wrap { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
+.gl-dest-pick { display: flex; align-items: center; gap: 8px; flex: 1 1 190px; min-width: 0; cursor: pointer; }
+.gl-audio-pick { display: flex; align-items: center; gap: 5px; flex: 0 0 auto; font-size: 11px; color: var(--text-2); }
+.gl-audio-pick[hidden] { display: none; }
+.gl-audio-pick > span { white-space: nowrap; }
+.gl-dest-audio { height: 30px; min-height: 30px; padding: 0 6px; font-size: 12px; max-width: 170px; }
+.gl-adv { margin: 10px 0 4px; padding: 8px 10px; border: 1px dashed var(--line); border-radius: 10px; background: hsl(240 14% 10% / .35); }
+.gl-adv > summary { cursor: pointer; display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 600; color: var(--text-1); list-style-position: inside; }
+.gl-adv > summary .hint { margin-left: auto; font-weight: 400; }
+.gl-adv[open] > summary { margin-bottom: 6px; }
+.gl-adv-in { display: flex; flex-direction: column; gap: 8px; }
+.gl-adv-switch { margin: 0; font-weight: 600; }
+.gl-adv-switch input:disabled + span { opacity: .6; cursor: not-allowed; }
+.gl-adv-help { margin: 0; font-size: 12px; line-height: 1.45; }
+.gl-adv-rec { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+.gl-adv-rec[hidden], #gl-adv-body[hidden] { display: none; }
+.gl-adv-rec .field { flex: 1 1 190px; margin: 0; }
+.gl-adv-sum { margin: 0; font-size: 12px; line-height: 1.45; }
+.gl-adv-labels { margin-top: 2px; }
+.gl-adv-labels > summary { cursor: pointer; font-size: 12px; color: var(--text-2); font-weight: 600; }
+.gl-adv-labels[open] > summary { color: var(--text-1); margin-bottom: 5px; }
+.gl-adv-label-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 6px; margin-bottom: 4px; }
+.gl-adv-label-grid .field { margin: 0; }
+.gl-adv-label-grid .field > span { font-size: 11px; }
+.gl-adv-label-grid .input { height: 30px; min-height: 30px; font-size: 12px; padding: 0 6px; }
+.gl-adv-labels .hint { margin: 3px 0 0; font-size: 11.5px; }
+
 .gl-rec-row { margin-top: 2px; }
 .rec-where[hidden] { display: none; }
 .rc-ico.sm { width: 22px; height: 18px; }

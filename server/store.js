@@ -281,6 +281,9 @@ export class Store {
       // referência da live na plataforma (para encerrar depois)
       liveRef: String(input.liveRef || '').slice(0, 200),
       keyUpdatedAt: Number(input.keyUpdatedAt) || 0,
+      // Bus de áudio usado por este destino na tela de transmissão ('program' = Master; A–G = auxiliar).
+      // Só sobrescreve quando o campo veio no body; editar nome/chave não pode apagar a escolha salva.
+      ...(input.audioBus === undefined ? {} : { audioBus: (() => { const v = String(input.audioBus || 'program').trim(); return v === 'program' ? 'program' : /^[A-Ga-g]$/.test(v) ? v.toUpperCase() : 'program'; })() }),
     };
     for (const k of Object.keys(clean)) if (clean[k] === undefined) delete clean[k];
     if (input.id) {
@@ -290,7 +293,7 @@ export class Store {
       this.save();
       return d;
     }
-    const d = { id: randomUUID().slice(0, 8), createdAt: Date.now(), ...clean };
+    const d = { id: randomUUID().slice(0, 8), createdAt: Date.now(), audioBus: 'program', ...clean };
     this.data.destinations.push(d);
     this.save();
     return d;

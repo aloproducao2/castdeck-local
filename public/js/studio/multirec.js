@@ -22,7 +22,7 @@ const labelOf = (kind) => ({
   guest: 'Convidado',
 }[kind] || 'Fonte');
 
-export function createMultiRecorder({ S, $, $$, esc, toast, modal, api, studioId, getProgramStream, getMixer, openSideTab }) {
+export function createMultiRecorder({ S, $, $$, esc, toast, modal, api, studioId, getProgramStream, getProgramCapture, getMixer, openSideTab }) {
   let active = null;
   let opening = false;
 
@@ -47,25 +47,77 @@ export function createMultiRecorder({ S, $, $$, esc, toast, modal, api, studioId
 
   function audioTrackFor(c, mode, base) {
     const mixer = getMixer?.();
-    if (mode === 'none') return null;
-    if (mode === 'program') return liveAudio(mixer?.programTrack) ? mixer.programTrack : null;
-    if (mode === 'hostmic') return S.local?.mic?.getAudioTracks().find(liveAudio) || null;
-    if (mode?.startsWith('bus:')) return mixer?.busTrack?.(mode.slice(4))?.readyState === 'live' ? mixer.busTrack(mode.slice(4)) : null;
+    if (mode === 'none') return { track: null, tap: null };
+    // "Programa (Master)", buses e microfone do host podem ser usados por várias
+    // gravações ao mesmo tempo. Cada uma recebe uma track própria (tap independente);
+    // a track compartilhada do mixer continua exclusiva de Gravar/Transmitir.
+    if (mode === 'program') {
+      const tap = mixer?.createProgramAudioTap?.();
+      return tap ? { track: tap.track, tap } : { track: null, tap: null, issue: 'Programa (Master) sem áudio' };
+    }
+    if (mode === 'hostmic') {
+      const tap = mixer?.createStreamAudioTap?.(S.local?.mic);
+      return tap ? { track: tap.track, tap } : { track: null, tap: null, issue: 'microfone do host sem áudio' };
+    }
+    if (mode?.startsWith('bus:')) {
+      const id = mode.slice(4);
+      const tap = mixer?.createBusAudioTap?.(id);
+      return tap ? { track: tap.track, tap } : { track: null, tap: null, issue: `Bus ${id} sem áudio` };
+    }
     // source = áudio que veio junto com a fonte; câmera do host usa o microfone do mixer.
     const embedded = base?.getAudioTracks?.().find(liveAudio);
-    if (embedded) return embedded;
-    if (c.source?.id === 'host:cam' && S.local?.mic) return S.local.mic.getAudioTracks().find(liveAudio) || null;
-    return null;
+    if (embedded) return { track: embedded, tap: null };
+    if (c.source?.id === 'host:cam' && S.local?.mic) {
+      const tap = mixer?.createStreamAudioTap?.(S.local.mic);
+      return tap ? { track: tap.track, tap } : { track: null, tap: null, issue: 'microfone do host sem áudio' };
+    }
+    return { track: null, tap: null };
   }
 
   function streamFor(c, audioMode) {
-    const base = videoStreamFor(c);
+    let base = null;
+    let ownVideo = null;
+    if (c.key === 'program') {
+      // Captura própria do canvas para o Multi-Rec não disputar a track de vídeo
+      // com Gravar/Transmitir. Se o navegador não suportar, cai na track normal.
+      try {
+        const cap = getProgramCapture?.();
+        if (cap && liveVideo(cap)) {
+          base = cap;
+          ownVideo = cap;
+        }
+      } catch {}
+      if (!base) base = videoStreamFor(c);
+    } else {
+      base = videoStreamFor(c);
+    }
     if (!base) return null;
     const tracks = base.getVideoTracks().filter((t) => t.readyState === 'live' && t.enabled !== false);
-    if (!tracks.length) return null;
-    const audio = audioTrackFor(c, audioMode || defaultAudio(c), base);
+    if (!tracks.length) {
+      try { ownVideo?.getTracks?.().forEach((t) => t.stop()); } catch {}
+      return null;
+    }
+    const mode = audioMode || defaultAudio(c);
+    const pickedAudio = audioTrackFor(c, mode, base);
+    const audio = pickedAudio?.track || null;
+    if (mode !== 'none' && mode !== 'source' && !audio) {
+      toast(`Multi-Rec: não foi possível capturar o áudio de “${c.label}” (${pickedAudio?.issue || 'track indisponível'}).`, 'warn');
+    }
     const seen = new Set();
-    return new MediaStream([...tracks, ...(audio ? [audio] : [])].filter((t) => (seen.has(t.id) ? false : seen.add(t.id))));
+    const stream = new MediaStream([...tracks, ...(audio ? [audio] : [])].filter((t) => (seen.has(t.id) ? false : seen.add(t.id))));
+    return { stream, ownVideo, audioTap: pickedAudio?.tap || null };
+  }
+
+  // Libera apenas recursos criados pelo Multi-Rec (taps de áudio e captura própria de
+  // vídeo). Tracks originais das fontes/programStream nunca são paradas aqui.
+  function releaseResources(o) {
+    try { o?.audioTap?.release?.(); } catch {}
+    try { o?.ownVideo?.getTracks?.().forEach((t) => t.stop()); } catch {}
+  }
+  function releaseEntry(entry) {
+    if (!entry || entry._released) return;
+    entry._released = true;
+    releaseResources(entry);
   }
 
   function audioOptions(c) {
@@ -153,22 +205,38 @@ export function createMultiRecorder({ S, $, $$, esc, toast, modal, api, studioId
     entry.stopping = true;
     try {
       if (entry.rec && entry.rec.state !== 'inactive') entry.rec.stop();
-      else entry.resolveDone?.();
+      else {
+        releaseEntry(entry);
+        entry.resolveDone?.();
+      }
     } catch {
+      releaseEntry(entry);
       entry.resolveDone?.();
     }
     return entry.done;
   }
 
   async function start(chosen, opts = {}) {
-    const picked = chosen
-      .map((c) => {
-        const audio = c.audio || defaultAudio(c);
-        const stream = streamFor(c, audio);
-        const mime = stream ? mimeFor(stream) : '';
-        return { ...c, audio, stream, mime, ext: mime.includes('mp4') ? 'mp4' : 'webm' };
-      })
-      .filter((c) => c.stream && c.mime);
+    const picked = [];
+    for (const c of chosen) {
+      const audio = c.audio || defaultAudio(c);
+      const built = streamFor(c, audio);
+      const stream = built?.stream || null;
+      const mime = stream ? mimeFor(stream) : '';
+      if (!stream || !mime) {
+        if (built) releaseResources(built);
+        continue;
+      }
+      picked.push({
+        ...c,
+        audio,
+        stream,
+        mime,
+        ext: mime.includes('mp4') ? 'mp4' : 'webm',
+        ownVideo: built.ownVideo,
+        audioTap: built.audioTap,
+      });
+    }
     if (!picked.length) return toast('Nenhuma fonte com vídeo ao vivo para gravar.', 'err');
 
     let session;
@@ -183,6 +251,7 @@ export function createMultiRecorder({ S, $, $$, esc, toast, modal, api, studioId
         },
       });
     } catch (e) {
+      picked.forEach(releaseResources);
       return toast('Não foi possível iniciar a multigravação: ' + e.message, 'err');
     }
 
@@ -190,30 +259,51 @@ export function createMultiRecorder({ S, $, $$, esc, toast, modal, api, studioId
     renderButton();
     toast(`Multigravação iniciada (${picked.length} fonte${picked.length === 1 ? '' : 's'}).`, 'ok');
 
+    // Abre todos os canais antes de iniciar os gravadores, e inicia todos em seguida:
+    // os arquivos começam praticamente no mesmo instante (sem os 150 ms entre fontes).
+    const wsByKey = new Map();
+    await Promise.all(picked.map(async (c) => {
+      try {
+        wsByKey.set(c.key, await openWs(session.id, c.key));
+      } catch (e) {
+        wsByKey.set(c.key, e);
+      }
+    }));
+
     for (const c of picked) {
       if (!active) break;
+      let ws = null;
+      let entry = null;
       try {
         const stream = c.stream;
         const mime = c.mime;
         if (!mime) throw new Error('MediaRecorder indisponível neste navegador');
-        const ws = await openWs(session.id, c.key);
+        ws = wsByKey.get(c.key);
+        wsByKey.delete(c.key);
+        if (ws instanceof Error) throw ws;
+        if (!ws) throw new Error('canal da fonte indisponível');
         const rec = new MediaRecorder(stream, {
           mimeType: mime,
           videoBitsPerSecond: (opts.videoKbps || 4000) * 1000,
           audioBitsPerSecond: 128_000,
         });
-        const entry = {
+        entry = {
           key: c.key,
           label: c.label,
           kind: c.kind,
           audio: c.audioLabel || c.audio,
           rec,
           ws,
+          ownVideo: c.ownVideo,
+          audioTap: c.audioTap,
           stopping: false,
           done: null,
           resolveDone: null,
           chain: Promise.resolve(),
         };
+        // Recursos criados para esta gravação passam a ser liberados pelo onstop.
+        c.ownVideo = null;
+        c.audioTap = null;
         entry.done = new Promise((resolve) => { entry.resolveDone = resolve; });
         const finish = () => {
           entry.resolveDone?.();
@@ -240,18 +330,27 @@ export function createMultiRecorder({ S, $, $$, esc, toast, modal, api, studioId
           entry.chain.finally(async () => {
             try { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'stop' })); } catch {}
             setTimeout(() => { try { ws.close(); } catch {} }, 120);
+            releaseEntry(entry);
             finish();
           });
         };
-        ws.onclose = () => { if (!entry.stopping) { try { rec.stop(); } catch {} } };
+        ws.onclose = () => { if (!entry.stopping) stopEntry(entry); };
         stream.getVideoTracks().forEach((t) => t.addEventListener('ended', () => stopEntry(entry), { once: true }));
         rec.start(1000);
         active.entries.push(entry);
         renderButton();
       } catch (e) {
+        if (entry) releaseEntry(entry);
+        releaseResources(c);
+        try { if (ws && typeof ws.close === 'function') ws.close(); } catch {}
         toast(`Não foi possível gravar “${c.label}”: ${e.message}`, 'err');
       }
-      await sleep(150);
+    }
+    // Se a sessão foi cancelada durante a abertura ou alguma fonte falhou, não deixa
+    // tracks/canais abertos e não iniciados.
+    picked.forEach(releaseResources);
+    for (const ws of wsByKey.values()) {
+      try { if (ws && typeof ws.close === 'function') ws.close(); } catch {}
     }
 
     if (!active?.entries.length) {
@@ -271,9 +370,14 @@ export function createMultiRecorder({ S, $, $$, esc, toast, modal, api, studioId
     active = null;
     renderButton();
     await Promise.allSettled(a.entries.map((e) => stopEntry(e)));
-    try { await api(`/multirec/${a.id}/stop`, { method: 'POST' }); } catch {}
+    let st = null;
+    try { st = await api(`/multirec/${a.id}/stop`, { method: 'POST' }); } catch {}
     if (!silent) {
       toast(`Multigravação salva em ${a.dir}`, 'ok');
+      const bad = (st?.sources || []).filter((x) => x.status !== 'complete');
+      if (bad.length) {
+        toast(`Multi-Rec: ${bad.map((x) => `“${x.label}” ${x.status === 'empty' ? 'ficou vazia (a fonte não entregou quadros)' : 'falhou'}`).join('; ')}.`, 'warn');
+      }
       if (a.convertMp4) {
         toast('Conversão para MP4 (H.264/AAC) em andamento…', 'info');
         watchMp4(a.id);
@@ -304,6 +408,7 @@ export function createMultiRecorder({ S, $, $$, esc, toast, modal, api, studioId
     for (const e of a.entries) {
       try { if (e.rec.state !== 'inactive') e.rec.stop(); } catch {}
       try { e.ws.close(); } catch {}
+      setTimeout(() => releaseEntry(e), 500);
     }
   }
 

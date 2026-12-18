@@ -887,6 +887,43 @@ export class AudioMixer {
     const bus = this.buses.get(id);
     return bus ? (bus.destAlt || bus.dest).stream.getAudioTracks()[0] : null;
   }
+  // Taps independentes para gravações simultâneas (Multi-Rec). Cada MediaRecorder recebe
+  // a sua própria track: compartilhar a mesma track entre recorders pode deixar alguns
+  // sem pacotes de áudio (comportamento conhecido do Chromium/CEF).
+  _audioTap(node) {
+    try {
+      const dest = this.ctx.createMediaStreamDestination();
+      node.connect(dest);
+      let released = false;
+      return {
+        track: dest.stream.getAudioTracks()[0],
+        release: () => {
+          if (released) return;
+          released = true;
+          try { node.disconnect(dest); } catch {}
+          try { dest.stream.getTracks().forEach((t) => t.stop()); } catch {}
+        },
+      };
+    } catch {
+      return null;
+    }
+  }
+  createProgramAudioTap() {
+    return this._audioTap(this.limiter);
+  }
+  createBusAudioTap(id) {
+    const bus = this.buses.get(id);
+    return bus ? this._audioTap(bus.gate || bus.gain) : null;
+  }
+  createStreamAudioTap(stream) {
+    const track = stream?.getAudioTracks?.().find((t) => t.readyState === 'live' && t.enabled !== false);
+    if (!track) return null;
+    try {
+      return this._audioTap(this.ctx.createMediaStreamSource(new MediaStream([track])));
+    } catch {
+      return null;
+    }
+  }
   busDb(id) {
     const bus = this.buses.get(id);
     return bus ? this._db(bus.analyser) : { peak: -90, rms: -90 };

@@ -869,7 +869,15 @@ async function buildStudio() {
   // Sem watchdog automático: a câmera nunca é parada sozinha. Se o track terminar/mutar,
   // o usuário recebe o botão "Reabrir câmera" e o áudio continua.
   programStream = new MediaStream([comp.canvas.captureStream().getVideoTracks()[0], mixer.programTrack]);
-  multiRec = createMultiRecorder({ S, $, $$, esc, toast, modal, api, studioId, getProgramStream: () => programStream, getMixer: () => mixer, openSideTab: (t) => openSideTab(t) });
+  multiRec = createMultiRecorder({
+    S, $, $$, esc, toast, modal, api, studioId,
+    getProgramStream: () => programStream,
+    // O Multi-Rec grava o programa em uma captura própria do canvas: não disputa a track
+    // de vídeo com Gravar/Transmitir, que continua usando programStream.
+    getProgramCapture: () => comp.canvas.captureStream(30),
+    getMixer: () => mixer,
+    openSideTab: (t) => openSideTab(t),
+  });
   vview = new VerticalView(comp, S.system.presets[vPresetId()]);
   vview.layout = S.brand.vlayout || 'auto';
   // O áudio do programa é compartilhado com o horizontal; clone evita que os dois

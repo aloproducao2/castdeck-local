@@ -162,7 +162,7 @@ code in proprietary products. Third-party components keep their own licenses; se
 
 ## Status
 
-**Version 2.1.82** — local-first streaming with browser guests, a four-column news layout, customizable OBS/vMix-style shortcuts, Companion/API v1, live captions and NDI. Advanced per-output audio bus routing lets each destination and recording use its own audio bus (multi-language broadcasts). Builds for Windows, Linux, macOS and Android are on the [releases](https://github.com/aloproducao2/castdeck-local/releases) page.
+**Version 2.1.83** — local-first streaming with browser guests, a four-column news layout, customizable OBS/vMix-style shortcuts, Companion/API v1, live captions and NDI. Advanced per-output audio bus routing lets each destination and recording use its own audio bus (multi-language broadcasts). Multi-Rec ISO recordings now give every source reliable audio — including Program (Master) — and start together, without competing with Gravar/Transmitir. Builds for Windows, Linux, macOS and Android are on the [releases](https://github.com/aloproducao2/castdeck-local/releases) page.
 
 
 If CastDeck saves you a subscription, **a star helps more creators find it**.

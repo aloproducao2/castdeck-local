@@ -160,4 +160,4 @@ el código en productos propietarios. Los componentes de terceros mantienen sus 
 
 ## Estado
 
-**Versión 2.1.82** — transmisión local-first con invitados en el navegador, layout de noticias en cuatro columnas, atajos personalizables OBS/vMix, API/Companion, subtítulos en vivo y NDI. El enrutamiento avanzado de audio por bus permite que cada destino y grabación use su propio bus de audio (transmisiones multiidioma). Binarios en la página de [releases](https://github.com/aloproducao2/castdeck-local/releases).
+**Versión 2.1.83** — transmisión local-first con invitados en el navegador, layout de noticias en cuatro columnas, atajos personalizables OBS/vMix, API/Companion, subtítulos en vivo y NDI. El enrutamiento avanzado de audio por bus permite que cada destino y grabación use su propio bus de audio (transmisiones multiidioma). Las grabaciones ISO Multi-Rec ahora dan audio confiable a cada fuente —incluido Programa (Master)— y comienzan juntas, sin competir con Grabar/Transmitir. Binarios en la página de [releases](https://github.com/aloproducao2/castdeck-local/releases).

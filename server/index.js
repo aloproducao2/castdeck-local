@@ -207,8 +207,11 @@ process.on('uncaughtException', (e) => console.error('[uncaughtException]', e?.s
   // autorizações em andamento (device flow/loopback) e o último erro por plataforma, para a UI consultar
   const pendingConnections = new Map();
   const pendingError = new Map();
-  // nome da plataforma no releases.json do site (verificação/instalação de atualizações)
-  const UPDATE_TARGET = TARGET.replace(/^win-/, 'windows-') + (process.env.APPIMAGE ? '-appimage' : '');
+  // nome da plataforma no releases.json do site (verificação/instalação de atualizações).
+  // O app empacotado em CastDeck.app (DMG universal) usa 'macos-dmg' e se atualiza pelo
+  // GitHub; os binários brutos macos-arm64 / macos-x64 continuam no fluxo antigo do site.
+  const MAC_APP_BUNDLE = process.platform === 'darwin' && /\.app\/Contents\//.test(process.execPath || '');
+  const UPDATE_TARGET = MAC_APP_BUNDLE ? 'macos-dmg' : TARGET.replace(/^win-/, 'windows-') + (process.env.APPIMAGE ? '-appimage' : '');
   const updater = new Updater({ dataDir: DATA, target: UPDATE_TARGET, version: APP_VERSION, packaged });
 
   // ---------- HTTP app ----------
@@ -419,19 +422,33 @@ process.on('uncaughtException', (e) => console.error('[uncaughtException]', e?.s
   let officialTurn = { servers: null, until: 0, pending: null };
   async function getOfficialTurn() {
     if (officialTurn.servers && Date.now() < officialTurn.until) return officialTurn.servers;
-    officialTurn.pending ||= (async () => {
+    if (officialTurn.pending) return officialTurn.pending;
+    const job = (async () => {
       try {
-        const r = await fetch(OFFICIAL_TURN, { signal: AbortSignal.timeout(4000) });
+        const r = await fetch(OFFICIAL_TURN, { signal: AbortSignal.timeout(3000) });
         const j = await r.json();
         if (!r.ok || !Array.isArray(j.iceServers)) throw new Error('resposta inválida');
-        officialTurn = { servers: j.iceServers, until: Date.now() + Math.max(60, (j.ttl || 3600) / 2) * 1000, pending: null };
+        officialTurn.servers = j.iceServers;
+        officialTurn.until = Date.now() + Math.max(60, (j.ttl || 3600) / 2) * 1000;
+        return j.iceServers;
       } catch {
         // fora do ar/sem internet: tenta de novo em 1 min (mantém as últimas credenciais se ainda valerem)
-        officialTurn = { ...officialTurn, until: officialTurn.servers ? officialTurn.until : Date.now() + 60_000, pending: null };
+        officialTurn.until = officialTurn.servers ? officialTurn.until : Date.now() + 60_000;
+        return officialTurn.servers || null;
+      } finally {
+        if (officialTurn.pending === job) officialTurn.pending = null;
       }
-      return officialTurn.servers;
     })();
-    return officialTurn.pending;
+    officialTurn.pending = job;
+    // Nunca deixa o endpoint pendurado: se a busca do TURN oficial travar, responde
+    // com STUN + relays públicos de reserva e libera a próxima tentativa.
+    return Promise.race([
+      job,
+      new Promise((resolve) => setTimeout(() => {
+        if (officialTurn.pending === job) officialTurn.pending = null;
+        resolve(officialTurn.servers || null);
+      }, 3500)),
+    ]);
   }
 
   app.get('/api/public/ice', async (req, res) => {

@@ -161,4 +161,4 @@ incorporar o código em produto fechado. Componentes de terceiros mantêm suas l
 
 ## Status
 
-**Versão 2.1.37** — transmissão local-first com convidados no navegador, layout de jornal em quatro colunas, atalhos personalizáveis OBS/vMix, API/Companion, legendas ao vivo e NDI. Binários na página de [releases](https://github.com/aloproducao2/castdeck-local/releases).
+**Versão 2.1.84** — transmissão local-first com convidados no navegador, layout de jornal em quatro colunas, atalhos personalizáveis OBS/vMix, API/Companion, legendas ao vivo e NDI. Inclui áudio por bus no modo Avançado (multi-idioma), Multi-Rec com áudio por gravação e, agora, um **DMG universal para macOS** com CastDeck.app como opção extra aos binários atuais (o app do DMG se atualiza pelo GitHub). Binários na página de [releases](https://github.com/aloproducao2/castdeck-local/releases).

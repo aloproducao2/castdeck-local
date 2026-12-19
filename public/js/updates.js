@@ -6,6 +6,7 @@
 import { esc, toast, api } from './ui.js';
 
 const BASE = 'https://cast.flue.live';
+const GH_REPO = 'aloproducao2/castdeck-local';
 const EVERY = 6 * 3600 * 1000;
 const K = { auto: 'cd-upd-auto', last: 'cd-upd-last', skip: 'cd-upd-skip' };
 
@@ -39,17 +40,37 @@ export async function checkUpdates(manual = false) {
   U.state = 'checking';
   U.onChange();
   try {
-    const r = await fetch(`${BASE}/releases.json?t=${Date.now()}`, { cache: 'no-store' });
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    const data = await r.json();
-    const rels = (data.releases || []).slice().sort((a, b) => cmp(b.version, a.version));
     let found = null;
-    for (const rel of rels) {
-      const a = (rel.artifacts || []).find((x) => x.platform === U.target && x.available);
-      if (a) { found = { version: rel.version, date: rel.date, notes: rel.notes || [], file: a.file, size: a.size }; break; }
+    if (U.target === 'macos-dmg') {
+      // O app instalado via DMG consulta e baixa a atualização direto do GitHub.
+      const gr = await fetch(`https://api.github.com/repos/${GH_REPO}/releases/latest`, {
+        cache: 'no-store',
+        headers: { Accept: 'application/vnd.github+json' },
+      });
+      if (!gr.ok) throw new Error('GitHub HTTP ' + gr.status);
+      const rel = await gr.json();
+      const version = String(rel.tag_name || '').replace(/^v/, '');
+      if (!version) throw new Error('release sem versão');
+      const asset = (Array.isArray(rel.assets) ? rel.assets : []).find((a) => a.name === `CastDeck-${version}-macos-universal.dmg`);
+      found = {
+        version,
+        date: rel.published_at || rel.created_at || new Date().toISOString(),
+        notes: [],
+        file: asset?.browser_download_url || rel.html_url || '',
+        size: asset?.size || 0,
+      };
+    } else {
+      const r = await fetch(`${BASE}/releases.json?t=${Date.now()}`, { cache: 'no-store' });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const data = await r.json();
+      const rels = (data.releases || []).slice().sort((a, b) => cmp(b.version, a.version));
+      for (const rel of rels) {
+        const a = (rel.artifacts || []).find((x) => x.platform === U.target && x.available);
+        if (a) { found = { version: rel.version, date: rel.date, notes: rel.notes || [], file: a.file, size: a.size }; break; }
+      }
+      // plataforma sem build próprio: compara com a versão geral e manda para a página de downloads
+      if (!found && rels[0]) found = { version: rels[0].version, date: rels[0].date, notes: rels[0].notes || [], file: '', size: 0 };
     }
-    // plataforma sem build próprio: compara com a versão geral e manda para a página de downloads
-    if (!found && rels[0]) found = { version: rels[0].version, date: rels[0].date, notes: rels[0].notes || [], file: '', size: 0 };
     U.latest = found;
     U.at = Date.now();
     localStorage.setItem(K.last, JSON.stringify({ at: U.at, latest: found }));
@@ -65,6 +86,7 @@ export async function checkUpdates(manual = false) {
 
 function downloadUrl() {
   const f = U.latest?.file;
+  if (/^https?:\/\//.test(f || '')) return f;
   // /dl/ conta o download no site e redireciona para o arquivo
   return f ? `${BASE}/${f.replace(/^downloads\//, 'dl/')}` : `${BASE}/downloads.html`;
 }
@@ -199,6 +221,7 @@ const HOWTO = {
 const howto = () => {
   if (D.canInstall) {
     if (D.state === 'error' && D.error) return D.error;
+    if (U.target === 'macos-dmg') return 'O CastDeck baixa o DMG mais recente direto do GitHub, atualiza o CastDeck.app e reabre sozinho. Seus estúdios e configurações são mantidos.';
     return U.platform === 'android'
       ? 'O CastDeck baixa a atualização e abre a tela de instalação do Android: é só tocar em Atualizar. Seus estúdios continuam no aparelho.'
       : 'O CastDeck baixa a nova versão, reinicia sozinho e mantém seus estúdios e configurações.';
@@ -224,7 +247,7 @@ export function updateRow() {
     checking: ['', 'Verificando…'],
     ok: ['ok', `Em dia${U.at ? ' · verificado ' + ago(U.at) : ''}`],
     available: ['warn', `v${esc(U.latest?.version || '')} disponível`],
-    error: ['err', 'Sem conexão com o site'],
+    error: ['err', U.target === 'macos-dmg' ? 'Sem conexão com o GitHub' : 'Sem conexão com o site'],
   }[U.state];
   return `<div class="sys-row"><span>Atualizações</span><span class="upd-ctl">
       <span class="pill ${pill[0]}">${pill[1]}</span>

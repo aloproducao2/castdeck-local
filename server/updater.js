@@ -14,6 +14,7 @@ import { once } from 'node:events';
 import { spawn, spawnSync } from 'node:child_process';
 
 const BASE = 'https://cast.flue.live';
+const GH_REPO = 'aloproducao2/castdeck-local';
 
 const cmp = (a, b) => {
   const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number);
@@ -59,7 +60,7 @@ export class Updater {
     if (!this.packaged) return null;
     if (process.platform === 'win32') return process.env.CASTDECK_EXE ? 'windows' : null;
     if (process.platform === 'linux') return 'linux';
-    if (process.platform === 'darwin') return 'macos';
+    if (process.platform === 'darwin') return this.target === 'macos-dmg' ? 'macdmg' : 'macos';
     return null;
   }
 
@@ -79,6 +80,11 @@ export class Updater {
   }
 
   async run() {
+    // O app macOS instalado via DMG atualiza pelo GitHub: baixa o DMG universal do
+    // release mais recente, confere o SHA-256 e depois troca o próprio CastDeck.app.
+    // Os binários brutos (macos-arm64 / macos-x64) continuam no fluxo antigo do site.
+    if (this.target === 'macos-dmg') return this.runGithubDmg();
+
     const r = await fetch(`${BASE}/releases.json?t=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
     if (!r.ok) throw new Error('Site indisponível (HTTP ' + r.status + ')');
     const rels = ((await r.json()).releases || []).slice().sort((a, b) => cmp(b.version, a.version));
@@ -140,11 +146,88 @@ export class Updater {
     console.log(`[update] v${rel.version} pronta para instalar`);
   }
 
+  async runGithubDmg() {
+    const r = await fetch(`https://api.github.com/repos/${GH_REPO}/releases/latest`, {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(20000),
+      headers: { 'User-Agent': 'CastDeck-Updater', Accept: 'application/vnd.github+json' },
+    });
+    if (!r.ok) throw new Error('GitHub indisponível (HTTP ' + r.status + ')');
+    const rel = await r.json();
+    const version = String(rel.tag_name || '').replace(/^v/, '');
+    if (!version) throw new Error('O release do GitHub não tem versão.');
+    if (this.version !== 'dev' && cmp(version, this.version) <= 0) throw new Error('Você já está na versão mais recente.');
+    const assets = Array.isArray(rel.assets) ? rel.assets : [];
+    const name = `CastDeck-${version}-macos-universal.dmg`;
+    const asset = assets.find((a) => a.name === name);
+    if (!asset?.browser_download_url) throw new Error('O release do GitHub não tem o DMG universal para macOS.');
+
+    // O GitHub informa o digest SHA-256 do asset; se não vier, usa o SHA256SUMS.txt do release.
+    let expected = '';
+    const digest = String(asset.digest || '');
+    if (/^sha256:[0-9a-f]{64}$/i.test(digest)) expected = digest.slice(7).toLowerCase();
+    if (!expected) {
+      try {
+        const sr = await fetch(`https://github.com/${GH_REPO}/releases/download/v${version}/SHA256SUMS.txt`, {
+          cache: 'no-store', signal: AbortSignal.timeout(15000), headers: { 'User-Agent': 'CastDeck-Updater' },
+        });
+        if (sr.ok) {
+          const line = (await sr.text()).split(/\r?\n/).find((l) => l.includes(name));
+          const m = line?.match(/^([0-9a-f]{64})\s/i);
+          if (m) expected = m[1].toLowerCase();
+        }
+      } catch {}
+    }
+    if (!expected) throw new Error('Não foi possível obter o SHA-256 do DMG no GitHub.');
+
+    await fsp.mkdir(this.dir, { recursive: true });
+    for (const old of await fsp.readdir(this.dir).catch(() => [])) {
+      await fsp.rm(path.join(this.dir, old), { recursive: true, force: true, maxRetries: 4, retryDelay: 150 }).catch(() => {});
+    }
+    const out = path.join(this.dir, name);
+    const part = `${out}.${Date.now()}.part`;
+    Object.assign(this.st, { version, total: Number(asset.size) || 0, got: 0, error: null });
+    console.log(`[update] baixando v${version} do GitHub (${name})`);
+    const res = await fetch(asset.browser_download_url, {
+      redirect: 'follow', signal: AbortSignal.timeout(30 * 60 * 1000), headers: { 'User-Agent': 'CastDeck-Updater' },
+    });
+    if (!res.ok || !res.body) throw new Error('Falha no download do GitHub (HTTP ' + res.status + ')');
+    if (!this.st.total) this.st.total = Number(res.headers.get('content-length')) || 0;
+    const hash = crypto.createHash('sha256');
+    const ws = fs.createWriteStream(part);
+    try {
+      for await (const chunk of res.body) {
+        hash.update(chunk);
+        this.st.got += chunk.length;
+        if (!ws.write(chunk)) await once(ws, 'drain');
+      }
+      await new Promise((ok, ko) => ws.end((e) => (e ? ko(e) : ok())));
+    } catch (e) {
+      await new Promise((ok) => {
+        if (ws.closed || ws.destroyed) return ok();
+        ws.once('close', ok);
+        ws.destroy();
+      });
+      await fsp.rm(part, { force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {});
+      throw new Error('Download interrompido: ' + e.message);
+    }
+    if (hash.digest('hex') !== expected) {
+      await fsp.rm(part, { force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {});
+      throw new Error('O DMG baixado está corrompido (SHA-256 não confere). Tente de novo.');
+    }
+    await fsp.rename(part, out);
+    this.file = out;
+    this.st.state = 'ready';
+    console.log(`[update] v${version} pronta para instalar (DMG do GitHub)`);
+  }
+
   // troca o executável e agenda a reabertura; quem chama encerra o servidor em seguida
   async install() {
     const mode = this.mode();
     if (!mode) throw new Error('Esta instalação não se atualiza sozinha: baixe pelo site.');
     if (this.st.state !== 'ready' || !this.file) throw new Error('A atualização ainda não foi baixada.');
+
+    if (mode === 'macdmg') return this.installMacDmg();
 
     if (mode === 'windows') {
       const script = path.join(this.dir, 'aplicar.cmd');
@@ -210,5 +293,69 @@ export class Updater {
     }
     this.st.state = 'installing';
     console.log(`[update] instalando v${this.st.version} e reiniciando`);
+  }
+
+  // macOS .app: o DMG já baixado é montado, o novo CastDeck.app é copiado para o
+  // mesmo volume e um script troca o bundle e reabre o servidor sem abrir outra janela.
+  async installMacDmg() {
+    const m = String(process.execPath || '').match(/^(.*?\.app)\/Contents\//);
+    const app = m?.[1];
+    if (!app) throw new Error('Não foi possível localizar o CastDeck.app em execução.');
+    const dir = path.dirname(app);
+    const run = (cmd, args) => new Promise((resolve, reject) => {
+      const p = spawn(cmd, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+      let err = '';
+      p.stderr?.on('data', (d) => (err += d));
+      p.on('error', reject);
+      p.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`${path.basename(cmd)} falhou (${code}): ${err.trim().split('\n').pop() || ''}`))));
+    });
+    const mnt = path.join(this.dir, 'dmg-mnt');
+    await fsp.rm(mnt, { recursive: true, force: true }).catch(() => {});
+    await fsp.mkdir(mnt, { recursive: true });
+    let staged = '';
+    try {
+      await run('/usr/bin/hdiutil', ['attach', '-nobrowse', '-readonly', '-noautoopen', '-mountpoint', mnt, this.file]);
+      const bundle = (await fsp.readdir(mnt)).find((n) => n.endsWith('.app'));
+      if (!bundle) throw new Error('O DMG não contém o CastDeck.app.');
+      staged = path.join(dir, `.CastDeck-update-${Date.now()}.app`);
+      await run('/usr/bin/ditto', [path.join(mnt, bundle), staged]);
+    } catch (e) {
+      await fsp.rm(mnt, { recursive: true, force: true }).catch(() => {});
+      throw e;
+    }
+    try { await run('/usr/bin/hdiutil', ['detach', mnt, '-quiet', '-force']); } catch {}
+
+    // O script roda fora do processo: espera o servidor atual encerrar, faz a troca
+    // atômica do bundle, limpa quarentena, assina ad-hoc e inicia o app novo.
+    const script = path.join(this.dir, 'aplicar-mac.sh');
+    const body = [
+      '#!/bin/bash',
+      'sleep 2',
+      'for i in $(seq 1 80); do kill -0 "$CD_PID" 2>/dev/null || break; sleep 0.25; done',
+      'rm -rf "$CD_APP.old"',
+      'mv "$CD_APP" "$CD_APP.old" 2>/dev/null || true',
+      'if mv "$CD_STAGED" "$CD_APP"; then',
+      '  xattr -cr "$CD_APP" 2>/dev/null || true',
+      '  codesign --force --deep --sign - "$CD_APP" >/dev/null 2>&1 || true',
+      '  rm -rf "$CD_APP.old"',
+      '  cd "$HOME"',
+      '  NO_OPEN=1 "$CD_APP/Contents/MacOS/CastDeck" >/dev/null 2>&1 &',
+      '  sleep 1',
+      '  rm -rf "$CD_DIR"',
+      'else',
+      '  echo "falha ao substituir $CD_APP" >&2',
+      'fi',
+      '',
+    ].join('\n');
+    await fsp.writeFile(script, body, { mode: 0o755 });
+    const p = spawn('/bin/bash', [script], {
+      detached: true,
+      stdio: 'ignore',
+      cwd: os.homedir(),
+      env: { ...process.env, CD_APP: app, CD_STAGED: staged, CD_PID: String(process.pid), CD_DIR: this.dir },
+    });
+    p.unref();
+    this.st.state = 'installing';
+    console.log(`[update] instalando v${this.st.version} no CastDeck.app e reiniciando`);
   }
 }

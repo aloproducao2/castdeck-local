@@ -75,7 +75,9 @@ export class Signaling extends EventTarget {
 let ICE = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }];
 export async function loadIce() {
   try {
-    const r = await fetch('/api/public/ice', { cache: 'no-store' });
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 4500);
+    const r = await fetch('/api/public/ice', { cache: 'no-store', signal: ctl.signal }).finally(() => clearTimeout(timer));
     const j = await r.json();
     if (Array.isArray(j.iceServers)) ICE = j.iceServers;
   } catch {}

@@ -1,0 +1,68 @@
+name: macOS DMG (optional app installer)
+
+# Adds CastDeck-<version>-macos-universal.dmg to an existing GitHub release.
+# The raw macos-arm64 / macos-x64 binaries remain the primary downloads and keep
+# their original updater. DMG builds happen on GitHub's macOS runner, then the
+# artifact is downloaded and published on cast.flue.live as an extra option.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version without v (e.g. 2.1.84)"
+        required: true
+        type: string
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  dmg:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REPO: ${{ github.repository }}
+      VERSION_RAW: ${{ inputs.version || github.event.release.tag_name }}
+    steps:
+      - name: Checkout release source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || github.ref }}
+
+      - name: Resolve version
+        run: |
+          V="${VERSION_RAW#v}"
+          test -n "$V"
+          echo "VERSION=$V" >> "$GITHUB_ENV"
+          echo "Building optional DMG for v$V / tag v$V"
+
+      - name: Download raw macOS binaries from GitHub release
+        run: |
+          mkdir -p dist
+          gh release download "v$VERSION" --repo "$REPO" \
+            --pattern "CastDeck-$VERSION-macos-arm64" \
+            --pattern "CastDeck-$VERSION-macos-x64" \
+            --dir dist
+          ls -lh dist/CastDeck-*-macos-*
+
+      - name: Build universal .app and DMG
+        run: bash build/build-macos-dmg.sh "$VERSION"
+
+      - name: Upload DMG and checksum to GitHub release
+        run: |
+          gh release upload "v$VERSION" \
+            "dist/mac/CastDeck-$VERSION-macos-universal.dmg" \
+            "dist/mac/SHA256SUMS.txt" \
+            --repo "$REPO" --clobber
+          gh release view "v$VERSION" --repo "$REPO" --json assets \
+            --jq '.assets[] | select(.name|test("macos-universal|SHA256SUMS")) | .name + " " + (.size|tostring)'
+
+      - name: Keep workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CastDeck-${{ env.VERSION }}-macos-dmg
+          path: |
+            dist/mac/CastDeck-${{ env.VERSION }}-macos-universal.dmg
+            dist/mac/SHA256SUMS.txt

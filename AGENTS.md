@@ -19,7 +19,7 @@ Linux/macOS são suportados.
 
 - Código e comentários em **PT-BR**; UI em PT-BR com i18n completo em **5 idiomas** (`public/js/i18n/strings.json`).
 - Nada de framework no front (`public/js/studio/*` é JS puro com módulos ESM).
-- O app é **AGPL-3.0** com licença comercial (ver `COMMERCIAL-LICENSE.md`); contribuições exigem CLA.
+- O app é **AGPL-3.0-or-later** com licença comercial (ver `COMMERCIAL-LICENSE.md`); contribuições exigem CLA.
 - Segurança: o servidor escuta só local (`localOnly`), com validação de origem e segredos cifrados.
 - Não adicione dependência pesada sem justificar; o executável é único e grande de propósito.
 

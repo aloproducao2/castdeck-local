@@ -1,6 +1,6 @@
 # Textos do pacote (pt-BR) — o winget exige nome curto e descrição do que o app faz.
 PackageIdentifier: fluelive.CastDeck
-PackageVersion: 1.8.24
+PackageVersion: 2.1.83
 PackageLocale: pt-BR
 Publisher: flue.live — Miguel Kallemback
 PublisherUrl: https://cast.flue.live
@@ -8,7 +8,7 @@ PublisherSupportUrl: https://cast.flue.live/documentacao.html
 Author: Miguel Kallemback
 PackageName: CastDeck Local
 PackageUrl: https://cast.flue.live/
-License: AGPL-3.0-only
+License: AGPL-3.0-or-later
 LicenseUrl: https://github.com/aloproducao2/castdeck-local/blob/main/LICENSE
 Copyright: Copyright (C) 2026 Miguel Kallemback / flue.live
 ShortDescription: Estúdio de transmissão ao vivo 100% local, com convidados, cenas e multistream.

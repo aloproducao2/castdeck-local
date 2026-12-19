@@ -23,6 +23,8 @@ and multistream without a cloud subscription.
 
 <a href="https://www.producthunt.com/products/castdeck-local?embed=true&amp;utm_source=badge-featured&amp;utm_medium=badge&amp;utm_campaign=badge-castdeck-local" target="_blank" rel="noopener noreferrer"><img alt="CastDeck Local - Your free, open-source alternative to StreamYard | Product Hunt" width="250" height="54" src="https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1301120&amp;theme=light&amp;t=1793684308962"></a>
 
+<a href="https://cast.flue.live"><img src="docs/assets/castdeck-cover.png" alt="CastDeck Local — professional local live streaming studio" width="100%"></a>
+
 </div>
 
 ![CastDeck Local — studio with guests and switcher](https://cast.flue.live/assets/img/estudio-grade.png)
@@ -53,7 +55,7 @@ cameras, audio, scenes, graphics, replay and streaming — from one place.
 | Outputs | vendor platforms | **RTMP/RTMPS/SRT anywhere** |
 | Vertical 9:16 | add-on/plan | **simultaneous and independent** |
 | Cost | subscription | **free and open (AGPL-3.0-or-later)** |
-| Source code | proprietary | **auditable and modifiable** |
+| Source code | closed | **auditable and modifiable** |
 
 > StreamYard is a trademark of its respective owners. This is an independent comparison, not affiliated.
 
@@ -85,7 +87,7 @@ No login, no credit card, no monthly fee. FFmpeg and cloudflared are bundled in 
 | News-style lower thirds and banners | Buses A–G and monitoring | 16:9 and 9:16 at the same time |
 | Replay & VAR with IN/OUT | Music, media and jingles | Replay, stinger and slow motion |
 | Overlays and image gallery | Talkback and guests | Phone remote control |
-| Live captions (Whisper/Parakeet) | System and guest audio | Android as camera/remote |
+| Live captions (Whisper/Parakeet) | Smart ducking (people first) | Android as camera/remote |
 
 ## Honest comparison
 
@@ -157,8 +159,6 @@ code in proprietary products. Third-party components keep their own licenses; se
 - [`TRADEMARK.md`](TRADEMARK.md) — brand usage
 - [`SOURCE-OFFER.md`](SOURCE-OFFER.md) — corresponding source
 - [`COMMERCIAL-LICENSE.md`](COMMERCIAL-LICENSE.md) — commercial license
-
-> **Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org).** See [SIGNING.md](SIGNING.md).
 
 ## Status
 

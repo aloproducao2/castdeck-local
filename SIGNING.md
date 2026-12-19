@@ -1,6 +1,6 @@
 # Windows code signing — CastDeck Local
 
-CastDeck is **AGPL-3.0** open-source software. Public Windows builds are intended to be signed through
+CastDeck is **AGPL-3.0-or-later** open-source software. Public Windows builds are intended to be signed through
 the free [SignPath Foundation](https://signpath.org/) program for open-source projects.
 
 > **Status (2.0.91):** the Windows binaries published so far are **not signed yet**. The signing workflow is
@@ -24,7 +24,7 @@ The complete Windows package must be signed, including:
 ## SignPath Foundation setup
 
 1. Apply at **https://signpath.org/apply** using the public repository
-   `https://github.com/aloproducao2/castdeck-local` (AGPL-3.0) and the GitHub Actions build.
+   `https://github.com/aloproducao2/castdeck-local` (AGPL-3.0-or-later) and the GitHub Actions build.
 2. Install the **SignPath GitHub App** for the repository.
 3. Create a SignPath project (for example `castdeck`), a signing policy and an artifact configuration for
    the Windows `.exe` files.
@@ -76,5 +76,5 @@ test-signed builds as official releases.
 
 ## License and source
 
-The CastDeck name, logo and brand are reserved (see `TRADEMARK.md`); the code is AGPL-3.0. The source of
+The CastDeck name, logo and brand are reserved (see `TRADEMARK.md`); the code is AGPL-3.0-or-later. The source of
 each signed binary is the exact commit and tag listed on its release (`vX.Y.Z`) and in the source ZIP.

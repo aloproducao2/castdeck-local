@@ -27,4 +27,4 @@ Variáveis disponíveis no texto: `{{usuario}}`, `{{texto}}`, `{{arg1}}`, `{{arg
 - `chat:send` — responder no chat;
 - `overlay:show` — desenhar o aviso no programa.
 
-Licença: AGPL-3.0-only (parte do CastDeck).
+Licença: AGPL-3.0-or-later (parte do CastDeck).

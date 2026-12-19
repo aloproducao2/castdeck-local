@@ -5,7 +5,7 @@
   "description": "Transforma mensagens do chat interno em um banner no vídeo, com o nome de quem escreveu e a mensagem como subtítulo.",
   "version": "1.0.0",
   "author": { "name": "flue.live — Miguel Kallemback", "url": "https://cast.flue.live" },
-  "license": "AGPL-3.0-only",
+  "license": "AGPL-3.0-or-later",
   "homepage": "https://cast.flue.live/plugins",
   "engines": { "castdeck": ">=2.0.0", "api": 1 },
   "tier": "code",

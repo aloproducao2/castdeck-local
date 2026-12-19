@@ -8,7 +8,7 @@
     "name": "flue.live — Miguel Kallemback",
     "url": "https://cast.flue.live"
   },
-  "license": "AGPL-3.0-only",
+  "license": "AGPL-3.0-or-later",
   "homepage": "https://cast.flue.live/plugins",
   "engines": {
     "castdeck": ">=2.0.0",

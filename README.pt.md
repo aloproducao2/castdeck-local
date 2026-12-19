@@ -9,7 +9,7 @@
 Uma alternativa ao StreamYard para quem quer convidados por link, cenas profissionais, gravação local e
 multistream sem depender de uma assinatura na nuvem.
 
-[![Licença: AGPL-3.0](https://img.shields.io/badge/licen%C3%A7a-AGPL--3.0-7c5cff)](LICENSE)
+[![Licença: AGPL-3.0-or-later](https://img.shields.io/badge/licen%C3%A7a-AGPL--3.0--or--later-7c5cff)](LICENSE)
 [![Plataformas](https://img.shields.io/badge/plataformas-Windows%20%C2%B7%20Linux%20%C2%B7%20macOS%20%C2%B7%20Android-6f42c1)](#downloads)
 [![Node](https://img.shields.io/badge/Node-%E2%89%A520-339933)](package.json)
 [![CI](https://github.com/aloproducao2/castdeck-local/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/aloproducao2/castdeck-local/actions/workflows/ci.yml)
@@ -53,7 +53,7 @@ estar na nuvem. Você abre o CastDeck no seu PC, convida as pessoas por um link 
 | Gravação | conforme o plano | **local, em MP4** |
 | Saídas | plataformas do plano | **RTMP/RTMPS/SRT para onde quiser** |
 | Vertical 9:16 | add-on/plano | **simultâneo e independente** |
-| Custo | assinatura | **gratuito e aberto (AGPL-3.0)** |
+| Custo | assinatura | **gratuito e aberto (AGPL-3.0-or-later)** |
 | Código | fechado | **auditável e modificável** |
 
 > StreamYard é uma marca de seus respectivos donos. Esta é uma comparação independente, sem afiliação.
@@ -147,7 +147,7 @@ O CastDeck é gratuito e independente. Se ele ajuda sua produção, você pode a
 
 ## Licença e comunidade
 
-O CastDeck é **software livre sob AGPL-3.0-only**, com **licença comercial opcional** para quem precisa
+O CastDeck é **software livre sob AGPL-3.0-or-later**, com **licença comercial opcional** para quem precisa
 incorporar o código em produto fechado. Componentes de terceiros mantêm suas licenças; consulte
 [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) e [`licenses/`](licenses/).
 

@@ -1,6 +1,6 @@
 # Textos do pacote (pt-BR) — o winget exige nome curto e descrição do que o app faz.
 PackageIdentifier: fluelive.CastDeck
-PackageVersion: 2.1.83
+PackageVersion: 2.1.84
 PackageLocale: pt-BR
 Publisher: flue.live — Miguel Kallemback
 PublisherUrl: https://cast.flue.live

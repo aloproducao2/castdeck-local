@@ -1,6 +1,6 @@
 # Instalador oficial (Inno Setup) — winget valida URL + SHA-256 automaticamente no PR.
 PackageIdentifier: fluelive.CastDeck
-PackageVersion: 2.1.83
+PackageVersion: 2.1.84
 InstallerLocale: pt-BR
 Platform:
   - Windows.Desktop
@@ -14,11 +14,11 @@ InstallModes:
 UpgradeBehavior: install
 FileExtensions:
   - cdc
-ReleaseDate: 2026-12-18
+ReleaseDate: 2026-12-19
 Installers:
   - Architecture: x64
     InstallerUrl: https://cast.flue.live/downloads/1.8.24/CastDeck-Setup-1.8.24.exe
-    InstallerSha256: 9D75F1BC84D4C57449111F4B859223DBB15538A7A3EB33F2D121D78720BE933B
+    InstallerSha256: 3655C19F39A27BD4476E945C77938348FB3E9930772C7C5D78259FF9E794BE4E
     InstallerSwitches:
       Custom: /NORESTART
 ManifestType: installer

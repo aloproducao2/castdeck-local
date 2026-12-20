@@ -2,12 +2,24 @@
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Caixa de seleção e redimensionamento direto sobre o monitor (PRÉVIA na mesa PGM, PROGRAMA no modo Estúdio).
 // Permite clicar numa fonte/cena aninhada na tela, arrastar para mover e puxar os cantos para redimensionar livremente
-// (Shift mantém a proporção; encaixa suavemente nas bordas e no centro).
+// (Shift mantém a proporção; Alt corta a imagem como no OBS Studio; pode escalar maior que a tela; encaixa nas bordas e centro).
 
-const clamp01 = (v, a, b) => Math.min(b, Math.max(a, v));
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const MIN_DIM = 0.04;
+const MAX_DIM = 4.0;
 const SNAP_EPS = 0.014;
+const normCrop = (c) => {
+  let l = clamp(+(c?.l) || 0, 0, 0.95);
+  let r = clamp(+(c?.r) || 0, 0, 0.95);
+  let t = clamp(+(c?.t) || 0, 0, 0.95);
+  let b = clamp(+(c?.b) || 0, 0, 0.95);
+  if (l + r > 0.96) { const k = 0.96 / (l + r); l *= k; r *= k; }
+  if (t + b > 0.96) { const k = 0.96 / (t + b); t *= k; b *= k; }
+  return { l, r, t, b };
+};
+const hasCrop = (c) => !!(c && (c.l > 0.001 || c.r > 0.001 || c.t > 0.001 || c.b > 0.001));
 
-export function createMonitorTransformOverlay({ container, cv, target, getView, getScenes, isEnabled, onFallbackDragStart }) {
+export function createMonitorTransformOverlay({ container, cv, target, getView, getScenes, isEnabled, isSwitcherOn, onFallbackDragStart, onContextMenu }) {
   if (!container || !cv) return null;
 
   const layer = document.createElement('div');
@@ -18,10 +30,10 @@ export function createMonitorTransformOverlay({ container, cv, target, getView, 
     <div class="cd-xf-guide hy" hidden></div>
     <div class="cd-xf-box" hidden>
       <span class="cd-xf-label"></span>
-      <span class="cd-xf-h nw" data-h="nw" title="Redimensionar"></span>
-      <span class="cd-xf-h ne" data-h="ne" title="Redimensionar"></span>
-      <span class="cd-xf-h sw" data-h="sw" title="Redimensionar"></span>
-      <span class="cd-xf-h se" data-h="se" title="Redimensionar (Shift = proporção)"></span>
+      <span class="cd-xf-h nw" data-h="nw" title="Redimensionar (Shift = proporção · Alt = cortar)"></span>
+      <span class="cd-xf-h ne" data-h="ne" title="Redimensionar (Shift = proporção · Alt = cortar)"></span>
+      <span class="cd-xf-h sw" data-h="sw" title="Redimensionar (Shift = proporção · Alt = cortar)"></span>
+      <span class="cd-xf-h se" data-h="se" title="Redimensionar (Shift = proporção · Alt = cortar)"></span>
     </div>`;
   container.appendChild(layer);
 
@@ -53,28 +65,32 @@ export function createMonitorTransformOverlay({ container, cv, target, getView, 
   function rectOf(scene, idx, view) {
     if (!scene || idx < 0 || !scene.stage?.[idx]) return null;
     if (scene.layout === 'free' && Array.isArray(scene.slots) && scene.slots[idx]) {
-      return { ...scene.slots[idx] };
+      const s = scene.slots[idx];
+      return { x: +s.x || 0, y: +s.y || 0, w: +s.w || 0.2, h: +s.h || 0.2, crop: s.crop ? normCrop(s.crop) : null };
     }
     const item = scene.stage[idx];
     const a = view?.anim?.get(item.uid) || view?.anim?.get(item.id);
     if (a && view?.W && view?.H && a.w > 2 && a.h > 2) {
+      const w = clamp(a.w / view.W, MIN_DIM, MAX_DIM);
+      const h = clamp(a.h / view.H, MIN_DIM, MAX_DIM);
       return {
-        x: clamp01(a.x / view.W, 0, 1),
-        y: clamp01(a.y / view.H, 0, 1),
-        w: clamp01(a.w / view.W, 0.04, 1),
-        h: clamp01(a.h / view.H, 0.04, 1),
+        x: clamp(a.x / view.W, -w + MIN_DIM, 1 - MIN_DIM),
+        y: clamp(a.y / view.H, -h + MIN_DIM, 1 - MIN_DIM),
+        w,
+        h,
+        crop: null,
       };
     }
     return null;
   }
 
-  function paintBox(slot, labelText, activeDrag = false) {
+  function paintBox(slot, labelText, activeDrag = false, cropping = false, locked = false) {
     if (!slot) {
       box.hidden = true;
       lastBoxKey = '';
       return;
     }
-    const key = `${slot.x.toFixed(4)}:${slot.y.toFixed(4)}:${slot.w.toFixed(4)}:${slot.h.toFixed(4)}:${labelText}:${activeDrag}`;
+    const key = `${slot.x.toFixed(4)}:${slot.y.toFixed(4)}:${slot.w.toFixed(4)}:${slot.h.toFixed(4)}:${labelText}:${activeDrag}:${cropping}:${locked}`;
     if (key === lastBoxKey && !box.hidden) return;
     lastBoxKey = key;
     box.style.left = `${(slot.x * 100).toFixed(3)}%`;
@@ -82,7 +98,9 @@ export function createMonitorTransformOverlay({ container, cv, target, getView, 
     box.style.width = `${(slot.w * 100).toFixed(3)}%`;
     box.style.height = `${(slot.h * 100).toFixed(3)}%`;
     box.classList.toggle('dragging', activeDrag);
-    lbl.textContent = labelText;
+    box.classList.toggle('cropping', cropping);
+    box.classList.toggle('locked', locked);
+    lbl.textContent = locked ? `${labelText} · Travada` : (cropping ? `${labelText} · Corte` : labelText);
     box.hidden = false;
   }
 
@@ -125,11 +143,14 @@ export function createMonitorTransformOverlay({ container, cv, target, getView, 
   function startDrag(e, scene, idx, mode, handle = '') {
     const ctx = activeContext();
     if (!ctx) return;
+    if (scene?.stage?.[idx]?.locked) return; // fonte travada pelo cadeado
     const rect0 = rectOf(scene, idx, ctx.view);
     if (!rect0) return;
     const R = layer.getBoundingClientRect();
     if (!R.width || !R.height) return;
+    const crop0 = normCrop(rect0.crop);
     drag = {
+      scenes: ctx.scenes,
       scene,
       idx,
       mode, // 'move' | 'resize'
@@ -137,10 +158,11 @@ export function createMonitorTransformOverlay({ container, cv, target, getView, 
       sx: e.clientX,
       sy: e.clientY,
       R,
-      r0: { ...rect0 },
+      r0: { x: rect0.x, y: rect0.y, w: rect0.w, h: rect0.h },
+      crop0,
       aspect: rect0.w / Math.max(0.01, rect0.h),
       moved: false,
-      lastSlot: { ...rect0 },
+      lastSlot: hasCrop(crop0) ? { x: rect0.x, y: rect0.y, w: rect0.w, h: rect0.h, crop: { ...crop0 } } : { x: rect0.x, y: rect0.y, w: rect0.w, h: rect0.h },
     };
     try { (e.currentTarget || layer).setPointerCapture?.(e.pointerId); } catch {}
     e.preventDefault();
@@ -156,41 +178,77 @@ export function createMonitorTransformOverlay({ container, cv, target, getView, 
     if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 4) return;
     if (!drag.moved) {
       drag.moved = true;
+      ctx.scenes.pushUndo?.(drag.scene);
       ctx.scenes.ensureFreeForDirectEdit(drag.scene, ctx.view);
-      drag.r0 = { ...(drag.scene.slots[drag.idx] || drag.r0) };
+      const cur = drag.scene.slots[drag.idx];
+      if (cur) {
+        drag.r0 = { x: +cur.x || 0, y: +cur.y || 0, w: +cur.w || 0.2, h: +cur.h || 0.2 };
+        drag.crop0 = normCrop(cur.crop);
+      }
       drag.aspect = drag.r0.w / Math.max(0.01, drag.r0.h);
     }
 
     const r0 = drag.r0;
+    const c0 = drag.crop0;
     let x = r0.x, y = r0.y, w = r0.w, h = r0.h;
+    let crop = hasCrop(c0) ? { ...c0 } : null;
+    let cropping = false;
+
     if (drag.mode === 'move') {
-      const snapped = snapMove(clamp01(r0.x + dx, 0, 1 - w), clamp01(r0.y + dy, 0, 1 - h), w, h);
-      x = clamp01(snapped.x, 0, 1 - w);
-      y = clamp01(snapped.y, 0, 1 - h);
+      // Permite mover parcialmente fora da tela (estilo OBS), mantendo um pedaço alcançável.
+      const snapped = snapMove(
+        clamp(r0.x + dx, -w + MIN_DIM, 1 - MIN_DIM),
+        clamp(r0.y + dy, -h + MIN_DIM, 1 - MIN_DIM),
+        w,
+        h,
+      );
+      x = clamp(snapped.x, -w + MIN_DIM, 1 - MIN_DIM);
+      y = clamp(snapped.y, -h + MIN_DIM, 1 - MIN_DIM);
+    } else if (e.altKey) {
+      // Corte estilo OBS: segurar Alt enquanto arrasta um canto corta mantendo escala e lado oposto fixo.
+      hideGuides();
+      cropping = true;
+      const hd = drag.handle;
+      const visW0 = Math.max(0.04, 1 - c0.l - c0.r);
+      const visH0 = Math.max(0.04, 1 - c0.t - c0.b);
+      const fullW = r0.w / visW0;
+      const fullH = r0.h / visH0;
+      let nl = c0.l, nr = c0.r, nt = c0.t, nb = c0.b;
+      if (hd.includes('w')) nl = clamp(c0.l + dx / fullW, 0, Math.min(0.95, 0.96 - c0.r));
+      if (hd.includes('e')) nr = clamp(c0.r - dx / fullW, 0, Math.min(0.95, 0.96 - nl));
+      if (hd.includes('n')) nt = clamp(c0.t + dy / fullH, 0, Math.min(0.95, 0.96 - c0.b));
+      if (hd.includes('s')) nb = clamp(c0.b - dy / fullH, 0, Math.min(0.95, 0.96 - nt));
+      x = r0.x + (nl - c0.l) * fullW;
+      y = r0.y + (nt - c0.t) * fullH;
+      w = Math.max(MIN_DIM, fullW * (1 - nl - nr));
+      h = Math.max(MIN_DIM, fullH * (1 - nt - nb));
+      const nextCrop = { l: nl, r: nr, t: nt, b: nb };
+      crop = hasCrop(nextCrop) ? nextCrop : null;
     } else {
+      // Redimensionar livremente — pode ultrapassar 100% da tela (até 400%, estilo OBS).
       hideGuides();
       const hd = drag.handle;
       let left = r0.x, top = r0.y, right = r0.x + r0.w, bottom = r0.y + r0.h;
-      if (hd.includes('e')) right = clamp01(right + dx, left + 0.05, 1);
-      if (hd.includes('w')) left = clamp01(left + dx, 0, right - 0.05);
-      if (hd.includes('s')) bottom = clamp01(bottom + dy, top + 0.05, 1);
-      if (hd.includes('n')) top = clamp01(top + dy, 0, bottom - 0.05);
+      if (hd.includes('e')) right = clamp(right + dx, left + MIN_DIM, left + MAX_DIM);
+      if (hd.includes('w')) left = clamp(left + dx, right - MAX_DIM, right - MIN_DIM);
+      if (hd.includes('s')) bottom = clamp(bottom + dy, top + MIN_DIM, top + MAX_DIM);
+      if (hd.includes('n')) top = clamp(top + dy, bottom - MAX_DIM, bottom - MIN_DIM);
       w = right - left;
       h = bottom - top;
       if (e.shiftKey && drag.aspect > 0) {
-        const targetH = w / drag.aspect;
-        if (hd.includes('n')) top = clamp01(bottom - targetH, 0, bottom - 0.05);
-        else bottom = clamp01(top + targetH, top + 0.05, 1);
+        const targetH = clamp(w / drag.aspect, MIN_DIM, MAX_DIM);
+        if (hd.includes('n')) top = bottom - targetH;
+        else bottom = top + targetH;
         h = bottom - top;
       }
       x = left;
       y = top;
     }
 
-    drag.lastSlot = { x, y, w, h };
-    ctx.scenes.updateSlotLive(drag.scene, drag.idx, drag.lastSlot, { commit: false });
+    drag.lastSlot = crop ? { x, y, w, h, crop } : { x, y, w, h };
+    ctx.scenes.updateSlotLive(drag.scene, drag.idx, drag.lastSlot, { commit: false, target });
     const item = drag.scene.stage[drag.idx];
-    paintBox(drag.lastSlot, `${ctx.scenes.itemLabel(item)} · #${drag.idx + 1}`, true);
+    paintBox(drag.lastSlot, `${ctx.scenes.itemLabel(item)} · #${drag.idx + 1}`, true, cropping, false);
   }
 
   function endDrag() {
@@ -198,9 +256,8 @@ export function createMonitorTransformOverlay({ container, cv, target, getView, 
     const d = drag;
     drag = null;
     hideGuides();
-    const ctx = activeContext();
-    if (d.moved && ctx) {
-      ctx.scenes.updateSlotLive(d.scene, d.idx, d.lastSlot, { commit: true });
+    if (d.moved && d.scenes && d.scene) {
+      d.scenes.updateSlotLive(d.scene, d.idx, d.lastSlot, { commit: true, target });
     }
     sync();
   }
@@ -218,6 +275,32 @@ export function createMonitorTransformOverlay({ container, cv, target, getView, 
   box.addEventListener('pointermove', onMove);
   box.addEventListener('pointerup', endDrag);
   box.addEventListener('pointercancel', endDrag);
+
+  // Botão direito sobre a caixa ou sobre o canvas abre menu de contexto da fonte/cena.
+  const openCtx = (e, forcedIdx = -1) => {
+    if (!onContextMenu) return;
+    const ctx = activeContext();
+    if (!ctx) return;
+    let idx = forcedIdx;
+    if (idx < 0) {
+      const entry = ctx.view.hitEntry?.(...toCanvas(e));
+      idx = entry ? findSlotIndex(ctx.scene, entry) : -1;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    if (idx >= 0) {
+      ctx.scenes.setSelectedSlot(ctx.scene.id, idx, target);
+      sync();
+    }
+    onContextMenu(e, { scene: ctx.scene, idx, view: ctx.view, target });
+  };
+  box.addEventListener('contextmenu', (e) => {
+    const ctx = activeContext();
+    if (!ctx) return;
+    const sel = ctx.scenes.getSelectedSlot();
+    openCtx(e, sel.sceneId === ctx.scene.id ? sel.idx : -1);
+  });
+  cv.addEventListener('contextmenu', (e) => openCtx(e), true);
 
   // Duplo clique na fonte (na caixa selecionada ou direto no canvas) alterna tela cheia na cena, igual ao Palco.
   box.addEventListener('dblclick', (e) => {
@@ -252,7 +335,7 @@ export function createMonitorTransformOverlay({ container, cv, target, getView, 
     if (!ctx) return;
     const entry = ctx.view.hitEntry?.(...toCanvas(e));
     if (!entry) {
-      ctx.scenes.setSelectedSlot(ctx.scene.id, -1);
+      ctx.scenes.setSelectedSlot(ctx.scene.id, -1, target);
       sync();
       return;
     }
@@ -261,44 +344,88 @@ export function createMonitorTransformOverlay({ container, cv, target, getView, 
       onFallbackDragStart?.(e);
       return;
     }
-    ctx.scenes.setSelectedSlot(ctx.scene.id, idx);
+    ctx.scenes.setSelectedSlot(ctx.scene.id, idx, target);
     sync();
     startDrag(e, ctx.scene, idx, 'move');
   }, true);
 
   window.addEventListener('pointermove', (e) => { if (drag) onMove(e); });
   window.addEventListener('pointerup', () => { if (drag) endDrag(); });
+  window.addEventListener('pointercancel', () => { if (drag) endDrag(); });
+
+  // Durante arrastar-e-soltar (HTML5 drag de uma fonte/arquivo), deixa os eventos atravessarem a caixa de seleção
+  // até o canvas abaixo, mesmo quando uma fonte já está selecionada para redimensionar.
+  const enablePassThrough = () => layer.classList.add('pass-through');
+  const disablePassThrough = () => layer.classList.remove('pass-through');
+  const isSourceOrFileDrag = (e) => {
+    if (window.__cdDragPayload) return true;
+    const types = [...(e?.dataTransfer?.types || [])];
+    return types.includes('application/x-castdeck-src') || types.includes('Files') || types.includes('text/plain');
+  };
+  window.addEventListener('dragstart', (e) => { if (isSourceOrFileDrag(e)) enablePassThrough(); }, false);
+  window.addEventListener('dragenter', (e) => { if (isSourceOrFileDrag(e)) enablePassThrough(); }, true);
+  window.addEventListener('dragover', (e) => { if (isSourceOrFileDrag(e)) enablePassThrough(); }, true);
+  window.addEventListener('dragend', disablePassThrough, true);
+  window.addEventListener('drop', disablePassThrough, true);
   window.addEventListener('keydown', (e) => {
+    if (e.key === 'Alt' && drag) {
+      e.preventDefault();
+      return;
+    }
     if (e.key !== 'Escape') return;
     const ctx = activeContext();
     if (!ctx) return;
     const sel = ctx.scenes.getSelectedSlot();
     if (sel.idx >= 0) {
-      ctx.scenes.setSelectedSlot(ctx.scene.id, -1);
+      ctx.scenes.setSelectedSlot(ctx.scene.id, -1, target);
       sync();
     }
   });
 
   function sync() {
     if (drag) return;
+    const hideBox = () => { box.hidden = true; lastBoxKey = ''; };
     const ctx = activeContext();
     if (!ctx) {
       layer.hidden = true;
-      box.hidden = true;
-      lastBoxKey = '';
+      hideBox();
       hideGuides();
       return;
     }
     layer.hidden = false;
     const sel = ctx.scenes.getSelectedSlot();
     if (sel.sceneId !== ctx.scene.id || sel.idx < 0 || !ctx.scene.stage?.[sel.idx]) {
-      box.hidden = true;
-      lastBoxKey = '';
+      hideBox();
       return;
     }
-    const slot = rectOf(ctx.scene, sel.idx, ctx.view);
     const item = ctx.scene.stage[sel.idx];
-    paintBox(slot, `${ctx.scenes.itemLabel(item)} · #${sel.idx + 1}`, false);
+    if (item.hidden) {
+      hideBox();
+      return;
+    }
+    // No modo Mesa de corte, não espelha a caixa de resize da PRÉVIA sobre o PGM (e vice-versa).
+    if (isSwitcherOn?.()) {
+      const selTarget = sel.target === 'pgm' ? 'pgm' : 'pvw';
+      if (target === 'pgm' && selTarget !== 'pgm') {
+        hideBox();
+        return;
+      }
+      if (target === 'pvw' && selTarget === 'pgm') {
+        hideBox();
+        return;
+      }
+    }
+    // Segurança extra no PGM: só mostra a caixa se a cena e a fonte realmente estiverem no ar.
+    if (target === 'pgm') {
+      if (ctx.view.take != null || ctx.view.solo) { hideBox(); return; }
+      if (ctx.scene.layout === 'free' && !ctx.view.freeScene) { hideBox(); return; }
+      if (ctx.view.anim && ctx.view.anim.size > 0 && !ctx.view.anim.has(item.uid) && !ctx.view.anim.has(item.id)) {
+        hideBox();
+        return;
+      }
+    }
+    const slot = rectOf(ctx.scene, sel.idx, ctx.view);
+    paintBox(slot, `${ctx.scenes.itemLabel(item)} · #${sel.idx + 1}`, false, false, !!item.locked);
   }
 
   return { sync, layer };

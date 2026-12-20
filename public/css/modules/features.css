@@ -975,6 +975,15 @@
   transform: scale(.95);
 }
 
+.sw-cut:disabled,
+.sw-auto:disabled {
+  opacity: .42;
+  filter: grayscale(.35);
+  cursor: not-allowed;
+  box-shadow: none;
+  transform: none;
+}
+
 .sw-cut.flash,
 .sw-auto.flash {
   animation: swflash .45s var(--ease);

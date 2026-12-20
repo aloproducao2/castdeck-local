@@ -15,6 +15,28 @@ const genId = () => 'sc-' + Math.random().toString(36).slice(2, 10);
 const genUid = () => 'u-' + Math.random().toString(36).slice(2, 9);
 const t = (s) => window.CDi18n?.t(s) ?? s;
 const clamp01 = (v, a, b) => Math.min(b, Math.max(a, v));
+const MIN_DIM = 0.04;
+const MAX_DIM = 4.0;
+const r3 = (v) => Math.round(v * 1000) / 1000;
+const normCrop = (c) => {
+  let l = clamp01(+(c?.l) || 0, 0, 0.95);
+  let r = clamp01(+(c?.r) || 0, 0, 0.95);
+  let t = clamp01(+(c?.t) || 0, 0, 0.95);
+  let b = clamp01(+(c?.b) || 0, 0, 0.95);
+  if (l + r > 0.96) { const k = 0.96 / (l + r); l *= k; r *= k; }
+  if (t + b > 0.96) { const k = 0.96 / (t + b); t *= k; b *= k; }
+  return { l: r3(l), r: r3(r), t: r3(t), b: r3(b) };
+};
+const hasCrop = (c) => !!(c && (c.l > 0.001 || c.r > 0.001 || c.t > 0.001 || c.b > 0.001));
+const cloneSlot = (sl) => {
+  const w = r3(clamp01(+sl?.w || 0.2, MIN_DIM, MAX_DIM));
+  const h = r3(clamp01(+sl?.h || 0.2, MIN_DIM, MAX_DIM));
+  const x = r3(clamp01(+sl?.x || 0, -w + MIN_DIM, 1 - MIN_DIM));
+  const y = r3(clamp01(+sl?.y || 0, -h + MIN_DIM, 1 - MIN_DIM));
+  const out = { x, y, w, h };
+  if (hasCrop(sl?.crop)) out.crop = normCrop(sl.crop);
+  return out;
+};
 const KIND = { camera: 'Câmera', screen: 'Tela', media: 'Mídia', browser: 'Navegador', ndi: 'NDI', ingest: 'Rede', guest: 'Convidado', image: 'Imagem', audio: 'Áudio', music: 'Música', scene: 'Cena' };
 const kindLabel = (k) => KIND[k] || 'Fonte';
 
@@ -27,18 +49,132 @@ const ICO_DUP_SM = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" 
 const ICO_DEL = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg>';
 const ICO_REM_SM = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
 const ICO_BG = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>';
+const ICO_LOCK_OPEN = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.6-1.7"/></svg>';
+const ICO_LOCK_CLOSED = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
 
 export function createProductionScenes({ S, comp, $, toast, modal, promptDialog, confirmDialog, saveStudio, setStage, setLayout, setSolo, toggleBanner, setTakeNull, renderTiles, renderStagebar, renderLayouts, syncTally, getSwitcher, openAddSourcePanel, getBackgroundOptions, uploadSceneBg, onChange, onSelectChange }) {
   const list = () => (S.brand.scenes ||= []);
   let renderTimer = 0;
   let applying = false; // evita que syncActive() sobrescreva a cena durante troca/edição
-  let selectedSlot = { sceneId: null, idx: -1 }; // instância selecionada p/ redimensionamento direto na tela
+  let selectedSlot = { sceneId: null, idx: -1, target: 'pvw' }; // instância selecionada p/ redimensionamento direto na tela
+  let previewDirtySceneId = null; // edição pendente na Prévia de uma cena que também está no ar
+  let copiedTransform = null; // clipboard de transformação (x,y,w,h,crop)
+  let ctxMenuEl = null;
+  let lastStudioStageSig = ''; // detecta mudanças reais feitas no Palco (modo Fontes/Estúdio)
+  const undoStacks = new Map(); // sceneId -> [{ layout, stage, slots }]
   const thumbViews = new Map(); // sceneId -> { canvas, view, sig } miniaturas ao vivo do dock OBS
+
+  function closeCtxMenu() {
+    if (ctxMenuEl) { ctxMenuEl.remove(); ctxMenuEl = null; }
+  }
+
+  function buildCtxItems(items) {
+    const frag = document.createDocumentFragment();
+    for (const it of items) {
+      if (!it) continue;
+      if (it.sep) {
+        const sep = document.createElement('div');
+        sep.className = 'cd-ctx-sep';
+        frag.appendChild(sep);
+        continue;
+      }
+      if (Array.isArray(it.submenu)) {
+        const wrap = document.createElement('div');
+        wrap.className = 'cd-ctx-sub-wrap';
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `cd-ctx-item ${it.disabled ? 'is-disabled' : ''}`;
+        btn.disabled = !!it.disabled;
+        btn.innerHTML = `<span class="cd-ctx-lbl">${esc(it.label)}</span><span class="cd-ctx-arrow">▸</span>`;
+        const sub = document.createElement('div');
+        sub.className = 'cd-ctx-sub';
+        sub.appendChild(buildCtxItems(it.submenu));
+        btn.onclick = (ev) => { ev.stopPropagation(); wrap.classList.toggle('open'); };
+        wrap.append(btn, sub);
+        frag.appendChild(wrap);
+        continue;
+      }
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `cd-ctx-item ${it.danger ? 'danger' : ''} ${it.disabled ? 'is-disabled' : ''}`;
+      btn.disabled = !!it.disabled;
+      btn.innerHTML = `<span class="cd-ctx-lbl">${esc(it.label)}</span>${it.kbd ? `<span class="cd-ctx-kbd">${esc(it.kbd)}</span>` : ''}`;
+      btn.onclick = (ev) => {
+        ev.stopPropagation();
+        if (it.disabled) return;
+        closeCtxMenu();
+        it.run?.();
+      };
+      frag.appendChild(btn);
+    }
+    return frag;
+  }
+
+  function showCtxMenu(clientX, clientY, items) {
+    closeCtxMenu();
+    const menu = document.createElement('div');
+    menu.className = 'cd-ctx';
+    menu.setAttribute('role', 'menu');
+    menu.appendChild(buildCtxItems(items));
+    document.body.appendChild(menu);
+    const r = menu.getBoundingClientRect();
+    const x = Math.max(8, Math.min(window.innerWidth - r.width - 8, clientX));
+    const y = Math.max(8, Math.min(window.innerHeight - r.height - 8, clientY));
+    menu.style.left = `${x}px`;
+    menu.style.top = `${y}px`;
+    // Se estiver perto da borda direita, abre submenus para a esquerda.
+    if (x + r.width + 215 > window.innerWidth) {
+      menu.querySelectorAll('.cd-ctx-sub').forEach((s) => s.classList.add('flip'));
+    }
+    ctxMenuEl = menu;
+  }
+
+  function pushUndo(scene) {
+    if (!scene) return;
+    const stack = undoStacks.get(scene.id) || [];
+    stack.push(JSON.stringify({
+      layout: scene.layout,
+      stage: (scene.stage || []).map((x) => ({ ...x })),
+      slots: (scene.slots || []).map((s) => cloneSlot(s)),
+    }));
+    if (stack.length > 30) stack.shift();
+    undoStacks.set(scene.id, stack);
+  }
+
+  function undoScene(scene = selectedScene()) {
+    if (!scene) return false;
+    const stack = undoStacks.get(scene.id);
+    if (!stack || !stack.length) {
+      toast?.(t('Nada para desfazer nesta cena.'), 'info');
+      return false;
+    }
+    const prev = JSON.parse(stack.pop());
+    scene.layout = prev.layout;
+    scene.stage = prev.stage;
+    scene.slots = prev.slots;
+    if (selectedSlot.sceneId === scene.id && selectedSlot.idx >= scene.stage.length) {
+      selectedSlot = { ...selectedSlot, idx: scene.stage.length - 1 };
+      onSelectChange?.(selectedSlot);
+    }
+    afterSceneEdit(scene);
+    toast?.(t('Alteração desfeita.'), 'ok');
+    return true;
+  }
 
   const layoutLabel = (id) => {
     const L = { solo: 'Solo', grid: 'Grade', leader: 'Destaque', sidebar: 'Lateral', pip: 'PiP', split: 'Lado a lado', four: '4 colunas' };
-    return L[id] || 'Livre';
+    if (L[id]) return L[id];
+    const custom = (S.brand.customLayouts || []).find((x) => x.id === id);
+    return custom?.label || 'Livre';
   };
+
+  function isEmptySlot(item) {
+    return !!(item && (item.empty || item.kind === 'slot' || item.id === 'slot:empty'));
+  }
+
+  function studioStageSig() {
+    return JSON.stringify({ st: S.stage || [], l: S.layout || 'grid', so: S.solo || null });
+  }
 
   function isSceneRef(item) {
     return !!(item && (item.kind === 'scene' || item.sceneId || String(item.id || '').startsWith('scene:')));
@@ -153,8 +289,9 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
 
     for (let i = 0; i < stage.length; i++) {
       const item = stage[i];
-      if (!item || item.hidden) continue; // olho desligado: continua na lista da cena, mas não desenha
-      if (isSceneRef(item)) {
+      if (!item || item.hidden || isEmptySlot(item)) continue; // olho desligado ou slot vazio: continua na lista/editor, mas não desenha
+      if (isEmptySlot(item)) return item.label || t('Slot vazio');
+    if (isSceneRef(item)) {
         const targetId = refSceneId(item);
         if (!targetId || nextVisited.has(targetId) || !findById(targetId)) continue;
         const synthId = `scene:${targetId}`;
@@ -162,7 +299,7 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
         keys.push(item.uid || `${synthId}#${i}`);
         if (free) {
           const sl = rawSlots[i] || newFreeSlot(slots.length);
-          slots.push({ x: +sl.x || 0, y: +sl.y || 0, w: +sl.w || 1, h: +sl.h || 1 });
+          slots.push(cloneSlot(sl));
         }
         continue;
       }
@@ -179,7 +316,7 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
         stageSet.add(matched);
         if (free) {
           const sl = rawSlots[i] || newFreeSlot(slots.length);
-          slots.push({ x: +sl.x || 0, y: +sl.y || 0, w: +sl.w || 1, h: +sl.h || 1 });
+          slots.push(cloneSlot(sl));
         }
       }
     }
@@ -192,6 +329,7 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
 
   function itemLabel(item) {
     if (!item) return '';
+    if (isEmptySlot(item)) return item.label || t('Slot vazio');
     if (isSceneRef(item)) {
       const sc = findById(refSceneId(item));
       return sc?.name || item.label || t('Cena removida');
@@ -240,8 +378,11 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
     return arr.find((x) => x.id === S.previewSceneId) || arr.find((x) => x.id === S.programSceneId) || arr[0] || null;
   }
 
-  function setSelectedSlot(sceneId, idx) {
-    selectedSlot = { sceneId: sceneId || null, idx: Number.isInteger(idx) ? idx : -1 };
+  function setSelectedSlot(sceneId, idx, target) {
+    const effTarget = target === 'pgm' || target === 'pvw'
+      ? target
+      : (S.switcher && S.pvwMode === 'scene' ? 'pvw' : 'pgm');
+    selectedSlot = { sceneId: sceneId || null, idx: Number.isInteger(idx) ? idx : -1, target: effTarget };
     onSelectChange?.(selectedSlot);
     scheduleRender();
   }
@@ -255,8 +396,12 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
       if (!S.switcher || S.pvwMode !== 'scene') return null;
       return findById(S.previewSceneId) || selectedScene();
     }
-    if (S.take !== null || S.solo) return null;
-    return findById(S.programSceneId);
+    if (S.take !== null || comp.take != null || S.solo || comp.solo) return null;
+    const sc = findById(S.programSceneId);
+    if (!sc) return null;
+    // Garante que a cena está realmente no PGM antes de permitir seleção/caixa de resize no PGM.
+    if (sc.layout === 'free' && !comp.freeScene) return null;
+    return sc;
   }
 
   // Converte um layout automático para 'free' usando exatamente os retângulos atuais do compositor (sem salto).
@@ -273,12 +418,15 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
       const key = item.uid;
       const a = view?.anim?.get(key) || view?.anim?.get(item.id);
       if (a && a.w > 4 && a.h > 4) {
-        out.push({
-          x: clamp01(a.x / W, 0, 0.96),
-          y: clamp01(a.y / H, 0, 0.96),
-          w: clamp01(a.w / W, 0.04, 1),
-          h: clamp01(a.h / H, 0.04, 1),
-        });
+        const w = clamp01(a.w / W, MIN_DIM, MAX_DIM);
+        const h = clamp01(a.h / H, MIN_DIM, MAX_DIM);
+        out.push(cloneSlot({
+          x: a.x / W,
+          y: a.y / H,
+          w,
+          h,
+          crop: a.crop || null,
+        }));
       } else {
         out.push({ ...fallback[i] });
       }
@@ -296,21 +444,19 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
     return scene.slots;
   }
 
-  // Atualiza um slot em tempo real durante o arrasto/redimensionamento direto na tela.
-  function updateSlotLive(scene, idx, slot, { commit = false } = {}) {
+  // Atualiza um slot em tempo real durante o arrasto/redimensionamento/corte direto na tela.
+  // No modo Mesa de corte, editar na PRÉVIA uma cena que também está no ar mantém o PGM intacto
+  // até o operador clicar em CORTE/AUTO (evita mexer no ar sem querer, como no OBS Studio Mode).
+  function updateSlotLive(scene, idx, slot, { commit = false, target } = {}) {
     if (!scene || !scene.stage?.[idx]) return;
+    scene.layout = 'free';
     ensureFreeSlots(scene);
-    const s = {
-      x: clamp01(+slot.x || 0, 0, 0.96),
-      y: clamp01(+slot.y || 0, 0, 0.96),
-      w: clamp01(+slot.w || 0.2, 0.04, 1),
-      h: clamp01(+slot.h || 0.2, 0.04, 1),
-    };
-    s.w = clamp01(s.w, 0.04, 1 - s.x);
-    s.h = clamp01(s.h, 0.04, 1 - s.y);
-    scene.slots[idx] = s;
+    scene.slots[idx] = cloneSlot(slot);
     const payload = scenePayload(scene);
-    if (scene.id === S.programSceneId && S.take === null) {
+    const editOnPreviewOfLive = target === 'pvw' && S.switcher && S.pvwMode === 'scene' && scene.id === S.programSceneId && S.take === null;
+    if (editOnPreviewOfLive) {
+      previewDirtySceneId = scene.id;
+    } else if (scene.id === S.programSceneId && S.take === null) {
       comp.setSceneFree(payload.sceneSlots, payload.sceneIds, { kind: 'cut', ms: 0, keys: payload.sceneKeys });
     }
     if (scene.id === S.previewSceneId && S.switcher && S.pvwMode === 'scene') {
@@ -319,11 +465,12 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
     const tv = thumbViews.get(scene.id);
     if (tv) {
       tv.sig = '';
-      tv.view.set({ take: null, stage: payload.stage, layout: payload.layout, solo: payload.solo, freeScene: payload.freeScene, sceneSlots: payload.sceneSlots, sceneIds: payload.sceneIds, sceneKeys: payload.sceneKeys });
+      tv.view.set({ take: null, stage: payload.stage, layout: payload.layout, solo: payload.solo, freeScene: payload.freeScene, sceneSlots: payload.sceneSlots, sceneIds: payload.sceneIds, sceneKeys: payload.sceneKeys, sceneBg: payload.sceneBg });
     }
     if (commit) {
       saveStudio();
       render();
+      getSwitcher?.()?.refresh?.();
       onChange?.();
     }
   }
@@ -353,6 +500,7 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
     applying = true;
     try {
       if (!keepTake) setTakeNull?.();
+      if (previewDirtySceneId === scene.id) previewDirtySceneId = null;
       S.programSceneId = scene.id;
       S.brand.activeSceneId = scene.id;
       comp.sceneBg = payload.sceneBg ? { ...payload.sceneBg } : null;
@@ -362,6 +510,7 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
         comp.setSceneFree(slots, payload.sceneIds, { kind: S.ftb ? 'cut' : transKind, ms: S.ftb ? 0 : transMs, keys: payload.sceneKeys, animate: animate && !S.ftb });
         setStage(payload.stage);
         if (S.solo) setSolo(null);
+        else comp.solo = null;
       } else {
         comp.clearScene();
         comp.sceneBg = payload.sceneBg ? { ...payload.sceneBg } : null;
@@ -537,17 +686,27 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
   }
 
   async function saveNew() {
-    const name = await promptDialog(t('Nome da cena'), t('Cena') + ' ' + (list().length + 1), { ok: t('Salvar'), maxLength: 28 });
+    const name = await promptDialog(t('Nome da cena'), t('Cena') + ' ' + (list().length + 1), { ok: t('Criar'), maxLength: 28 });
     if (name == null) return;
-    const sc = capture(name.trim() || t('Cena'));
+    const sc = {
+      id: genId(),
+      name: name.trim() || t('Cena'),
+      layout: 'free',
+      slots: [],
+      stage: [],
+      solo: null,
+      banner: null,
+    };
     list().push(sc);
     S.previewSceneId = sc.id;
+    selectedSlot = { sceneId: sc.id, idx: -1, target: 'pvw' };
+    onSelectChange?.(selectedSlot);
     const sw = getSwitcher?.();
     if (S.switcher && sw?.setPreviewScene) sw.setPreviewScene(scenePayload(sc));
     saveStudio();
     render();
     onChange?.();
-    toast(`${t('Cena salva')}: ${sc.name}`, 'ok');
+    toast(`${t('Cena criada vazia')}: ${sc.name}`, 'ok');
   }
 
   async function rename(sc) {
@@ -674,7 +833,7 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
     const hasValidSlots = sc.layout === 'free' && Array.isArray(sc.slots) && sc.slots.length === stageCopy.length;
     const baseSlots = hasValidSlots ? sc.slots : defaultSlots(stageCopy.length);
     const state = {
-      slots: baseSlots.map((s) => ({ x: +s.x || 0, y: +s.y || 0, w: +s.w || 1, h: +s.h || 1 })),
+      slots: baseSlots.map((s) => cloneSlot(s)),
       stage: stageCopy,
       sel: stageCopy.length ? 0 : -1,
       snap: true,
@@ -698,6 +857,7 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
         <div class="le-tools" role="toolbar" aria-label="${t('Ferramentas do layout')}">
           <div class="le-grp">
             <button type="button" class="btn sm" id="se-add" title="${t('Adicionar fonte ou cena à composição')}">＋ ${t('Fonte')}</button>
+            <button type="button" class="btn sm" id="se-add-slot" title="${t('Adicionar slot vazio ao layout')}">＋ ${t('Slot')}</button>
             <button type="button" class="btn sm primary" id="se-dup" title="${t('Duplicar a fonte selecionada (Ctrl+D)')}">⧉ ${t('Duplicar')}</button>
             <button type="button" class="btn sm danger" id="se-rem" title="${t('Remover a fonte selecionada (Delete)')}">${t('Remover')}</button>
           </div>
@@ -719,10 +879,10 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
         <div class="le-canvas" id="se-canvas" tabindex="0" aria-label="${t('Área da cena: setas movem, Alt+setas redimensionam, Shift = passo maior')}"></div>
         <div class="le-fine" id="se-fine">
           <strong class="le-fine-ttl" id="se-fine-ttl">—</strong>
-          <label><span>X</span><input type="number" class="input" id="se-x" step="0.5" min="0" max="100"></label>
-          <label><span>Y</span><input type="number" class="input" id="se-y" step="0.5" min="0" max="100"></label>
-          <label><span>${t('Largura')}</span><input type="number" class="input" id="se-w" step="0.5" min="${MIN * 100}" max="100"></label>
-          <label><span>${t('Altura')}</span><input type="number" class="input" id="se-h" step="0.5" min="${MIN * 100}" max="100"></label>
+          <label><span>X</span><input type="number" class="input" id="se-x" step="0.5" min="-300" max="96"></label>
+          <label><span>Y</span><input type="number" class="input" id="se-y" step="0.5" min="-300" max="96"></label>
+          <label><span>${t('Largura')}</span><input type="number" class="input" id="se-w" step="0.5" min="${MIN * 100}" max="400"></label>
+          <label><span>${t('Altura')}</span><input type="number" class="input" id="se-h" step="0.5" min="${MIN * 100}" max="400"></label>
           <span class="hint le-unit">% ${t('da tela')}</span>
           <label class="check le-snap"><input type="checkbox" id="se-snap" checked> ${t('Ímã 1%')}</label>
         </div>
@@ -744,10 +904,10 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
     const pct = (v) => r3(v * 100);
     const dims = (s) => `${Math.round(s.w * 1000) / 10}×${Math.round(s.h * 1000) / 10}%`;
     const fit = (s) => {
-      s.w = r3(clamp01(s.w, MIN, 1));
-      s.h = r3(clamp01(s.h, MIN, 1));
-      s.x = r3(clamp01(s.x, 0, 1 - s.w));
-      s.y = r3(clamp01(s.y, 0, 1 - s.h));
+      s.w = r3(clamp01(s.w, MIN, MAX_DIM));
+      s.h = r3(clamp01(s.h, MIN, MAX_DIM));
+      s.x = r3(clamp01(s.x, -s.w + MIN, 1 - MIN));
+      s.y = r3(clamp01(s.y, -s.h + MIN, 1 - MIN));
       return s;
     };
     const cv = m.querySelector('#se-canvas');
@@ -794,10 +954,17 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
       state.slots.forEach((s, i) => {
         const it = state.stage[i];
         const nested = isSceneRef(it);
+        const empty = isEmptySlot(it);
         const el = document.createElement('div');
-        el.className = 'le-slot se-slot' + (i === state.sel ? ' sel' : '') + (nested ? ' nested' : '');
+        el.className = 'le-slot se-slot' + (i === state.sel ? ' sel' : '') + (nested ? ' nested' : '') + (empty ? ' empty' : '');
         el.style.cssText = styleOf(s, i);
-        el.innerHTML = `<span class="se-z">#${i + 1}</span><strong class="se-slot-nm">${esc(itemLabel(it))}</strong><em>${dims(s)}</em><i class="le-handle"></i>`;
+        el.innerHTML = `<span class="se-z">#${i + 1}</span><strong class="se-slot-nm">${esc(empty ? `${t('Slot')} ${i + 1}` : itemLabel(it))}</strong><em>${empty ? t('duplo clique p/ fonte') : dims(s)}</em><i class="le-handle"></i>`;
+        el.ondblclick = (e) => {
+          if (e.target.classList.contains('le-handle')) return;
+          e.preventDefault();
+          e.stopPropagation();
+          openPickerForSlot(i);
+        };
         el.onpointerdown = (e) => {
           e.preventDefault();
           cv.focus({ preventScroll: true });
@@ -817,11 +984,11 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
             const dx = (ev.clientX - start.px) / box.width;
             const dy = (ev.clientY - start.py) / box.height;
             if (resize) {
-              s.w = r3(Math.min(1 - s.x, Math.max(MIN, rnd(start.w + dx))));
-              s.h = r3(Math.min(1 - s.y, Math.max(MIN, ev.shiftKey ? s.w : rnd(start.h + dy))));
+              s.w = r3(clamp01(rnd(start.w + dx), MIN, MAX_DIM));
+              s.h = r3(clamp01(ev.shiftKey ? s.w : rnd(start.h + dy), MIN, MAX_DIM));
             } else {
-              s.x = r3(Math.min(1 - s.w, Math.max(0, rnd(start.x + dx))));
-              s.y = r3(Math.min(1 - s.h, Math.max(0, rnd(start.y + dy))));
+              s.x = r3(clamp01(rnd(start.x + dx), -s.w + MIN, 1 - MIN));
+              s.y = r3(clamp01(rnd(start.y + dy), -s.h + MIN, 1 - MIN));
             }
             updateEl(i);
             syncFine();
@@ -851,14 +1018,13 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
     }
     q('#se-snap').onchange = (e) => (state.snap = e.target.checked);
 
-    // Adicionar fonte ou cena aninhada direto do construtor
-    q('#se-add').onclick = () => {
-      if (state.slots.length >= MAX_SLOTS) return toast(`No máximo ${MAX_SLOTS} camadas`, 'err');
+    // Helper para adicionar ou preencher um slot com fonte/cena aninhada
+    const openPickerForSlot = (targetIdx = -1) => {
       const srcs = [...S.sources.values()].filter((s) => !s.derivedFrom);
       const nestedOpts = list().filter((other) => other.id !== sc.id && !wouldCycle(other.id, sc.id));
       if (!srcs.length && !nestedOpts.length) return toast(t('Nenhuma fonte ou cena disponível.'), 'warn');
       modal(`<div class="osc-picker">
-        <h4>${t('Adicionar na composição')}</h4>
+        <h4>${targetIdx >= 0 ? `${t('Escolher fonte para Slot')} #${targetIdx + 1}` : t('Adicionar na composição')}</h4>
         ${srcs.length ? `<div class="osc-picker-sec">${t('Fontes')}</div>${srcs.map((s) => `<button class="btn osc-pick" data-src="${esc(s.id)}"><span class="osc-kind">${esc(kindLabel(s.kind))}</span><span class="osc-pick-lbl">${esc(s.label || s.id)}</span></button>`).join('')}` : ''}
         ${nestedOpts.length ? `<div class="osc-picker-sec">${t('Cenas (aninhadas)')}</div>${nestedOpts.map((other) => `<button class="btn osc-pick osc-pick-scene" data-nscene="${esc(other.id)}"><span class="osc-kind scene">${t('Cena')}</span><span class="osc-pick-lbl">${esc(other.name)}</span></button>`).join('')}` : ''}
       </div>`, {
@@ -869,19 +1035,43 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
       }).then((pick) => {
         if (!pick) return;
         push();
+        let newItem = null;
         if (pick.type === 'scene') {
           const target = findById(pick.id);
           if (!target) return;
-          state.stage.push({ uid: genUid(), id: `scene:${target.id}`, sceneId: target.id, label: target.name, kind: 'scene' });
+          newItem = { uid: genUid(), id: `scene:${target.id}`, sceneId: target.id, label: target.name, kind: 'scene' };
         } else {
           const s = S.sources.get(pick.id);
           if (!s) return;
-          state.stage.push({ uid: genUid(), id: s.id, label: s.label || '', kind: s.kind || '' });
+          newItem = { uid: genUid(), id: s.id, label: s.label || '', kind: s.kind || '' };
         }
-        state.slots.push(state.slots.length ? placeCopy(state.slots[state.slots.length - 1], state.slots) : { x: 0.1, y: 0.1, w: 0.45, h: 0.45 });
-        state.sel = state.slots.length - 1;
+        if (targetIdx >= 0 && targetIdx < state.stage.length) {
+          state.stage[targetIdx] = newItem;
+          state.sel = targetIdx;
+        } else {
+          state.stage.push(newItem);
+          state.slots.push(state.slots.length ? placeCopy(state.slots[state.slots.length - 1], state.slots) : { x: 0.1, y: 0.1, w: 0.45, h: 0.45 });
+          state.sel = state.slots.length - 1;
+        }
         draw();
       });
+    };
+
+    // Adicionar fonte ou cena aninhada direto do construtor
+    q('#se-add').onclick = () => {
+      if (state.slots.length >= MAX_SLOTS) return toast(`No máximo ${MAX_SLOTS} camadas`, 'err');
+      openPickerForSlot(-1);
+    };
+
+    // Adicionar slot vazio ao layout (igual ao editor de layouts em Fontes)
+    q('#se-add-slot').onclick = () => {
+      if (state.slots.length >= MAX_SLOTS) return toast(`No máximo ${MAX_SLOTS} camadas`, 'err');
+      push();
+      const n = state.slots.length + 1;
+      state.stage.push({ uid: genUid(), id: 'slot:empty', kind: 'slot', label: `${t('Slot')} #${n}`, empty: true });
+      state.slots.push(state.slots.length ? placeCopy(state.slots[state.slots.length - 1], state.slots) : { x: 0.3, y: 0.3, w: 0.3, h: 0.3 });
+      state.sel = state.slots.length - 1;
+      draw();
     };
 
     const dup = () => {
@@ -1053,12 +1243,13 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
     const orig = scene.stage[idx];
     const origSlot = scene.slots[idx] || newFreeSlot(scene.slots.length);
     const copyItem = { ...orig, uid: genUid() };
-    const copySlot = {
-      x: clamp01(origSlot.x + 0.04, 0, Math.max(0, 1 - origSlot.w)),
-      y: clamp01(origSlot.y + 0.04, 0, Math.max(0, 1 - origSlot.h)),
+    const copySlot = cloneSlot({
+      x: origSlot.x + 0.04,
+      y: origSlot.y + 0.04,
       w: origSlot.w,
       h: origSlot.h,
-    };
+      crop: origSlot.crop || null,
+    });
     scene.stage.push(copyItem);
     scene.slots.push(copySlot);
     const newIdx = scene.stage.length - 1;
@@ -1066,6 +1257,26 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
     onSelectChange?.(selectedSlot);
     afterSceneEdit(scene);
     return newIdx;
+  }
+
+  function pickExistingForSlot(scene, targetIdx) {
+    if (!scene || targetIdx < 0 || !scene.stage?.[targetIdx]) return;
+    const srcs = [...S.sources.values()].filter((s) => !s.derivedFrom);
+    const nestedOpts = list().filter((sc) => sc.id !== scene.id && !wouldCycle(sc.id, scene.id));
+    if (!srcs.length && !nestedOpts.length) return toast(t('Nenhuma fonte ou cena disponível para adicionar.'), 'warn');
+    modal(`<div class="osc-picker">
+      <h4>${t('Escolher fonte para Slot')} #${targetIdx + 1}</h4>
+      ${srcs.length ? `<div class="osc-picker-sec">${t('Fontes')}</div>${srcs.map((s) => `<button class="btn osc-pick" data-src="${esc(s.id)}"><span class="osc-kind">${esc(kindLabel(s.kind))}</span><span class="osc-pick-lbl">${esc(s.label || s.id)}</span></button>`).join('')}` : ''}
+      ${nestedOpts.length ? `<div class="osc-picker-sec">${t('Cenas (aninhadas)')}</div>${nestedOpts.map((sc) => `<button class="btn osc-pick osc-pick-scene" data-nscene="${esc(sc.id)}"><span class="osc-kind scene">${t('Cena')}</span><span class="osc-pick-lbl">${esc(sc.name)}</span></button>`).join('')}` : ''}
+    </div>`, {
+      onMount(m, close) {
+        m.querySelectorAll('[data-src]').forEach((b) => (b.onclick = () => close({ type: 'src', id: b.dataset.src })));
+        m.querySelectorAll('[data-nscene]').forEach((b) => (b.onclick = () => close({ type: 'scene', id: b.dataset.nscene })));
+      },
+    }).then((pick) => {
+      if (!pick) return;
+      replaceSlotSource(scene, targetIdx, pick.type === 'scene' ? `scene:${pick.id}` : pick.id);
+    });
   }
 
   function pickExistingSource(scene) {
@@ -1185,6 +1396,193 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
     }
   }
 
+  function toggleItemLocked(scene, idx) {
+    if (!scene || !scene.stage?.[idx]) return;
+    scene.stage[idx].locked = !scene.stage[idx].locked;
+    saveStudio();
+    render();
+    onSelectChange?.(selectedSlot);
+    onChange?.();
+    toast?.(scene.stage[idx].locked ? `${itemLabel(scene.stage[idx])} travada` : `${itemLabel(scene.stage[idx])} destravada`, 'info');
+  }
+
+  function moveScene(sc, dir) {
+    const arr = list();
+    const i = arr.indexOf(sc);
+    const j = i + (dir >= 0 ? 1 : -1);
+    if (i < 0 || j < 0 || j >= arr.length) return false;
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+    saveStudio();
+    render();
+    onChange?.();
+    return true;
+  }
+
+  async function clearSceneSources(sc) {
+    if (!sc || !(sc.stage || []).length) return false;
+    if (!(await confirmDialog(`${t('Remover todas as fontes da cena')} "${sc.name}"?`, { ok: t('Limpar'), danger: true }))) return false;
+    pushUndo(sc);
+    sc.stage = [];
+    sc.slots = [];
+    sc.solo = null;
+    if (selectedSlot.sceneId === sc.id) {
+      selectedSlot = { ...selectedSlot, idx: -1 };
+      onSelectChange?.(selectedSlot);
+    }
+    afterSceneEdit(sc);
+    toast?.(`${t('Fontes limpas em')} "${sc.name}"`, 'ok');
+    return true;
+  }
+
+  function moveSourceExtreme(scene, idx, toTop = true) {
+    if (!scene || !Array.isArray(scene.stage) || idx < 0 || idx >= scene.stage.length) return false;
+    const dest = toTop ? scene.stage.length - 1 : 0;
+    if (idx === dest) return false;
+    pushUndo(scene);
+    return reorderSource(scene, idx, dest);
+  }
+
+  function transformItem(scene, idx, op) {
+    if (!scene || idx < 0 || !scene.stage?.[idx]) return false;
+    const item = scene.stage[idx];
+    if (op === 'copy') {
+      ensureFreeForDirectEdit(scene, currentViewFor(scene));
+      copiedTransform = cloneSlot(scene.slots[idx] || { x: 0, y: 0, w: 1, h: 1 });
+      toast?.(t('Transformação copiada.'), 'ok');
+      return true;
+    }
+    if (item.locked && op !== 'unlock') {
+      toast?.(t('Fonte travada pelo cadeado. Destrave para transformar.'), 'warn');
+      return false;
+    }
+    if (op === 'paste' && !copiedTransform) {
+      toast?.(t('Nenhuma transformação copiada.'), 'warn');
+      return false;
+    }
+    pushUndo(scene);
+    ensureFreeForDirectEdit(scene, currentViewFor(scene));
+    ensureFreeSlots(scene);
+    const cur = cloneSlot(scene.slots[idx] || { x: 0, y: 0, w: 1, h: 1 });
+    let next = { ...cur };
+    switch (op) {
+      case 'fit':
+      case 'fill':
+      case 'reset':
+        next = { x: 0, y: 0, w: 1, h: 1 };
+        break;
+      case 'center':
+        next = { ...cur, x: (1 - cur.w) / 2, y: (1 - cur.h) / 2 };
+        break;
+      case 'centerH':
+        next = { ...cur, x: (1 - cur.w) / 2 };
+        break;
+      case 'centerV':
+        next = { ...cur, y: (1 - cur.h) / 2 };
+        break;
+      case 'clearCrop':
+        delete next.crop;
+        break;
+      case 'paste':
+        next = cloneSlot(copiedTransform);
+        break;
+      default:
+        return false;
+    }
+    updateSlotLive(scene, idx, next, { commit: true, target: selectedSlot.target });
+    onSelectChange?.(selectedSlot);
+    return true;
+  }
+
+  function sourceMenuItems(sc, idx) {
+    const item = sc?.stage?.[idx];
+    if (!sc || !item) return [];
+    const n = sc.stage.length;
+    const vis = !item.hidden;
+    const locked = !!item.locked;
+    const hasUndo = (undoStacks.get(sc.id) || []).length > 0;
+    return [
+      { label: vis ? t('Ocultar nesta cena') : t('Mostrar nesta cena'), run: () => toggleItemHidden(sc, idx) },
+      { label: locked ? t('Destravar fonte') : t('Travar fonte (cadeado)'), run: () => toggleItemLocked(sc, idx) },
+      { sep: true },
+      {
+        label: t('Transformar'),
+        submenu: [
+          { label: t('Ajustar à tela'), disabled: locked, run: () => transformItem(sc, idx, 'fit') },
+          { label: t('Preencher tela (100%)'), disabled: locked, run: () => transformItem(sc, idx, 'fill') },
+          { label: t('Centralizar na tela'), disabled: locked, run: () => transformItem(sc, idx, 'center') },
+          { label: t('Centralizar horizontal'), disabled: locked, run: () => transformItem(sc, idx, 'centerH') },
+          { label: t('Centralizar vertical'), disabled: locked, run: () => transformItem(sc, idx, 'centerV') },
+          { label: t('Limpar corte (Alt)'), disabled: locked, run: () => transformItem(sc, idx, 'clearCrop') },
+          { label: t('Redefinir transformação'), disabled: locked, run: () => transformItem(sc, idx, 'reset') },
+          { sep: true },
+          { label: t('Copiar transformação'), run: () => transformItem(sc, idx, 'copy') },
+          { label: t('Colar transformação'), disabled: locked || !copiedTransform, run: () => transformItem(sc, idx, 'paste') },
+        ],
+      },
+      {
+        label: t('Ordem'),
+        submenu: [
+          { label: t('Trazer para o topo'), disabled: idx >= n - 1, run: () => moveSourceExtreme(sc, idx, true) },
+          { label: t('Trazer para frente'), disabled: idx >= n - 1, run: () => { pushUndo(sc); moveSource(sc, idx, 1); } },
+          { label: t('Enviar para trás'), disabled: idx <= 0, run: () => { pushUndo(sc); moveSource(sc, idx, -1); } },
+          { label: t('Enviar para o fundo'), disabled: idx <= 0, run: () => moveSourceExtreme(sc, idx, false) },
+        ],
+      },
+      { sep: true },
+      { label: t('Tela cheia (alternar)'), kbd: '2× clique', disabled: locked, run: () => toggleFullscreenItem(sc, idx, currentViewFor(sc)) },
+      { label: t('Desfazer alteração'), kbd: 'Ctrl+Z', disabled: !hasUndo, run: () => undoScene(sc) },
+      { label: t('Duplicar na cena'), run: () => { pushUndo(sc); duplicateSource(sc, idx); } },
+      { label: t('Remover da cena'), danger: true, run: () => { pushUndo(sc); removeSourceAt(sc, idx); } },
+    ];
+  }
+
+  function openSceneContextMenu(e, sc) {
+    if (!sc) return;
+    const arr = list();
+    const i = arr.indexOf(sc);
+    const hasUndo = (undoStacks.get(sc.id) || []).length > 0;
+    showCtxMenu(e.clientX, e.clientY, [
+      { label: t('Enviar para Prévia'), run: () => applyScene(sc, { preview: true }) },
+      { label: t('Cortar agora (PGM)'), kbd: 'Espaço', run: () => cutScene(sc) },
+      { label: t('Dissolver para o ar (AUTO)'), kbd: 'T', run: () => autoScene(sc) },
+      { sep: true },
+      { label: t('Adicionar fonte ou cena…'), run: () => addSource(sc) },
+      { label: t('Fundo da cena…'), run: () => openSceneBgPicker(sc) },
+      { label: t('Construtor de layout…'), run: () => editComposition(sc) },
+      { sep: true },
+      { label: t('Mover para cima / esquerda'), disabled: i <= 0, run: () => moveScene(sc, -1) },
+      { label: t('Mover para baixo / direita'), disabled: i < 0 || i >= arr.length - 1, run: () => moveScene(sc, 1) },
+      { label: t('Desfazer alteração'), kbd: 'Ctrl+Z', disabled: !hasUndo, run: () => undoScene(sc) },
+      { label: t('Renomear…'), run: () => rename(sc) },
+      { label: t('Duplicar cena'), run: () => duplicate(sc) },
+      { label: t('Limpar fontes da cena'), disabled: !(sc.stage || []).length, run: () => clearSceneSources(sc) },
+      { sep: true },
+      { label: t('Apagar cena'), danger: true, disabled: !!sc.isStage, run: () => remove(sc) },
+    ]);
+  }
+
+  function openSourceContextMenu(e, sc, idx) {
+    const items = sourceMenuItems(sc, idx);
+    if (items.length) showCtxMenu(e.clientX, e.clientY, items);
+  }
+
+  function openMonitorContextMenu(e, { scene, idx } = {}) {
+    const sc = scene || selectedScene();
+    if (!sc) return;
+    if (idx >= 0 && sc.stage?.[idx]) {
+      openSourceContextMenu(e, sc, idx);
+      return;
+    }
+    const hasUndo = (undoStacks.get(sc.id) || []).length > 0;
+    showCtxMenu(e.clientX, e.clientY, [
+      { label: t('Adicionar fonte ou cena…'), run: () => addSource(sc) },
+      { label: t('Fundo da cena…'), run: () => openSceneBgPicker(sc) },
+      { label: t('Construtor de layout…'), run: () => editComposition(sc) },
+      { sep: true },
+      { label: t('Desfazer alteração'), kbd: 'Ctrl+Z', disabled: !hasUndo, run: () => undoScene(sc) },
+    ]);
+  }
+
   function toggleItemHidden(scene, idx) {
     if (!scene || !scene.stage?.[idx]) return;
     scene.stage[idx].hidden = !scene.stage[idx].hidden;
@@ -1217,6 +1615,7 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
     }
     if (idx >= 0 && idx < scene.stage.length) {
       scene.stage[idx] = newItem;
+      if (scene.layout === 'free' && scene.slots?.[idx]?.crop) delete scene.slots[idx].crop;
       selectedSlot = { sceneId: scene.id, idx };
       onSelectChange?.(selectedSlot);
       afterSceneEdit(scene);
@@ -1328,15 +1727,18 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
     }
     const row = (item, stageIdx) => {
       const nested = isSceneRef(item);
+      const empty = isEmptySlot(item);
       const vis = !item.hidden;
-      const lbl = itemLabel(item);
+      const locked = !!item.locked;
+      const lbl = empty ? `${t('Slot vazio')} #${stageIdx + 1}` : itemLabel(item);
       const isSel = selectedSlot.sceneId === scene?.id && selectedSlot.idx === stageIdx;
-      const dupBadge = idCounts.get(item.id) > 1 ? `<span class="osc-dup-num">#${stageIdx + 1}</span>` : '';
+      const dupBadge = !empty && idCounts.get(item.id) > 1 ? `<span class="osc-dup-num">#${stageIdx + 1}</span>` : '';
       return `
-      <div class="osc-src ${vis ? 'on' : 'hidden-src'} ${nested ? 'nested' : ''} ${isSel ? 'sel' : ''}" draggable="true" data-src="${esc(item.id)}" data-idx="${stageIdx}">
+      <div class="osc-src ${vis ? 'on' : 'hidden-src'} ${locked ? 'locked' : ''} ${nested ? 'nested' : ''} ${empty ? 'empty-slot' : ''} ${isSel ? 'sel' : ''}" draggable="${locked ? 'false' : 'true'}" data-src="${esc(item.id)}" data-idx="${stageIdx}">
         <button class="osc-eye ${vis ? '' : 'off'}" data-act="eye" title="${vis ? t('Ocultar nesta cena') : t('Mostrar nesta cena')}" aria-label="${vis ? t('Ocultar nesta cena') : t('Mostrar nesta cena')}">${vis ? ICO_EYE_ON : ICO_EYE_OFF}</button>
+        <button class="osc-eye osc-lock ${locked ? 'on' : ''}" data-act="lock" title="${locked ? t('Destravar fonte') : t('Travar fonte (cadeado)')}" aria-label="${locked ? t('Destravar fonte') : t('Travar fonte')}">${locked ? ICO_LOCK_CLOSED : ICO_LOCK_OPEN}</button>
         <span class="osc-src-name" title="${esc(lbl)}">${esc(lbl)}${dupBadge}</span>
-        <span class="osc-src-kind ${nested ? 'scene' : ''}">${esc(nested ? t('Cena') : kindLabel(item.kind))}</span>
+        <span class="osc-src-kind ${nested ? 'scene' : ''}">${esc(empty ? t('Slot') : nested ? t('Cena') : kindLabel(item.kind))}</span>
         <span class="osc-src-actions">
           <button data-act="dupsrc" title="${t('Duplicar na cena')}" aria-label="${t('Duplicar na cena')}">${ICO_DUP_SM}</button>
           <button data-act="up" ${stageIdx >= n - 1 ? 'disabled' : ''} title="${t('Para frente (por cima)')}">▲</button>
@@ -1447,7 +1849,7 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
       f: payload.freeScene,
       st: payload.stage,
       ids: payload.sceneIds,
-      sl: payload.sceneSlots.map((s) => [+s.x.toFixed(3), +s.y.toFixed(3), +s.w.toFixed(3), +s.h.toFixed(3)]),
+      sl: payload.sceneSlots.map((s) => [+s.x.toFixed(3), +s.y.toFixed(3), +s.w.toFixed(3), +s.h.toFixed(3), s.crop ? [s.crop.l, s.crop.r, s.crop.t, s.crop.b] : null]),
       k: payload.sceneKeys,
       so: payload.solo,
       bg: payload.sceneBg || null,
@@ -1483,6 +1885,7 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
       dock.hidden = true;
       return;
     }
+    syncStageSceneFromStudio();
     pruneThumbs();
     const arr = list();
     const active = S.programSceneId;
@@ -1507,7 +1910,7 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
             ? '<span class="sw-sc-badge stage">PALCO</span>'
             : '';
       return `
-        <div class="sw-sc-card osc-scene ${sc.isStage ? 'is-stage' : ''} ${isPgm ? 'on' : ''} ${isPvw ? 'pvw' : ''}" data-i="${i}" data-id="${esc(sc.id)}" title="${sc.isStage ? t('Cena Palco (espelho do Estúdio) · clique = Prévia · duplo clique = no ar') : t('Clique = enviar para Prévia · duplo clique = cortar para o ar')}">
+        <div class="sw-sc-card osc-scene ${sc.isStage ? 'is-stage' : ''} ${isPgm ? 'on' : ''} ${isPvw ? 'pvw' : ''} ${previewDirtySceneId === sc.id ? 'dirty' : ''}" data-i="${i}" data-id="${esc(sc.id)}" title="${sc.isStage ? t('Cena Palco (espelho do Estúdio) · clique = Prévia · duplo clique = no ar · botão direito = menu') : t('Clique = Prévia · duplo clique = no ar · botão direito = menu')}">
           <div class="sw-sc-cv-wrap" data-thumb-id="${esc(sc.id)}">${badge}</div>
           <div class="sw-sc-cap">
             <span class="sw-sc-nm">${esc(sc.name)}</span>
@@ -1531,7 +1934,7 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
         </div>
         <div class="sw-sc-grid">
           ${cardsHtml}
-          <button type="button" class="sw-sc-add" data-act="new" title="${t('Criar nova cena a partir do palco atual')}">
+          <button type="button" class="sw-sc-add" data-act="new" title="${t('Criar nova cena vazia')}">
             <span class="sw-sc-add-ico">+</span>
             <span>${t('Nova cena')}</span>
           </button>
@@ -1592,6 +1995,9 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
         else if (act === 'eye') {
           const row = e.target.closest('.osc-src');
           if (row && +row.dataset.idx >= 0) toggleItemHidden(sel, +row.dataset.idx);
+        } else if (act === 'lock') {
+          const row = e.target.closest('.osc-src');
+          if (row && +row.dataset.idx >= 0) toggleItemLocked(sel, +row.dataset.idx);
         } else if (act === 'remsrc') {
           const row = e.target.closest('.osc-src');
           if (row && +row.dataset.idx >= 0) removeSourceAt(sel, +row.dataset.idx);
@@ -1612,7 +2018,12 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
       }
       const srcRow = e.target.closest('.osc-src');
       if (srcRow && sel && +srcRow.dataset.idx >= 0) {
-        setSelectedSlot(sel.id, +srcRow.dataset.idx);
+        const idx = +srcRow.dataset.idx;
+        if (isEmptySlot(sel.stage?.[idx])) {
+          pickExistingForSlot(sel, idx);
+        } else {
+          setSelectedSlot(sel.id, idx);
+        }
         return;
       }
       const scRow = e.target.closest('.osc-scene');
@@ -1622,6 +2033,26 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
       const scRow = e.target.closest('.osc-scene');
       if (!scRow || e.target.closest('[data-act]')) return;
       cut(+scRow.dataset.i);
+    };
+    box.oncontextmenu = (e) => {
+      const srcRow = e.target.closest('.osc-src');
+      if (srcRow && +srcRow.dataset.idx >= 0) {
+        const sel = selectedScene();
+        if (!sel) return;
+        e.preventDefault();
+        e.stopPropagation();
+        setSelectedSlot(sel.id, +srcRow.dataset.idx);
+        openSourceContextMenu(e, sel, +srcRow.dataset.idx);
+        return;
+      }
+      const scRow = e.target.closest('.osc-scene');
+      if (scRow) {
+        const sc = list()[+scRow.dataset.i];
+        if (!sc) return;
+        e.preventDefault();
+        e.stopPropagation();
+        openSceneContextMenu(e, sc);
+      }
     };
     // Arrastar fontes da lista: soltar em outra linha reordena z-order; soltar no monitor PRÉVIA coloca no slot.
     let dragFromIdx = -1;
@@ -1672,15 +2103,63 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
     };
   }
 
+  function syncStageSceneFromStudio({ force = false, create = false } = {}) {
+    if (applying) return;
+    if (S.take !== null) return;
+    const palco = create ? ensureStageScene() : list().find((x) => x.isStage);
+    if (!palco) return;
+    const sig = studioStageSig();
+    if (!force && sig === lastStudioStageSig) return;
+    lastStudioStageSig = sig;
+    const custom = (S.brand.customLayouts || []).find((x) => x.id === S.layout);
+    const oldById = new Map();
+    (palco.stage || []).forEach((item, i) => {
+      if (item?.id && !isEmptySlot(item)) oldById.set(item.id, { item, slot: palco.slots?.[i] });
+    });
+    const newStage = (S.stage || []).map((id) => {
+      const s = S.sources.get(id);
+      const prev = oldById.get(id)?.item;
+      return { uid: prev?.uid || genUid(), id, label: s?.label || prev?.label || '', kind: s?.kind || prev?.kind || '' };
+    });
+    palco.stage = newStage;
+    if (custom) {
+      palco.layout = 'free';
+      palco.slots = newStage.map((_, i) => cloneSlot(custom.slots?.[i] || newFreeSlot(i)));
+    } else if (S.layout === 'free') {
+      palco.layout = 'free';
+      palco.slots = newStage.map((item, i) => cloneSlot(oldById.get(item.id)?.slot || newFreeSlot(i)));
+    } else if (S.layout) {
+      palco.layout = S.layout;
+      palco.slots = [];
+    }
+    palco.solo = S.solo || null;
+    palco.banner = S.activeBanner || null;
+    const tv = thumbViews.get(palco.id);
+    if (tv) tv.sig = '';
+    if (palco.id === S.previewSceneId && S.switcher && S.pvwMode === 'scene') {
+      getSwitcher?.()?.refreshScenePreview?.(scenePayload(palco));
+    }
+    saveStudio();
+    scheduleRender();
+  }
+
   function syncActive() {
     if (applying) return;
     if (S.take !== null) return;
+    const palco = list().find((x) => x.isStage);
+    const dockMode = getSwitcher?.()?.getDockMode?.();
+    // Quando o usuário mexe no palco real em Fontes/Estúdio, a cena "Palco" sempre espelha ele.
+    if (palco && (!S.switcher || dockMode === 'cams' || S.brand.activeSceneId === palco.id)) {
+      syncStageSceneFromStudio();
+      if (S.brand.activeSceneId !== palco.id) return;
+    }
     const sc = list().find((x) => x.id === S.brand.activeSceneId);
-    if (!sc) return;
+    if (!sc || sc.isStage) return;
     ensureUids(sc);
-    const hasNestedOrDup = (sc.stage || []).some((x) => isSceneRef(x)) || new Set((sc.stage || []).map((x) => x.id)).size !== (sc.stage || []).length;
-    if (hasNestedOrDup) {
-      if (S.layout && sc.layout !== 'free' && !String(S.layout).startsWith('c-')) sc.layout = S.layout;
+    const hasNestedOrDup = (sc.stage || []).some((x) => isSceneRef(x) || x.hidden || isEmptySlot(x)) || new Set((sc.stage || []).map((x) => x.id)).size !== (sc.stage || []).length;
+    if (sc.layout === 'free' || hasNestedOrDup) {
+      // Cenas posicionadas manualmente (layout livre), com itens ocultos, duplicados ou aninhados
+      // NÃO devem ter stage/slots sobrescritos por mudanças externas em S.stage/S.layout.
       sc.banner = S.activeBanner || null;
       const tv = thumbViews.get(sc.id);
       if (tv) tv.sig = '';
@@ -1757,6 +2236,7 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
       ensureStageScene();
     }
     arr.forEach(ensureUids);
+    lastStudioStageSig = studioStageSig();
     if (!S.brand.activeSceneId || !arr.some((s) => s.id === S.brand.activeSceneId)) S.brand.activeSceneId = arr[0].id;
     S.programSceneId = S.brand.activeSceneId;
     if (!S.previewSceneId || !arr.some((s) => s.id === S.previewSceneId)) S.previewSceneId = arr[0].id;
@@ -1764,6 +2244,7 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
     const activeSc = findById(S.programSceneId);
     if (activeSc) {
       const payload = scenePayload(activeSc);
+      comp.sceneBg = payload.sceneBg ? { ...payload.sceneBg } : null;
       if (payload.freeScene && payload.sceneSlots.length) {
         comp.setSceneFree(payload.sceneSlots, payload.sceneIds, { kind: 'cut', ms: 0, keys: payload.sceneKeys });
       }
@@ -1780,8 +2261,22 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
       if (pvwSc && pvwSc.id !== S.programSceneId && S.take === null) sw.setPreviewScene(scenePayload(pvwSc));
       else sw.refresh();
     }
+    window.addEventListener('pointerdown', (e) => {
+      if (ctxMenuEl && !ctxMenuEl.contains(e.target)) closeCtxMenu();
+    }, true);
+    window.addEventListener('scroll', closeCtxMenu, true);
     window.addEventListener('keydown', (e) => {
-      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.repeat && !e.target.closest?.('input, textarea, select, [contenteditable]') && !document.querySelector('.modal-back')) {
+      if (e.key === 'Escape' && ctxMenuEl) { closeCtxMenu(); return; }
+      if (e.target.closest?.('input, textarea, select, [contenteditable]') || document.querySelector('.modal-back')) return;
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'z') {
+        const sc = selectedScene();
+        if (sc && (undoStacks.get(sc.id) || []).length) {
+          e.preventDefault();
+          undoScene(sc);
+        }
+        return;
+      }
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.repeat) {
         const n = +e.key;
         if (n >= 1 && n <= 9) {
           const sc = list()[n - 1];
@@ -1792,6 +2287,28 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
         }
       }
     });
+  }
+
+  // Garante que uma fonte recém-criada entre na lista de Fontes da cena alvo (sem duplicar).
+  function ensureSourceInScene(sceneOrId, srcId) {
+    if (!srcId || !S.sources.has(srcId)) return -1;
+    const sc = typeof sceneOrId === 'string' ? findById(sceneOrId) : (sceneOrId || selectedScene());
+    if (!sc) return -1;
+    ensureUids(sc);
+    const existing = (sc.stage || []).findIndex((x) => x.id === srcId);
+    if (existing >= 0) {
+      selectedSlot = { sceneId: sc.id, idx: existing };
+      onSelectChange?.(selectedSlot);
+      render();
+      return existing;
+    }
+    const newIdx = appendSource(sc, srcId);
+    if (newIdx >= 0) {
+      selectedSlot = { sceneId: sc.id, idx: newIdx };
+      onSelectChange?.(selectedSlot);
+      afterSceneEdit(sc);
+    }
+    return newIdx;
   }
 
   return {
@@ -1811,10 +2328,27 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
     toggleSource,
     moveSource,
     addSource,
+    ensureSourceInScene,
     appendNestedScene,
     duplicateSource,
     removeSourceAt,
     toggleItemHidden,
+    toggleItemLocked,
+    moveScene,
+    clearSceneSources,
+    transformItem,
+    moveSourceExtreme,
+    pushUndo,
+    undoScene,
+    hasPreviewDirty: (sceneId) => !!previewDirtySceneId && (!sceneId || previewDirtySceneId === sceneId),
+    openMonitorContextMenu,
+    openSceneContextMenu,
+    openSourceContextMenu,
+    closeCtxMenu,
+    editComposition,
+    rename,
+    duplicate,
+    remove,
     replaceSlotSource,
     placeSourceAtPoint,
     swapSlotPositions,
@@ -1823,6 +2357,7 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
     setSceneBg,
     openSceneBgPicker,
     ensureStageScene,
+    syncStageSceneFromStudio,
     wouldCycle,
     selectedScene,
     cutScene,

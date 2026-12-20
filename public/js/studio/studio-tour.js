@@ -111,6 +111,17 @@ export function createStudioTour({ mount, steps, storageKey = 'castdeck.studio.t
     void card.offsetWidth;
     card.classList.add('lb-tour-anim');
     activeCleanup = typeof step.enter === 'function' ? step.enter() || null : null;
+    const afterTarget = targetOf(step);
+    if (afterTarget && afterTarget !== target) {
+      clearTarget();
+      afterTarget.classList.add('lb-tour-target');
+    }
+    if (afterTarget) {
+      const r2 = afterTarget.getBoundingClientRect();
+      if (r2.height > 0 && (r2.top < 0 || r2.bottom > innerHeight)) afterTarget.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+      card.classList.toggle('at-top', r2.height > 0 && (r2.top > innerHeight * 0.52 || r2.bottom > innerHeight * 0.78));
+      tour.classList.add('has-target');
+    }
   }
 
   function start() {

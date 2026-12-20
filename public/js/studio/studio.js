@@ -49,6 +49,7 @@ import { createBreaks } from './breaks.js';
 import { createScenes } from './scenes.js';
 import { createProductionScenes } from './production-scenes.js';
 import { createMonitorTransformOverlay } from './monitor-transform.js';
+import { createMidiController } from './midi.js';
 import { createDsk } from './dsk.js';
 import { createCameraPanel } from './camera-panel.js';
 import { createPtzHud } from './ptz-hud.js';
@@ -158,6 +159,8 @@ let autoVoice; // AUTO-VOZ: corte automático por quem está falando (só com a 
 let meters; // medidores de áudio à vista (programa + miniaturas)
 let scenes; // cenas rápidas F1–F6
 let productionScenes; // cenas de produção estilo OBS/vMix (composição + corte entre cenas)
+let midiCtrl; // controlador MIDI global com aprendizado (Web MIDI)
+let pendingAddScene = null; // { sceneId, at } quando o usuário escolheu "Usar uma fonte nova" numa cena
 let raffle; // sorteio ao vivo (QR Code + chat)
 let breaks; // blocos de Break Comercial
 let dsk; // DSK 1 e 2 (camadas por cima do programa)
@@ -423,12 +426,57 @@ async function boot() {
       },
       {
         title: 'Mesa de corte',
-        body: 'Para operar como OBS/vMix: prévia, programa, CORTE, AUTO e FTB. Ative quando precisar de troca rápida de câmeras.',
+        body: 'Para operar como OBS/vMix: prévia, programa, CORTE, AUTO e FTB. Ative quando precisar de troca rápida de câmeras e do Modo Cenas.',
         target: '#btn-switcher',
         enter: () => {
           const was = !!S.switcher;
           if (!was) $('#btn-switcher')?.click();
           return () => { if (!was && S.switcher) $('#btn-switcher')?.click(); };
+        },
+      },
+      {
+        title: 'Modo Cenas (estilo OBS)',
+        body: 'Miniaturas 16:9 ao vivo com a cena Palco fixa. Um clique envia para a PRÉVIA, duplo clique corta direto ao ar (ou use Alt+1..9 / Alt+Shift+1..9). Clique com botão direito em qualquer cena para fundo, layout, duplicar, reordenar e limpar.',
+        target: '#sw-obs-dock',
+        enter: () => {
+          const wasSw = !!S.switcher;
+          const wasDock = switcher?.getDockMode?.() || 'cams';
+          if (!wasSw) switcher?.setMode?.(true, { silent: true });
+          switcher?.setDockMode?.('scenes');
+          return () => {
+            if (wasDock !== 'scenes') switcher?.setDockMode?.(wasDock);
+            if (!wasSw && S.switcher) switcher?.setMode?.(false, { silent: true });
+          };
+        },
+      },
+      {
+        title: 'Prévia segura, corte e redimensionamento',
+        body: 'Arraste fontes na PRÉVIA para mover, puxe os cantos para redimensionar (até 400%), segure Alt para cortar a imagem e dê duplo clique para tela cheia. Ctrl+Z desfaz e alterações na Prévia não mexem no ar até você clicar em CORTE (Espaço) ou AUTO (T).',
+        target: '.sw-pvw-box',
+        enter: () => {
+          const wasSw = !!S.switcher;
+          const wasDock = switcher?.getDockMode?.() || 'cams';
+          if (!wasSw) switcher?.setMode?.(true, { silent: true });
+          switcher?.setDockMode?.('scenes');
+          return () => {
+            if (wasDock !== 'scenes') switcher?.setDockMode?.(wasDock);
+            if (!wasSw && S.switcher) switcher?.setMode?.(false, { silent: true });
+          };
+        },
+      },
+      {
+        title: 'Fontes da cena, cadeado e cenas aninhadas',
+        body: 'O botão + deixa reutilizar uma fonte já cadastrada (ou uma cena aninhada) ou cadastrar uma fonte nova, que entra direto na cena. Use o olho para ocultar, o cadeado para travar posição, arraste para reordenar e clique com botão direito em Transformar ou Ordem.',
+        target: '.sw-obs-sources',
+        enter: () => {
+          const wasSw = !!S.switcher;
+          const wasDock = switcher?.getDockMode?.() || 'cams';
+          if (!wasSw) switcher?.setMode?.(true, { silent: true });
+          switcher?.setDockMode?.('scenes');
+          return () => {
+            if (wasDock !== 'scenes') switcher?.setDockMode?.(wasDock);
+            if (!wasSw && S.switcher) switcher?.setMode?.(false, { silent: true });
+          };
         },
       },
       {
@@ -443,8 +491,8 @@ async function boot() {
         },
       },
       {
-        title: 'Busca rápida de funções',
-        body: 'Encontre qualquer painel, ação ou atalho pelo nome. Use Ctrl+K a qualquer momento.',
+        title: 'Busca rápida, atalhos e MIDI',
+        body: 'Encontre qualquer painel, cena, fonte, transformação, atalho ou o Controle MIDI pelo nome. Use Ctrl+K a qualquer momento.',
         target: '#btn-cmd',
         enter: () => {
           $('#btn-cmd')?.click();
@@ -816,7 +864,7 @@ async function buildStudio() {
   mixer.onPrefs = (id, p) => {
     if (!id.startsWith('host:') && id !== 'pad:sfx' && id !== 'music:ambient') return;
     const cur = loadPrefs().mixer || {};
-    savePrefs({ mixer: { ...cur, ch: { ...(cur.ch || {}), [id]: { volume: p.volume, muted: !!p.muted, nrOn: p.nrOn, nrAmount: p.nrAmount, cc: p.cc, sends: p.sends } } } });
+    savePrefs({ mixer: { ...cur, ch: { ...(cur.ch || {}), [id]: { volume: p.volume, muted: !!p.muted, nrOn: p.nrOn, nrAmount: p.nrAmount, cc: p.cc, sends: p.sends, route: p.route ? { ...p.route } : null } } } });
   };
   // Mute do host tem UMA fonte de verdade (o mixer): botão do estúdio, painel e celular seguem o mesmo estado.
   mixer.onMute = (id, muted) => {
@@ -1084,6 +1132,7 @@ async function buildStudio() {
     getScenePreview: () => productionScenes?.getPreviewPayload?.(),
     getProgramScenePreview: () => productionScenes?.getProgramPayload?.(),
     getProgramSceneName: () => productionScenes?.getProgramName?.(),
+    hasPreviewDirty: (sceneId) => productionScenes?.hasPreviewDirty?.(sceneId),
     onTakeScene: (kind, ms, opts) => productionScenes?.takePreviewScene?.(kind, ms, opts),
     onRevertScene: (snap) => productionScenes?.revertScene?.(snap),
     openFx: (id) => openFx(id),
@@ -1722,6 +1771,63 @@ async function buildStudio() {
 
     add('live.mic', 'acoes', S.local.micOn ? 'Microfone ligado' : 'Microfone mudo', 'alternar microfone do host', () => $('#c-mic')?.click(), { active: !!S.local.micOn, aliases: 'mic microfone mudo mute audio' });
     add('live.record', 'acoes', S.recording ? 'Parar gravação' : 'Gravar programa', 'gravação local em MP4', () => { S.recording ? stopRecord() : openRecordModal(); }, { active: !!S.recording, aliases: 'gravar gravacao record mp4' });
+    // ---- Cenas de produção (OBS): prévia, corte, dissolve, ordem, desfazer, fundo e layout ----
+    const prodScenes = productionScenes?.list?.() || [];
+    prodScenes.forEach((sc, i) => {
+      const n = i + 1;
+      add('pscene.preview.' + sc.id, 'cenas', 'Prévia · ' + sc.name, 'enviar cena para Prévia', () => productionScenes?.apply?.(sc, { preview: true }), {
+        key: n <= 9 ? 'Alt+' + n : '',
+        active: S.previewSceneId === sc.id && S.pvwMode === 'scene',
+        aliases: 'cena previa preview pvw ' + sc.name,
+      });
+      add('pscene.cut.' + sc.id, 'cenas', 'Cortar · ' + sc.name, 'colocar cena no ar (PGM)', () => productionScenes?.cutScene?.(sc), {
+        key: n <= 9 ? 'Alt+Shift+' + n : '',
+        active: S.programSceneId === sc.id && S.take === null,
+        aliases: 'cena cortar cut pgm programa no ar ' + sc.name,
+      });
+      add('pscene.auto.' + sc.id, 'cenas', 'AUTO · ' + sc.name, 'dissolve suave para esta cena', () => productionScenes?.autoScene?.(sc), {
+        aliases: 'cena auto dissolver transicao ' + sc.name,
+      });
+    });
+    const selSc = productionScenes?.selectedScene?.();
+    if (selSc) {
+      add('pscene.undo', 'cenas', 'Desfazer alteração na cena', 'volta posição/corte/camadas', () => productionScenes?.undoScene?.(selSc), { key: 'Ctrl+Z', aliases: 'desfazer undo voltar cena' });
+      add('pscene.move.prev', 'cenas', 'Mover cena para cima/esquerda', 'reordenar cena selecionada', () => productionScenes?.moveScene?.(selSc, -1), { aliases: 'mover reordenar cena cima esquerda' });
+      add('pscene.move.next', 'cenas', 'Mover cena para baixo/direita', 'reordenar cena selecionada', () => productionScenes?.moveScene?.(selSc, 1), { aliases: 'mover reordenar cena baixo direita' });
+      add('pscene.bg', 'cenas', 'Fundo da cena', 'escolher imagem ou cor de fundo', () => productionScenes?.openSceneBgPicker?.(selSc), { aliases: 'fundo background imagem cor cena' });
+      add('pscene.layout', 'cenas', 'Construtor de layout da cena', 'editor amplo de camadas', () => productionScenes?.editComposition?.(selSc), { aliases: 'layout compositor camadas editar cena' });
+      add('pscene.dup', 'cenas', 'Duplicar cena selecionada', 'cria uma cópia da cena', () => productionScenes?.duplicate?.(selSc), { aliases: 'duplicar copiar cena' });
+      add('pscene.clear', 'cenas', 'Limpar fontes da cena', 'remove todas as camadas da cena', () => productionScenes?.clearSceneSources?.(selSc), { aliases: 'limpar esvaziar remover fontes cena' });
+    }
+
+    // ---- Transformação e camadas da fonte selecionada na cena ----
+    const selSlot = productionScenes?.getSelectedSlot?.() || { sceneId: null, idx: -1 };
+    const slotSc = selSlot.sceneId ? prodScenes.find((x) => x.id === selSlot.sceneId) : selSc;
+    const slotIdx = selSlot.idx >= 0 && slotSc?.stage?.[selSlot.idx] ? selSlot.idx : -1;
+    const hasSlot = !!(slotSc && slotIdx >= 0);
+    const xfRun = (op) => () => { if (hasSlot) productionScenes?.transformItem?.(slotSc, slotIdx, op); };
+    add('xf.fit', 'transform', 'Ajustar fonte à tela', 'escala para caber no canvas', xfRun('fit'), { disabled: !hasSlot, aliases: 'transformar ajustar fit tela' });
+    add('xf.fill', 'transform', 'Preencher tela (100%)', 'cobre o canvas inteiro', xfRun('fill'), { disabled: !hasSlot, aliases: 'transformar preencher fill cheia 100' });
+    add('xf.center', 'transform', 'Centralizar fonte na tela', 'alinha centro H e V', xfRun('center'), { disabled: !hasSlot, aliases: 'transformar centralizar centro alinhar' });
+    add('xf.centerH', 'transform', 'Centralizar horizontal', 'alinha no meio na horizontal', xfRun('centerH'), { disabled: !hasSlot, aliases: 'transformar centralizar horizontal' });
+    add('xf.centerV', 'transform', 'Centralizar vertical', 'alinha no meio na vertical', xfRun('centerV'), { disabled: !hasSlot, aliases: 'transformar centralizar vertical' });
+    add('xf.clearCrop', 'transform', 'Limpar corte (Alt)', 'remove o recorte da fonte selecionada', xfRun('clearCrop'), { disabled: !hasSlot, aliases: 'transformar limpar corte crop alt reset' });
+    add('xf.reset', 'transform', 'Redefinir transformação', 'volta posição, tamanho e corte', xfRun('reset'), { disabled: !hasSlot, aliases: 'transformar reset redefinir padrao' });
+    add('xf.copy', 'transform', 'Copiar transformação', 'copia posição/tamanho/corte', xfRun('copy'), { disabled: !hasSlot, aliases: 'transformar copiar copy' });
+    add('xf.paste', 'transform', 'Colar transformação', 'aplica transformação copiada', xfRun('paste'), { disabled: !hasSlot, aliases: 'transformar colar paste' });
+    add('xf.lock', 'transform', 'Travar / destravar fonte', 'cadeado contra arrasto acidental', () => { if (hasSlot) productionScenes?.toggleItemLocked?.(slotSc, slotIdx); }, { disabled: !hasSlot, aliases: 'travar destravar cadeado lock fonte' });
+    add('xf.eye', 'transform', 'Mostrar / ocultar fonte', 'alterna olho da camada na cena', () => { if (hasSlot) productionScenes?.toggleItemHidden?.(slotSc, slotIdx); }, { disabled: !hasSlot, aliases: 'mostrar ocultar olho esconder visivel fonte' });
+    add('xf.front', 'transform', 'Trazer fonte para o topo', 'maior prioridade de camada', () => { if (hasSlot) productionScenes?.moveSourceExtreme?.(slotSc, slotIdx, true); }, { disabled: !hasSlot, aliases: 'ordem camada topo frente cima' });
+    add('xf.back', 'transform', 'Enviar fonte para o fundo', 'menor prioridade de camada', () => { if (hasSlot) productionScenes?.moveSourceExtreme?.(slotSc, slotIdx, false); }, { disabled: !hasSlot, aliases: 'ordem camada fundo tras baixo' });
+    add('xf.up', 'transform', 'Subir 1 camada', 'trazer fonte para frente', () => { if (hasSlot) { productionScenes?.pushUndo?.(slotSc); productionScenes?.moveSource?.(slotSc, slotIdx, 1); } }, { disabled: !hasSlot, aliases: 'ordem camada subir frente' });
+    add('xf.down', 'transform', 'Descer 1 camada', 'enviar fonte para trás', () => { if (hasSlot) { productionScenes?.pushUndo?.(slotSc); productionScenes?.moveSource?.(slotSc, slotIdx, -1); } }, { disabled: !hasSlot, aliases: 'ordem camada descer tras' });
+    add('xf.fullscreen', 'transform', 'Tela cheia da fonte (cena)', 'alterna tela cheia da camada', () => { if (hasSlot) productionScenes?.toggleFullscreenItem?.(slotSc, slotIdx); }, { disabled: !hasSlot, key: '2× clique', aliases: 'tela cheia fullscreen fonte camada' });
+    add('xf.dup', 'transform', 'Duplicar fonte na cena', 'cria cópia independente na cena', () => { if (hasSlot) { productionScenes?.pushUndo?.(slotSc); productionScenes?.duplicateSource?.(slotSc, slotIdx); } }, { disabled: !hasSlot, aliases: 'duplicar copiar fonte camada cena' });
+    add('xf.remove', 'transform', 'Remover fonte da cena', 'tira a camada selecionada da cena', () => { if (hasSlot) { productionScenes?.pushUndo?.(slotSc); productionScenes?.removeSourceAt?.(slotSc, slotIdx); } }, { disabled: !hasSlot, aliases: 'remover apagar excluir fonte camada cena' });
+
+    // ---- MIDI global ----
+    add('midi.open', 'midi', 'Configurar controle MIDI', 'mapear pads, botões e faders MIDI', () => midiCtrl?.open?.(), { aliases: 'midi controlador usb pad botao fader knob aprender learn' });
+
     add('live.stream', 'acoes', S.streaming ? 'Parar transmissão' : 'Transmitir ao vivo', 'abre destinos se necessário', () => { S.streaming ? stopLive() : openGoLive(); }, { active: !!S.streaming, aliases: 'live transmissao stream ao vivo' });
     shortcutCache = out;
     shortcutCacheAt = now;
@@ -1977,8 +2083,8 @@ async function buildStudio() {
     return hotkeyMap;
   }
   function openHotkeyEditor() {
-    const CAT = { cenas: 'Cenas rápidas', fontes: 'Fontes', layouts: 'Layouts', gcs: 'GCs', playout: 'Playout', pgm: 'PGM / Mesa', paineis: 'Painéis', acoes: 'Ações ao vivo' };
-    const ORDER = ['pgm', 'cenas', 'fontes', 'layouts', 'gcs', 'playout', 'paineis', 'acoes'];
+    const CAT = { cenas: 'Cenas', fontes: 'Fontes', transform: 'Transformação', layouts: 'Layouts', gcs: 'GCs', playout: 'Playout', pgm: 'PGM / Mesa', paineis: 'Painéis', acoes: 'Ações ao vivo', midi: 'MIDI' };
+    const ORDER = ['pgm', 'cenas', 'fontes', 'transform', 'layouts', 'gcs', 'playout', 'paineis', 'acoes', 'midi'];
     const draw = () => {
       const actions = shortcutActions().filter((a) => !a.disabled);
       return ORDER.map((cat) => {
@@ -1989,7 +2095,7 @@ async function buildStudio() {
     };
     modal(`<div class="sc-hotkeys-editor"><h3>Teclas e atalhos</h3>
       <p class="sub">Personalize como no OBS/vMix. As teclas definidas aqui substituem os atalhos fixos e valem fora de campos de texto.</p>
-      <div class="sc-profile-row"><span class="hint grow">Perfis rápidos:</span><button type="button" class="btn sm" data-hk-profile="castdeck">CastDeck</button><button type="button" class="btn sm" data-hk-profile="obs">OBS</button><button type="button" class="btn sm" data-hk-profile="vmix">vMix</button></div>
+      <div class="sc-profile-row"><span class="hint grow">Perfis rápidos:</span><button type="button" class="btn sm" data-hk-profile="castdeck">CastDeck</button><button type="button" class="btn sm" data-hk-profile="obs">OBS</button><button type="button" class="btn sm" data-hk-profile="vmix">vMix</button><button type="button" class="btn sm primary" id="sc-hk-midi">MIDI…</button></div>
       <div id="sc-hk-list">${draw()}</div>
       <p class="hint" style="margin:8px 0 0">Dica: clique em Definir e pressione a tecla. Esc cancela. Evite combinar com Ctrl+K, F8–F10 (Replay) e atalhos do navegador.</p>
       <div class="modal-actions"><button class="btn" data-close>Fechar</button></div></div>`, {
@@ -2033,6 +2139,7 @@ async function buildStudio() {
             bind();
           }));
         };
+        m.querySelector('#sc-hk-midi')?.addEventListener('click', () => midiCtrl?.open?.());
         m.querySelectorAll('[data-hk-profile]').forEach((b) => b.addEventListener('click', () => {
           applyHotkeyProfile(b.dataset.hkProfile);
           const list = m.querySelector('#sc-hk-list');
@@ -2282,6 +2389,8 @@ async function buildStudio() {
       { id: 'act:replay', title: 'Abrir Replay & VAR', hint: 'Ação · Replay', kw: 'replay var clipe console shift r', run: () => $('#btn-replay')?.click() },
       { id: 'act:remote', title: 'Controle remoto no celular', hint: 'Ação · Remoto', kw: 'remoto celular qr telefone controle', run: () => $('#btn-remote')?.click() },
       { id: 'act:clear', title: 'Limpar tela (tirar tudo do ar)', hint: 'Ação · Palco', kw: 'limpar tela tirar tudo ar limpar programa', run: () => $('#deck-clear')?.click() },
+      { id: 'act:midi', title: 'Controle MIDI (mapear pads/botões/faders)', hint: 'Ação · MIDI', kw: 'midi controlador usb aprender learn pad knob fader', run: () => midiCtrl?.open?.() },
+      { id: 'act:hotkeys', title: 'Editar atalhos de teclado', hint: 'Ação · Atalhos', kw: 'atalhos teclas personalizar obs vmix hotkey', run: () => openHotkeyEditor() },
       { id: 'act:shortcuts', title: 'Ver atalhos de teclado (?)', hint: 'Ajuda', kw: 'atalhos teclado ajuda', run: () => openShortcuts() },
     ].map((a) => ({ ...a, grupo: 'Ações' }));
 
@@ -2294,14 +2403,27 @@ async function buildStudio() {
       grupo: 'Painéis',
     })));
 
-    const cmdItens = [...cmdAcoes, ...cmdPaineis];
+    const CMD_CAT_LABEL = { pgm: 'PGM / Mesa', cenas: 'Cenas', fontes: 'Fontes', transform: 'Transformação', layouts: 'Layouts', gcs: 'GCs', playout: 'Playout', paineis: 'Painéis', acoes: 'Ações', midi: 'MIDI' };
+    const seenCmd = new Set([...cmdAcoes, ...cmdPaineis].map((x) => x.title.toLowerCase()));
+    const cmdAtalhos = shortcutActions()
+      .filter((a) => !a.disabled && a.cat !== 'paineis' && !seenCmd.has(String(a.label || '').toLowerCase()))
+      .map((a) => ({
+        id: 'sc:' + a.id,
+        title: a.label,
+        hint: a.hint || CMD_CAT_LABEL[a.cat] || a.cat,
+        kbd: hotkeyPretty(actionKey(a)) || '',
+        kw: `${a.label} ${a.hint || ''} ${a.aliases || ''} ${CMD_CAT_LABEL[a.cat] || ''} ${a.id}`,
+        run: () => runShortcut(a.id),
+        grupo: CMD_CAT_LABEL[a.cat] || 'Ações',
+      }));
+    const cmdItens = [...cmdAcoes, ...cmdPaineis, ...cmdAtalhos];
     const cmdPorId = new Map(cmdItens.map((it) => [it.id, it]));
     const cmdRecentes = cmdMru().map((id) => cmdPorId.get(id)).filter(Boolean).slice(0, 6);
 
     modal(`<div class="cmd-palette">
       <div class="cmd-head">
         <span aria-hidden="true">🔍</span>
-        <input class="input cmd-input" id="cmd-input" placeholder="Buscar painel ou ação — ex.: youtube, gc, pad, mixer, chave…" autocomplete="off">
+        <input class="input cmd-input" id="cmd-input" placeholder="Buscar cena, fonte, transformação, MIDI, painel ou ação…" autocomplete="off">
         <kbd>Esc</kbd>
       </div>
       <div class="cmd-list" id="cmd-list" role="listbox"></div>
@@ -2351,7 +2473,7 @@ async function buildStudio() {
             const title = terms.length ? cmdHl(it.title, terms) : esc(it.title);
             const hint = terms.length ? cmdHl(it.hint, terms) : esc(it.hint);
             html += `<button type="button" class="cmd-item ${idx === selIdx ? 'sel' : ''}" data-cmd-idx="${idx}" role="option" aria-selected="${idx === selIdx}">
-              <strong>${title}</strong>
+              <strong>${title}${it.kbd ? ` <kbd style="margin-left:6px;font-size:10px;opacity:.75">${esc(it.kbd)}</kbd>` : ''}</strong>
               <span>${hint}</span>
             </button>`;
           });
@@ -2712,7 +2834,7 @@ async function buildStudio() {
     renderLayouts,
     syncTally: () => switcher?.syncTally(),
     getSwitcher: () => switcher,
-    openAddSourcePanel: () => openAddCamera(),
+    openAddSourcePanel: (scene) => { pendingAddScene = scene?.id ? { sceneId: scene.id, at: Date.now() } : null; openAddCamera(); },
     getBackgroundOptions: () => {
       const nice = (v) => String(v || '').split('/').pop().replace(/\.[^.]+$/, '') || 'Imagem';
       const built = BUILTIN_BG.filter((x) => x.type === 'image').map((x) => ({ type: 'image', value: x.value, label: nice(x.value), custom: false }));
@@ -2748,6 +2870,8 @@ async function buildStudio() {
     getView: () => switcher?.getPreviewView?.(),
     getScenes: () => productionScenes,
     isEnabled: () => !!S.switcher && S.pvwMode === 'scene' && !comp.fade && !S.ftb,
+    isSwitcherOn: () => !!S.switcher,
+    onContextMenu: (e, info) => productionScenes?.openMonitorContextMenu?.(e, info),
   });
   pgmTransform = createMonitorTransformOverlay({
     container: $('#program'),
@@ -2756,10 +2880,21 @@ async function buildStudio() {
     getView: () => comp,
     getScenes: () => productionScenes,
     // Habilitado também no modo PGM (quando uma cena está no ar) para duplo clique = tela cheia igual ao Palco.
-    isEnabled: () => S.take === null && !comp.fade && !S.ftb,
+    isEnabled: () => S.take === null && comp.take == null && !S.solo && !comp.solo && !comp.fade && !S.ftb,
+    isSwitcherOn: () => !!S.switcher,
+    onContextMenu: (e, info) => productionScenes?.openMonitorContextMenu?.(e, info),
   });
+  midiCtrl = createMidiController({
+    getActions: () => shortcutActions(),
+    runAction: (id) => runShortcut(id),
+    modal,
+    esc,
+    toast,
+  });
+  midiCtrl.autoStart();
   syncTransforms();
   window.__castdeck.productionScenes = productionScenes;
+  window.__castdeck.midi = midiCtrl;
   window.__castdeck.transforms = { sync: syncTransforms, get pvw() { return pvwTransform; }, get pgm() { return pgmTransform; } };
   window.__castdeck.raffle = raffle;
   // DSK 1 e 2: camadas por cima do programa, iguais no modo Estúdio e na mesa de corte
@@ -3421,7 +3556,22 @@ function restoreDerivedSources() {
   else renderTiles();
 }
 
+function autoAddNewSourceToScene(id, s) {
+  if (!productionScenes || !id || !s) return;
+  if (isBackgroundVideo(id) || s.derivedFrom) return;
+  if (id === 'host:cam' && !pendingAddScene) return;
+  if (String(id).startsWith('guest:') && !pendingAddScene) return;
+  const inScenesMode = !!(S.switcher && S.pvwMode === 'scene');
+  const freshPending = pendingAddScene && (Date.now() - pendingAddScene.at < 180_000);
+  if (!freshPending && !inScenesMode) return;
+  const targetId = freshPending ? pendingAddScene.sceneId : productionScenes.selectedScene?.()?.id;
+  if (!targetId) return;
+  const idx = productionScenes.ensureSourceInScene?.(targetId, id);
+  if (freshPending && idx >= 0) pendingAddScene = null;
+}
+
 function addVideoSource(id, stream, meta) {
+  const isNewSource = !S.sources.has(id);
   let s = S.sources.get(id);
   if (!s) {
     const el = document.createElement('video');
@@ -3458,6 +3608,7 @@ function addVideoSource(id, stream, meta) {
     }
   }
   comp.upsertSource(id, { kind: s.kind, label: s.label, el: s.el, camOff: s.camOff, adjust: s.adjust || null });
+  if (isNewSource) autoAddNewSourceToScene(id, s);
   if (id === 'host:cam') watchHostCamera();
   renderTiles();
   renderControls();
@@ -3709,6 +3860,8 @@ function airKeys() {
 function syncMediaProgramRoutes() {
   for (const m of S.sources.values()) {
     if (m.kind !== 'media') continue;
+    // Se o operador escolheu PGM manualmente no canal, a automação nunca sobrescreve.
+    if (mixer.hasManualProgram?.(m.id)) continue;
     const auto = S.brand.mediaAudioAuto !== false;
     const onAirMedia = S.stage.includes(m.id) || S.take === m.id || !!(dsk?.airIds?.() || []).includes(m.id);
     // Auto ligado: força PGM. Auto desligado: bloqueia o áudio automático dessas
@@ -3718,27 +3871,36 @@ function syncMediaProgramRoutes() {
   }
 }
 
-// Ao cortar uma fonte para o PGM, o canal de áudio dela precisa acender o PGM no mixer.
-// O caminho de palco não vence uma rota antiga "fora do PGM"; esta sincronização
-// desfaz essa rota no take e devolve ao palco quando a fonte sai do ar.
+// Ao cortar uma fonte para o PGM, o canal de áudio dela acompanha a automação.
+// Nunca sobrescreve rota PGM manual salva pelo operador nem reabre microfone (host:mic)
+// quando "Áudio automático de vídeo no PGM" está desligado.
 function syncTakeProgramRoutes() {
+  const auto = S.brand.mediaAudioAuto !== false;
   if (!S.take) {
     for (const id of autoTakePgmRoutes) {
+      if (mixer.hasManualProgram?.(id)) continue;
+      if (id === 'host:mic' && !auto) continue;
       try { mixer.setProgram(id, null, { save: false }); } catch { }
     }
     autoTakePgmRoutes.clear();
     return;
   }
-  const auto = S.brand.mediaAudioAuto !== false;
   for (const [id, s] of mixer.sources) {
+    // Escolha manual do operador no botão PGM sempre vence a automação.
+    if (mixer.hasManualProgram?.(id)) {
+      autoTakePgmRoutes.delete(id);
+      continue;
+    }
     const inTake = id === S.take || s.stageKey === S.take;
     if (inTake) {
-      // Com a automação desligada, o canal do take fica explicitamente fora do PGM;
-      // o operador acende manualmente pelo botão PGM quando quiser.
+      // Com a automação desligada, não reabre microfone nem força áudio do take no PGM.
+      if (!auto && id === 'host:mic') continue;
       try { mixer.setProgram(id, auto, { save: false }); } catch { }
       autoTakePgmRoutes.add(id);
     } else if (autoTakePgmRoutes.has(id)) {
-      try { mixer.setProgram(id, null, { save: false }); } catch { }
+      if (!(id === 'host:mic' && !auto)) {
+        try { mixer.setProgram(id, null, { save: false }); } catch { }
+      }
       autoTakePgmRoutes.delete(id);
     }
   }
@@ -3981,8 +4143,8 @@ function bindStageCanvasDrag({ cv, mark, getView, canEditScene, onDropOutsideSce
         else if (hitIdx < 0) {
           productionScenes.ensureFreeForDirectEdit(edScene, view);
           const cur = edScene.slots[dp.fromIdx] || { x: 0.3, y: 0.3, w: 0.36, h: 0.36 };
-          const nx = Math.max(0, Math.min(1 - cur.w, cx / view.W - cur.w / 2));
-          const ny = Math.max(0, Math.min(1 - cur.h, cy / view.H - cur.h / 2));
+          const nx = Math.max(-cur.w + 0.04, Math.min(0.96, cx / view.W - cur.w / 2));
+          const ny = Math.max(-cur.h + 0.04, Math.min(0.96, cy / view.H - cur.h / 2));
           productionScenes.updateSlotLive(edScene, dp.fromIdx, { ...cur, x: nx, y: ny }, { commit: true });
         }
         return;
@@ -4032,7 +4194,7 @@ function installStageFileDrop() {
     // Deixa o navegador pintar o estado de drop antes de criar/decodificar o vídeo.
     setTimeout(() => {
       const antes = S.stage.slice();
-      const fonte = addMediaFile(file, { silent: true });
+      const fonte = addMediaFile(file, { silent: true, addToScene: true });
       if (!fonte) return;
       setStage([...new Set([...antes, fonte.id])]);
       toast(`“${fonte.label}” entrou no palco. Aperte Tocar para iniciar.`, 'ok');
@@ -6126,6 +6288,7 @@ function addMediaFile(file, opts = {}) {
     applySourceAdjust(s);
     S.sources.set(id, s);
     comp.upsertSource(id, { kind: 'image', label, el: img, url, camOff: false, adjust: s.adjust || null });
+    if (!opts.silent || opts.addToScene) autoAddNewSourceToScene(id, s);
     renderTiles();
     extras?.mediaAdded(s, file);
     if (opts.silent) return s;
@@ -6154,6 +6317,7 @@ function addMediaFile(file, opts = {}) {
   S.sources.set(id, s);
   normalizeQueue();
   comp.upsertSource(id, { kind: 'media', label: s.label, el, url, camOff: isAudio, adjust: s.adjust || null });
+  if (!opts.silent || opts.addToScene) autoAddNewSourceToScene(id, s);
   mixer.addElement(id, el, { ownerId: 'host', stageKey: id, monitor: true });
   // Não pré-carrega a biblioteca inteira: só metadados até o operador dar play.
   el.preload = 'metadata';
@@ -6450,7 +6614,7 @@ function playMedia(id, { followOnPlay = true } = {}) {
   if (s.el.preload !== 'auto') s.el.preload = 'auto';
   s.el.play().catch(() => { });
   // Qualquer mídia no palco ou no take vai ao PGM; só-áudio também fica monitorada.
-  if (s.kind === 'media' && (S.stage.includes(id) || S.take === id)) {
+  if (s.kind === 'media' && (S.stage.includes(id) || S.take === id) && !mixer.hasManualProgram?.(id)) {
     try {
       if (S.brand.mediaAudioAuto !== false) mixer.setRoute(id, { program: true, monitor: true });
       else mixer.setProgram(id, false, { save: false });
@@ -7754,6 +7918,67 @@ function connectSignaling() {
           if (Number.isInteger(n)) window.__castdeck?.previewScene?.(n);
           break;
         }
+        case 'pscene.preview':
+        case 'pscene.cut':
+        case 'pscene.auto': {
+          const arr = productionScenes?.list?.() || [];
+          const sc = a.id
+            ? arr.find((x) => x.id === String(a.id))
+            : a.nome
+              ? arr.find((x) => String(x.name || '').toLowerCase() === String(a.nome).toLowerCase())
+              : arr[a.index != null ? Number(a.index) : Number(a.numero) - 1];
+          if (sc) {
+            if (a.tipo === 'pscene.cut') productionScenes.cutScene(sc);
+            else if (a.tipo === 'pscene.auto') productionScenes.autoScene(sc);
+            else productionScenes.apply(sc, { preview: true });
+          }
+          break;
+        }
+        case 'pscene.undo':
+          productionScenes?.undoScene?.();
+          break;
+        case 'pscene.move': {
+          const sc = productionScenes?.selectedScene?.();
+          if (sc) productionScenes.moveScene(sc, Number(a.dir) >= 0 ? 1 : -1);
+          break;
+        }
+        case 'scene.transform': {
+          const sel = productionScenes?.getSelectedSlot?.() || {};
+          const sc = (sel.sceneId ? productionScenes.list().find((x) => x.id === sel.sceneId) : null) || productionScenes?.selectedScene?.();
+          const idx = a.index != null ? Number(a.index) : sel.idx;
+          if (sc && Number.isInteger(idx) && idx >= 0 && a.op) {
+            productionScenes.transformItem(sc, idx, String(a.op));
+          }
+          break;
+        }
+        case 'scene.item': {
+          const sel = productionScenes?.getSelectedSlot?.() || {};
+          const sc = (sel.sceneId ? productionScenes.list().find((x) => x.id === sel.sceneId) : null) || productionScenes?.selectedScene?.();
+          const idx = a.index != null ? Number(a.index) : sel.idx;
+          if (sc && Number.isInteger(idx) && idx >= 0 && sc.stage?.[idx]) {
+            const op = String(a.op || '');
+            if (op === 'lock' && !sc.stage[idx].locked) productionScenes.toggleItemLocked(sc, idx);
+            else if (op === 'unlock' && sc.stage[idx].locked) productionScenes.toggleItemLocked(sc, idx);
+            else if (op === 'toggleLock') productionScenes.toggleItemLocked(sc, idx);
+            else if (op === 'hide' && !sc.stage[idx].hidden) productionScenes.toggleItemHidden(sc, idx);
+            else if (op === 'show' && sc.stage[idx].hidden) productionScenes.toggleItemHidden(sc, idx);
+            else if (op === 'toggleEye') productionScenes.toggleItemHidden(sc, idx);
+            else if (op === 'front') productionScenes.moveSourceExtreme(sc, idx, true);
+            else if (op === 'back') productionScenes.moveSourceExtreme(sc, idx, false);
+            else if (op === 'up') { productionScenes.pushUndo(sc); productionScenes.moveSource(sc, idx, 1); }
+            else if (op === 'down') { productionScenes.pushUndo(sc); productionScenes.moveSource(sc, idx, -1); }
+            else if (op === 'dup') { productionScenes.pushUndo(sc); productionScenes.duplicateSource(sc, idx); }
+            else if (op === 'remove') { productionScenes.pushUndo(sc); productionScenes.removeSourceAt(sc, idx); }
+            else if (op === 'fullscreen') productionScenes.toggleFullscreenItem(sc, idx);
+          }
+          break;
+        }
+        case 'action.run':
+          if (a.id) runShortcut(String(a.id));
+          break;
+        case 'midi.open':
+          midiCtrl?.open?.();
+          break;
         case 'source.cut':
           if (a.fonte) window.__castdeck?.cutSourcePgm?.(String(a.fonte));
           break;
@@ -12251,6 +12476,7 @@ async function waitUvcStream() {
 
 async function addUvcSource(label, audio = 'usb') {
   const id = 'uvc:1';
+  const isNewUvc = !S.sources.has(id);
   let s = S.sources.get(id);
   if (!s) {
     const img = document.createElement('img');
@@ -12270,6 +12496,7 @@ async function addUvcSource(label, audio = 'usb') {
   // não chegar, troca para JPEGs atualizados em /uvc/frame.jpg.
   s.uvcFallback = setTimeout(() => { if (S.sources.has(id) && !s.el.naturalWidth) startUvcPolling(s); }, 2500);
   comp.upsertSource(id, { kind: 'uvc', label: s.label, el: s.el, camOff: false });
+  if (isNewUvc) autoAddNewSourceToScene(id, s);
   if (!S.stage.includes(id) && S.stage.length < 10) setStage([...S.stage, id]);
   renderTiles();
   renderControls();
@@ -12588,6 +12815,10 @@ async function openAudioInputDialog() {
 
 // "＋ Câmera": câmera ligada neste computador (USB/captura) ou um celular/aparelho pela rede (QR Code)
 async function openAddCamera() {
+  if ((!pendingAddScene || Date.now() - pendingAddScene.at >= 180_000) && S.switcher && S.pvwMode === 'scene') {
+    const selSc = productionScenes?.selectedScene?.();
+    if (selSc?.id) pendingAddScene = { sceneId: selSc.id, at: Date.now() };
+  }
   const pick = await modal(
     `<div class="addcam-head"><div><h3>Fontes</h3><p class="sub">Adicione o que entra no estúdio. Você pode combinar câmeras, telas, áudio e mídia.</p></div></div>
     <div class="addcam-groups">

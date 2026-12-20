@@ -72,7 +72,7 @@ export function openLayoutEditor(layout) {
     <p class="sub">Arraste os espaços e puxe o canto para redimensionar. O espaço <b>1</b> recebe o 1º item do palco, o <b>2</b> o 2º, e assim por diante.</p>
     <div class="le-tools" role="toolbar" aria-label="Ferramentas do layout">
       <div class="le-grp">
-        <button class="btn sm" id="le-add" title="Novo espaço">＋ Espaço</button>
+        <button class="btn sm" id="le-add" title="Adicionar novo slot ao layout">＋ Slot</button>
         <button class="btn sm primary" id="le-dup" title="Copiar o espaço selecionado com o mesmo tamanho (Ctrl+D)">⧉ Duplicar</button>
         <button class="btn sm danger" id="le-rem" title="Remover o espaço selecionado (Delete)">Remover espaço</button>
       </div>

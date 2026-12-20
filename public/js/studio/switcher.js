@@ -17,7 +17,7 @@ const KEY = 'castdeck.switcher';
 const MS_OPTS = [300, 500, 1000];
 const BUS_KINDS = new Set(['camera', 'screen', 'media', 'image', 'uvc']);
 
-export function createSwitcher({ S, comp, $, esc, toast, sendControl, onIngestTally, onAir, onPreview, toggleStage, addCamera, onMode, onDockChange, openFx, fxActive, toggleCohost, isCohost, getScenePreview, getProgramSceneName, getProgramScenePreview, onTakeScene, onRevertScene }) {
+export function createSwitcher({ S, comp, $, esc, toast, sendControl, onIngestTally, onAir, onPreview, toggleStage, addCamera, onMode, onDockChange, openFx, fxActive, toggleCohost, isCohost, getScenePreview, getProgramSceneName, getProgramScenePreview, hasPreviewDirty, onTakeScene, onRevertScene }) {
   let pref = {};
   try {
     pref = JSON.parse(localStorage.getItem(KEY) || '{}');
@@ -282,8 +282,10 @@ export function createSwitcher({ S, comp, $, esc, toast, sendControl, onIngestTa
     if (!S.switcher || comp.fade) return false;
     if (S.pvwMode === 'scene' && onTakeScene) {
       const pvwSc = getScenePreview?.();
-      if (!pvwSc) return S.take !== null;
-      return S.take !== null || pvwSc.id !== S.programSceneId;
+      if (!pvwSc) return S.take !== null || comp.take != null;
+      const dirty = !!hasPreviewDirty?.(pvwSc.id);
+      const outOfSync = S.take !== null || comp.take != null || !!S.solo || !!comp.solo || (!!pvwSc.freeScene !== !!comp.freeScene);
+      return dirty || outOfSync || pvwSc.id !== S.programSceneId;
     }
     return S.pvw !== S.take && (!S.pvw || S.sources.has(S.pvw));
   };

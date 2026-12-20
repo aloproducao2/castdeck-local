@@ -707,6 +707,10 @@ export class AudioMixer {
     return this.isOnAir(id);
   }
 
+  hasManualProgram(id) {
+    return typeof this.prefs.get(id)?.route?.program === 'boolean';
+  }
+
   isMonitored(id) {
     const s = this.sources.get(id);
     if (!s) return false;

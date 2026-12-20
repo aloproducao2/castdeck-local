@@ -5,6 +5,9 @@
 (function () {
   'use strict';
   if (typeof document === 'undefined' || document.getElementById('castdeck-footer')) return;
+  // Nunca mostrar o selo em telas limpas de saída/sinal/projetor/overlay.
+  const p = String(location.pathname || '').toLowerCase();
+  if (/^\/(projector|out|player|cc|widgets)(\/|$|\.html$)/.test(p)) return;
   const SITE = 'https://cast.flue.live/';
   const style = document.createElement('style');
   style.dataset.castdeckFooter = '1';
@@ -42,6 +45,9 @@
     #castdeck-footer strong { font-weight: 800; letter-spacing: -.01em; }
     #castdeck-footer span { color: rgba(185, 166, 255, .92); font-weight: 600; }
     @media (max-width: 480px) { #castdeck-footer { font-size: 9.5px; padding: 3px 7px; } }
+    body:has(.fs-pseudo) #castdeck-footer,
+    body:has(.studio.fs-wall) #castdeck-footer,
+    :fullscreen #castdeck-footer { display: none !important; }
     @media print { #castdeck-footer { display: none !important; } }
   `;
   (document.head || document.documentElement).appendChild(style);
@@ -74,6 +80,9 @@
   });
 
   (document.body || document.documentElement).appendChild(a);
+  const syncFs = () => { a.style.display = document.fullscreenElement ? 'none' : ''; };
+  document.addEventListener('fullscreenchange', syncFs);
+  syncFs();
 
   // Versão atual vem do próprio servidor local; fallback para valor embutido, se existir.
   if (window.__CASTDECK_VERSION__) setVersion(window.__CASTDECK_VERSION__);

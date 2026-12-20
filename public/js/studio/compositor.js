@@ -44,11 +44,11 @@ const num = (v, min, max, fallback) => (Number.isFinite(+v) ? Math.max(min, Math
 // O objeto fica em s.adjust e Ã© salvo em brand.sourceAdjust pelo estÃºdio.
 export function normalizeAdjust(a = {}) {
   const crop = a.crop || {};
-  let l = num(crop.l, 0, 0.5, 0), r = num(crop.r, 0, 0.5, 0);
-  let t = num(crop.t, 0, 0.5, 0), b = num(crop.b, 0, 0.5, 0);
+  let l = num(crop.l, 0, 0.95, 0), r = num(crop.r, 0, 0.95, 0);
+  let t = num(crop.t, 0, 0.95, 0), b = num(crop.b, 0, 0.95, 0);
   // nunca deixa o corte atravessar a fonte inteira
-  if (l + r > 0.98) { const k = 0.98 / (l + r); l *= k; r *= k; }
-  if (t + b > 0.98) { const k = 0.98 / (t + b); t *= k; b *= k; }
+  if (l + r > 0.96) { const k = 0.96 / (l + r); l *= k; r *= k; }
+  if (t + b > 0.96) { const k = 0.96 / (t + b); t *= k; b *= k; }
   return {
     fit: a.fit === 'contain' ? 'contain' : 'cover',
     zoom: num(a.zoom, 0.1, 3, 1),
@@ -533,7 +533,11 @@ export class Compositor {
       if (!id) continue;
       if (!this.sources.has(id) && !String(id).startsWith('scene:')) continue;
       const s = rawSlots[i] || { x: 0, y: 0, w: 1, h: 1 };
-      outSlots.push({ x: +s.x || 0, y: +s.y || 0, w: +s.w || 1, h: +s.h || 1 });
+      const slotObj = { x: +s.x || 0, y: +s.y || 0, w: +s.w || 1, h: +s.h || 1 };
+      if (s.crop && (s.crop.l || s.crop.r || s.crop.t || s.crop.b)) {
+        slotObj.crop = { l: +s.crop.l || 0, r: +s.crop.r || 0, t: +s.crop.t || 0, b: +s.crop.b || 0 };
+      }
+      outSlots.push(slotObj);
       outIds.push(id);
       outKeys.push(keys[i] || `${id}#${i}`);
     }
@@ -1174,8 +1178,11 @@ export class Compositor {
       } else {
         for (const it of valid) {
           const s = it.s;
-          const covers = s.x <= 0.005 && s.y <= 0.005 && s.w >= 0.99 && s.h >= 0.99;
-          targets.set(it.key, { x: s.x * W, y: s.y * H2, w: s.w * W, h: s.h * H2, full: covers, pip: s.w * s.h < 0.2 && s.w < 0.5, z: it.i, srcId: it.id, slotIdx: it.i });
+          const covers = s.x <= 0.005 && s.y <= 0.005 && (s.x + s.w) >= 0.995 && (s.y + s.h) >= 0.995;
+          const crop = s.crop && (s.crop.l || s.crop.r || s.crop.t || s.crop.b)
+            ? { l: +s.crop.l || 0, r: +s.crop.r || 0, t: +s.crop.t || 0, b: +s.crop.b || 0 }
+            : null;
+          targets.set(it.key, { x: s.x * W, y: s.y * H2, w: s.w * W, h: s.h * H2, full: covers, pip: s.w * s.h < 0.2 && s.w < 0.5, z: it.i, srcId: it.id, slotIdx: it.i, crop });
         }
       }
     } else {
@@ -1213,6 +1220,7 @@ export class Compositor {
       a.z = t.z;
       a.srcId = t.srcId || id;
       a.slotIdx = t.slotIdx;
+      a.crop = t.crop || null;
     }
     for (const [id, a] of this.anim) {
       if (!targets.has(id)) {
@@ -2036,11 +2044,29 @@ export class Compositor {
     const vh = isImg ? el?.naturalHeight : (isCanvas ? el?.height : el?.videoHeight);
     const ready = el && vw > 0 && (isImg || isCanvas || el.readyState >= 2);
     const seeking = !isImg && !isCanvas && !!el?.seeking;
-    const adjust = a.adjust != null ? normalizeAdjust(a.adjust) : (s.adjust ? normalizeAdjust(s.adjust) : null);
-    // No vertical "Tela cheia", encaixa o quadro inteiro (com fundo desfocado) em vez de cortar
-    // as laterais de um vÃ­deo 16:9. Ajuste manual de corte continua mandando quando existe.
     const fillVerticalFit = this.vertical && this.layout === 'vfill';
     const baseContain = isNested || fillVerticalFit || s.remoteScreen || s.kind === 'screen' || s.kind === 'media' || s.kind === 'image' || s.kind === 'browser';
+    const baseAdjust = a.adjust != null ? normalizeAdjust(a.adjust) : (s.adjust ? normalizeAdjust(s.adjust) : null);
+    const hasSlotCrop = !!(a.crop && (a.crop.l || a.crop.r || a.crop.t || a.crop.b));
+    let adjust = baseAdjust;
+    if (hasSlotCrop && !isNested) {
+      const base = baseAdjust || normalizeAdjust({ fit: baseContain ? 'contain' : 'cover' });
+      const c = base.crop;
+      // Combina o corte por slot (Alt + arrastar canto, estilo OBS) sobre o corte base da fonte,
+      // preservando o modo contain/cover original para não dar zoom/salto ao cortar.
+      adjust = normalizeAdjust({
+        ...base,
+        fit: baseAdjust ? baseAdjust.fit : (baseContain ? 'contain' : 'cover'),
+        crop: {
+          l: c.l + (1 - c.l - c.r) * (+a.crop.l || 0),
+          r: c.r + (1 - c.l - c.r) * (+a.crop.r || 0),
+          t: c.t + (1 - c.t - c.b) * (+a.crop.t || 0),
+          b: c.b + (1 - c.t - c.b) * (+a.crop.b || 0),
+        },
+      });
+    }
+    // No vertical "Tela cheia", encaixa o quadro inteiro (com fundo desfocado) em vez de cortar
+    // as laterais de um vÃ­deo 16:9. Ajuste manual de corte continua mandando quando existe.
     const autoPortrait = !isNested && isAutoPortrait({ source: s, vw, vh, vertical: this.vertical, adjust });
     const contain = isNested ? true : sourceContain({ source: s, vw, vh, vertical: this.vertical, adjust, baseContain });
     const hasCache = s.kind === 'media' && !s.camOff && this._frameCache.has(s.id);
@@ -2049,7 +2075,17 @@ export class Compositor {
       // Guarda o quadro bom continuamente (a 120 ms) para o seek nÃ£o cair no avatar de iniciais.
       if (s.kind === 'media' && !isImg && !isCanvas) this.cacheFrame(s.id, el, vw, vh);
       if (isNested) {
-        ctx.drawImage(el, a.x, a.y, a.w, a.h);
+        if (hasSlotCrop) {
+          const cl = Math.max(0, Math.min(0.95, +a.crop.l || 0));
+          const cr = Math.max(0, Math.min(0.95, +a.crop.r || 0));
+          const ct = Math.max(0, Math.min(0.95, +a.crop.t || 0));
+          const cb = Math.max(0, Math.min(0.95, +a.crop.b || 0));
+          const cw = Math.max(1, vw * Math.max(0.04, 1 - cl - cr));
+          const ch = Math.max(1, vh * Math.max(0.04, 1 - ct - cb));
+          ctx.drawImage(el, vw * cl, vh * ct, cw, ch, a.x, a.y, a.w, a.h);
+        } else {
+          ctx.drawImage(el, a.x, a.y, a.w, a.h);
+        }
       } else {
         if (contain) {
           if (autoPortrait || (this.vertical && !isImg && vw / vh > a.w / a.h * 1.05)) {

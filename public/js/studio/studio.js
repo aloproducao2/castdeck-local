@@ -47,6 +47,8 @@ import { createFloatWins } from './floatwin.js';
 import { createMeters } from './meters.js';
 import { createBreaks } from './breaks.js';
 import { createScenes } from './scenes.js';
+import { createProductionScenes } from './production-scenes.js';
+import { createMonitorTransformOverlay } from './monitor-transform.js';
 import { createDsk } from './dsk.js';
 import { createCameraPanel } from './camera-panel.js';
 import { createPtzHud } from './ptz-hud.js';
@@ -155,6 +157,7 @@ let remote; // controle remoto por celular (QR, papel 'remote' na sinalização)
 let autoVoice; // AUTO-VOZ: corte automático por quem está falando (só com a mesa de corte)
 let meters; // medidores de áudio à vista (programa + miniaturas)
 let scenes; // cenas rápidas F1–F6
+let productionScenes; // cenas de produção estilo OBS/vMix (composição + corte entre cenas)
 let raffle; // sorteio ao vivo (QR Code + chat)
 let breaks; // blocos de Break Comercial
 let dsk; // DSK 1 e 2 (camadas por cima do programa)
@@ -190,8 +193,18 @@ let sceneTile = null; // card "Cena (palco)" na mesa de corte
 let sceneTileView = null;
 
 // A miniatura da Cena é a referência do layout: atualiza junto com o palco e o layout.
+let pvwTransform = null;
+let pgmTransform = null;
+const syncTransforms = () => { pvwTransform?.sync(); pgmTransform?.sync(); };
+
 function syncSceneTile() {
-  sceneTileView?.set({ take: null, stage: S.stage, layout: S.layout });
+  if (!sceneTileView) return;
+  const pgmSc = productionScenes?.getProgramPayload?.();
+  if (pgmSc && pgmSc.freeScene) {
+    sceneTileView.set({ take: null, stage: pgmSc.stage, layout: 'free', solo: null, freeScene: true, sceneSlots: pgmSc.sceneSlots, sceneIds: pgmSc.sceneIds, sceneKeys: pgmSc.sceneKeys, sceneBg: pgmSc.sceneBg });
+  } else {
+    sceneTileView.set({ take: null, stage: S.stage, layout: S.layout, freeScene: false, sceneSlots: [], sceneIds: [], sceneKeys: [], sceneBg: pgmSc?.sceneBg ?? null });
+  }
 }
 
 // Menu do painel lateral: grupos em ordem de uso durante a live (o que vai para a tela → visual → público → som → ajustes).
@@ -250,6 +263,7 @@ const TAB_GROUPS = [
     ],
   },
   { id: 'director', label: 'Diretor', icon: 'auto', hint: 'Diretor automático: corta ou destaca quem fala e abaixa a música quando alguém fala', tabs: [['director', 'Diretor automático', 'auto', 'Corte automático e áudio inteligente']] },
+  { id: 'scenes', label: 'Cenas', icon: 'multiview', hint: 'Cenas estilo OBS: monte composições de fontes e corte entre elas no PGM', tabs: [['scenes', 'Cenas', 'multiview', 'Cenas e composições: programa, prévia, corte e dissolve']] },
   { id: 'audio', label: 'Áudio', icon: 'mixer', hint: 'Mixer, trilha sonora, Pad de efeitos e intercom', tabs: [['audio', 'Mixer', 'mixer', 'Volume de cada fonte'], ['music', 'Trilha & Pad', 'music', 'Trilha sonora reordenável e Pad de efeitos sonoros (samples)'], ['intercom', 'Intercom', 'mic', 'Intercom do diretor com câmeras e repórteres']] },
   { id: 'captions', label: 'Legendas', icon: 'cc', hint: 'Legenda ao vivo da fala: na tela (PGM) e por link, com tradução opcional', tabs: [['captions', 'Legenda ao vivo', 'cc', 'Legenda ao vivo: na tela e por link']] },
   { id: 'outputs', label: 'Sinais', icon: 'signal', hint: 'Sinais para OBS/vMix, saída NDI e gravação Multi-Rec', tabs: [['outputs', 'OBS/vMix', 'signal', 'Sinais separados para OBS e vMix: programa horizontal, vertical e cada pessoa'], ...(IS_MOBILE ? [] : [['ndi', 'NDI', 'signal', 'Saída NDI do programa']]), ['multirec', 'Multi-Rec', 'record', 'Multi-Rec: grave cada câmera, convidado ou fonte em arquivo separado (ISO)']] },
@@ -344,7 +358,7 @@ async function boot() {
       S.brand.background = { type: 'gradient', value: '' };
       changed = true;
     }
-    if (changed) setTimeout(() => { try { saveStudio(); } catch {} }, 600);
+    if (changed) setTimeout(() => { try { saveStudio(); } catch { } }, 600);
   }
   // Perfil da chamada: "auto" mantém exatamente a negociação antiga do navegador.
   S.brand.callQuality = normalizeCallQuality(S.brand.callQuality);
@@ -605,6 +619,7 @@ async function buildStudio() {
       </div>
       <div class="gcbar deck" id="gcbar"></div>
       <div class="switcher" id="switcher" hidden></div>
+      <div class="sw-obs-dock" id="sw-obs-dock" hidden></div>
       <div class="layouts" id="layouts"></div>
       <div class="backstage" id="backstage"></div>
     </section>
@@ -671,6 +686,7 @@ async function buildStudio() {
       <div class="panel" id="panel-captions"></div>
 <div class="panel" id="panel-models"></div>
       <div class="panel" id="panel-director"></div>
+      <div class="panel" id="panel-scenes"></div>
       <div class="panel" id="panel-output"></div>
       <div class="panel" id="panel-display"></div>
       <div class="panel" id="panel-devices"></div>
@@ -849,7 +865,7 @@ async function buildStudio() {
       if (window._audioPopout && !window._audioPopout.closed && id) {
         window._audioPopout.syncAudioChannel?.(id);
       }
-    } catch {}
+    } catch { }
     if (id === 'music:ambient') music?.syncFromMixer?.();
     else if (id === 'pad:sfx') music?.syncPadFromMixer?.();
     remote?.sync?.();
@@ -1063,8 +1079,13 @@ async function buildStudio() {
     toast,
     sendControl: (to, action, data) => sig?.send({ type: 'control', to, action, data }),
     onIngestTally: (camKey, pgm, pvw) => ifb?.sendTally(camKey, pgm, pvw),
-    onAir: applyAir,
-    onPreview: renderTiles,
+    onAir: (prev) => { applyAir(prev); productionScenes?.render?.(); syncTransforms(); },
+    onPreview: () => { renderTiles(); productionScenes?.render?.(); syncTransforms(); },
+    getScenePreview: () => productionScenes?.getPreviewPayload?.(),
+    getProgramScenePreview: () => productionScenes?.getProgramPayload?.(),
+    getProgramSceneName: () => productionScenes?.getProgramName?.(),
+    onTakeScene: (kind, ms, opts) => productionScenes?.takePreviewScene?.(kind, ms, opts),
+    onRevertScene: (snap) => productionScenes?.revertScene?.(snap),
     openFx: (id) => openFx(id),
     fxActive: (id) => !!vfx?.active(id),
     toggleCohost: (ownerId) => toggleCohost(ownerId),
@@ -1076,6 +1097,12 @@ async function buildStudio() {
       updateModeHint(on);
       autoVoice?.onMode(on);
       renderTiles();
+      productionScenes?.render?.();
+      syncTransforms();
+    },
+    onDockChange: () => {
+      productionScenes?.renderDock?.();
+      syncTransforms();
     },
   });
   switcher.mount();
@@ -1237,7 +1264,7 @@ async function buildStudio() {
       try {
         await api('/obs/update', { method: 'POST', body: {} });
         btn.textContent = 'Baixando…';
-        for (;;) {
+        for (; ;) {
           await new Promise((r) => setTimeout(r, 1500));
           const u = await api('/obs/update');
           const st = u.state || {};
@@ -1671,7 +1698,7 @@ async function buildStudio() {
       add('playout.next', 'playout', 'Próximo do playout', 'avança a fila', () => playlistStep(S.playlist.current, 1), { aliases: 'playout proximo next' });
       add('playout.prev', 'playout', 'Anterior do playout', 'volta a fila', () => playlistStep(S.playlist.current, -1), { aliases: 'playout anterior prev' });
       add('playout.stop', 'playout', 'Parar mídias', 'pausa tudo que estiver tocando', () => {
-        for (const s of S.sources.values()) if (s.kind === 'media') { try { s.el?.pause(); } catch {} }
+        for (const s of S.sources.values()) if (s.kind === 'media') { try { s.el?.pause(); } catch { } }
         toast?.('Mídias paradas.', 'info');
       }, { aliases: 'playout parar stop pausar' });
     }
@@ -1896,7 +1923,7 @@ async function buildStudio() {
       return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
     } catch { return {}; }
   })();
-  const saveHotkeys = () => { try { localStorage.setItem(HOTKEY_STORE, JSON.stringify(hotkeyMap)); } catch {} };
+  const saveHotkeys = () => { try { localStorage.setItem(HOTKEY_STORE, JSON.stringify(hotkeyMap)); } catch { } };
   const hotkeyPretty = (token) => String(token || '').replace(/\+/g, ' + ').replace(/^Key/, '').replace(/^Digit/, '').replace(/^Numpad/, 'Num ');
   const hotkeyToken = (e) => {
     const code = String(e.code || '');
@@ -1927,7 +1954,7 @@ async function buildStudio() {
       apiActionsSig = signature;
       apiActionsAt = Date.now();
       sig.send(payload);
-    } catch {}
+    } catch { }
   };
   function applyHotkeyProfile(name) {
     if (name === 'castdeck') hotkeyMap = {};
@@ -2040,7 +2067,7 @@ async function buildStudio() {
         apiStateSig = signature;
         apiStateAt = Date.now();
         sig.send({ type: 'api-state', estado });
-      } catch {}
+      } catch { }
     };
     publishApiActions(true);
     publishApiState(true);
@@ -2162,7 +2189,7 @@ async function buildStudio() {
     });
   }
 
-    const CMD_TAB_KEYWORDS = {
+  const CMD_TAB_KEYWORDS = {
     media: 'video audio imagem youtube download biblioteca arquivo importar upload subir foto musica clip videos imagens',
     playout: 'fila programacao agenda mini player break intervalo comercial play tocar playlist',
     banners: 'gc grafismo banner tarja template dados lower third nome subtitulo',
@@ -2201,7 +2228,7 @@ async function buildStudio() {
       const l = cmdMru().filter((x) => x !== id);
       l.unshift(id);
       localStorage.setItem(CMD_MRU_KEY, JSON.stringify(l.slice(0, 12)));
-    } catch {}
+    } catch { }
   }
   const cmdNorm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   const cmdWordStart = (s, i) => i === 0 || /[\s\-·/()]/.test(s[i - 1] || '');
@@ -2232,7 +2259,7 @@ async function buildStudio() {
       try {
         const re = new RegExp('(' + t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'i');
         out = out.replace(re, '<mark>$1</mark>');
-      } catch {}
+      } catch { }
     }
     return out;
   }
@@ -2655,9 +2682,85 @@ async function buildStudio() {
   meters.mount();
   window.__castdeck.meters = meters;
   // cenas rápidas F1–F6: guardam layout + palco + banner num toque
-  scenes = createScenes({ S, comp, $, esc, toast, modal, promptDialog, confirmDialog, saveStudio, setStage, setSolo, setLayout, toggleBanner, getSwitcher: () => switcher, onChange: () => { shortcutCacheAt = 0; publishApiActions(true); publishApiState(true); } });
+  scenes = createScenes({ S, comp, $, esc, toast, modal, promptDialog, confirmDialog, saveStudio, setStage, setSolo, setLayout, toggleBanner, getSwitcher: () => switcher, onChange: () => { shortcutCacheAt = 0; publishApiActions(true); } });
   scenes.mount();
   window.__castdeck.scenes = scenes;
+  // Cenas de produção (OBS/vMix): composição por cena + programa/prévia + corte/dissolve.
+  productionScenes = createProductionScenes({
+    S,
+    comp,
+    $,
+    toast,
+    modal,
+    promptDialog,
+    confirmDialog,
+    saveStudio,
+    setStage,
+    setLayout,
+    setSolo,
+    toggleBanner,
+    setTakeNull: () => {
+      if (S.take === null) return;
+      const prev = S.take;
+      S.take = null;
+      comp.take = null;
+      S.pvw = null;
+      applyAir(prev);
+    },
+    renderTiles,
+    renderStagebar,
+    renderLayouts,
+    syncTally: () => switcher?.syncTally(),
+    getSwitcher: () => switcher,
+    openAddSourcePanel: () => openAddCamera(),
+    getBackgroundOptions: () => {
+      const nice = (v) => String(v || '').split('/').pop().replace(/\.[^.]+$/, '') || 'Imagem';
+      const built = BUILTIN_BG.filter((x) => x.type === 'image').map((x) => ({ type: 'image', value: x.value, label: nice(x.value), custom: false }));
+      const custom = (S.brand.customBackgrounds || []).map((v, i) => ({ type: 'image', value: v, label: `Enviada ${i + 1}`, custom: true }));
+      return [...built, ...custom];
+    },
+    uploadSceneBg: async (file) => {
+      try {
+        const d = await readBackground(file);
+        if (!d || d === 'data:,') { toast('Não foi possível carregar a imagem.', 'err'); return null; }
+        let list = [...(S.brand.customBackgrounds || []), d].slice(-8);
+        const budget = 1_250_000;
+        let total = list.reduce((n, x) => n + String(x).length, 0);
+        while (list.length > 1 && total > budget) total -= String(list.shift()).length;
+        setBrand({ customBackgrounds: list });
+        return { type: 'image', value: d };
+      } catch (err) {
+        toast('Erro ao ler imagem de fundo.', 'err');
+        return null;
+      }
+    },
+    onSelectChange: () => syncTransforms(),
+    onChange: () => {
+      shortcutCacheAt = 0;
+      publishApiActions(true);
+    },
+  });
+  productionScenes.mount();
+  pvwTransform = createMonitorTransformOverlay({
+    container: $('.sw-pvw'),
+    cv: $('#sw-pvw-canvas'),
+    target: 'pvw',
+    getView: () => switcher?.getPreviewView?.(),
+    getScenes: () => productionScenes,
+    isEnabled: () => !!S.switcher && S.pvwMode === 'scene' && !comp.fade && !S.ftb,
+  });
+  pgmTransform = createMonitorTransformOverlay({
+    container: $('#program'),
+    cv: $('#program-canvas'),
+    target: 'pgm',
+    getView: () => comp,
+    getScenes: () => productionScenes,
+    // Habilitado também no modo PGM (quando uma cena está no ar) para duplo clique = tela cheia igual ao Palco.
+    isEnabled: () => S.take === null && !comp.fade && !S.ftb,
+  });
+  syncTransforms();
+  window.__castdeck.productionScenes = productionScenes;
+  window.__castdeck.transforms = { sync: syncTransforms, get pvw() { return pvwTransform; }, get pgm() { return pgmTransform; } };
   window.__castdeck.raffle = raffle;
   // DSK 1 e 2: camadas por cima do programa, iguais no modo Estúdio e na mesa de corte
   dsk = createDsk({ S, comp, mixer, $, $$, esc, toast, modal, api, studioId, saveStudio, onChange: applyDskAir });
@@ -2932,7 +3035,7 @@ function openSideTab(tab) {
     const l = JSON.parse(localStorage.getItem(k) || '[]').filter((x) => typeof x === 'string' && x !== id);
     l.unshift(id);
     localStorage.setItem(k, JSON.stringify(l.slice(0, 12)));
-  } catch {}
+  } catch { }
   const st = $('.studio');
   const side = $('#side');
   if (side && getComputedStyle(side).position !== 'fixed' && st?.classList.contains('side-closed')) {
@@ -3048,7 +3151,11 @@ function startRenderLoop() {
       if (vview && (S.brand.vOn || S.vlive || S.vstarting || S.vOut)) safe('vertical', () => vview.render());
       for (const g of S.guests.values()) safe(`guest:${g.id}`, () => g.view?.render());
       safe('switcher', () => switcher?.render());
-      if (S.switcher) safe('scene-tile', () => sceneTileView?.render());
+      safe('xf', () => syncTransforms());
+      if (S.switcher) {
+        safe('scene-tile', () => sceneTileView?.render());
+        safe('scene-thumbs', () => productionScenes?.renderThumbs?.());
+      }
       safe('auto', () => autoVoice?.tick());
       renderFrames++;
       const now = performance.now();
@@ -3208,18 +3315,18 @@ async function openDuplicateSource(orig) {
   const range = (k) => '<label class="field dup-range"><span>Cortar da ' + ({ l: 'esquerda', r: 'direita', t: 'topo', b: 'base' }[k]) + ': <b id="dup-v-' + k + '">0</b>%</span><input type="range" id="dup-' + k + '" min="0" max="50" step="1" value="0"></label>';
   const res = await modal(
     '<h3>Duplicar fonte</h3>' +
-      '<p class="sub">A cópia usa a mesma captura de “' + esc(orig.label || 'fonte') + '” (sem capturar de novo e sem duplicar áudio). Escolha cópia inteira ou um recorte; depois dê <b>duplo clique na miniatura</b> para colocar no palco.</p>' +
-      '<div class="dup-mode" id="dup-mode" role="tablist">' +
-      '<button type="button" class="dup-mode-btn active" data-mode="full">Cópia inteira</button>' +
-      '<button type="button" class="dup-mode-btn" data-mode="crop">Recortar região</button>' +
-      '</div>' +
-      '<div class="dup-prev-wrap"><canvas id="dup-prev" width="320" height="180"></canvas><span class="dup-prev-tag" id="dup-prev-tag">CÓPIA INTEIRA</span></div>' +
-      '<div id="dup-crop-controls" hidden>' +
-      '<div class="dup-presets">' + presetBtns + '</div>' +
-      range('l') + range('r') + range('t') + range('b') +
-      '</div>' +
-      '<label class="field"><span>Nome da nova fonte</span><input class="input" id="dup-name" maxlength="60" value="' + esc((orig.label || 'Fonte') + ' · cópia') + '"></label>' +
-      '<div class="modal-actions"><button class="btn" data-close>Cancelar</button><button class="btn primary" id="dup-ok">Duplicar</button></div>',
+    '<p class="sub">A cópia usa a mesma captura de “' + esc(orig.label || 'fonte') + '” (sem capturar de novo e sem duplicar áudio). Escolha cópia inteira ou um recorte; depois dê <b>duplo clique na miniatura</b> para colocar no palco.</p>' +
+    '<div class="dup-mode" id="dup-mode" role="tablist">' +
+    '<button type="button" class="dup-mode-btn active" data-mode="full">Cópia inteira</button>' +
+    '<button type="button" class="dup-mode-btn" data-mode="crop">Recortar região</button>' +
+    '</div>' +
+    '<div class="dup-prev-wrap"><canvas id="dup-prev" width="320" height="180"></canvas><span class="dup-prev-tag" id="dup-prev-tag">CÓPIA INTEIRA</span></div>' +
+    '<div id="dup-crop-controls" hidden>' +
+    '<div class="dup-presets">' + presetBtns + '</div>' +
+    range('l') + range('r') + range('t') + range('b') +
+    '</div>' +
+    '<label class="field"><span>Nome da nova fonte</span><input class="input" id="dup-name" maxlength="60" value="' + esc((orig.label || 'Fonte') + ' · cópia') + '"></label>' +
+    '<div class="modal-actions"><button class="btn" data-close>Cancelar</button><button class="btn primary" id="dup-ok">Duplicar</button></div>',
     {
       onMount(m, close) {
         const cv = $('#dup-prev', m);
@@ -3261,7 +3368,7 @@ async function openDuplicateSource(orig) {
           ctx.fillStyle = '#000';
           ctx.fillRect(0, 0, cv.width, cv.height);
           if (vw > 0 && vh > 0) {
-            try { drawFramed(ctx, el, 0, 0, cv.width, cv.height, vw, vh, normalizeAdjust({ crop: applied })); } catch {}
+            try { drawFramed(ctx, el, 0, 0, cv.width, cv.height, vw, vh, normalizeAdjust({ crop: applied })); } catch { }
           } else {
             ctx.fillStyle = '#64748b';
             ctx.font = '600 13px system-ui';
@@ -3468,7 +3575,7 @@ function removeSource(id) {
   }
   for (const [did, ds] of [...S.sources]) if (ds.derivedFrom === id) removeSource(did);
   browserSources?.stop?.(id, { remove: false });
-  try { lp?.forget(id); } catch {}
+  try { lp?.forget(id); } catch { }
   if (s.kind === 'uvc') {
     stopUvcVideo(s);
     stopUvcAudio(s);
@@ -3578,6 +3685,7 @@ function setStage(ids) {
   renderTiles();
   renderStagebar();
   pushStudioState();
+  productionScenes?.syncActive();
   switcher?.syncTally();
 }
 
@@ -3606,7 +3714,7 @@ function syncMediaProgramRoutes() {
     // Auto ligado: força PGM. Auto desligado: bloqueia o áudio automático dessas
     // mídias; o operador libera manualmente pelo botão PGM do canal.
     const desired = auto ? (onAirMedia ? true : null) : (onAirMedia ? false : null);
-    try { mixer.setProgram(m.id, desired, { save: false }); } catch {}
+    try { mixer.setProgram(m.id, desired, { save: false }); } catch { }
   }
 }
 
@@ -3616,7 +3724,7 @@ function syncMediaProgramRoutes() {
 function syncTakeProgramRoutes() {
   if (!S.take) {
     for (const id of autoTakePgmRoutes) {
-      try { mixer.setProgram(id, null, { save: false }); } catch {}
+      try { mixer.setProgram(id, null, { save: false }); } catch { }
     }
     autoTakePgmRoutes.clear();
     return;
@@ -3627,10 +3735,10 @@ function syncTakeProgramRoutes() {
     if (inTake) {
       // Com a automação desligada, o canal do take fica explicitamente fora do PGM;
       // o operador acende manualmente pelo botão PGM quando quiser.
-      try { mixer.setProgram(id, auto, { save: false }); } catch {}
+      try { mixer.setProgram(id, auto, { save: false }); } catch { }
       autoTakePgmRoutes.add(id);
     } else if (autoTakePgmRoutes.has(id)) {
-      try { mixer.setProgram(id, null, { save: false }); } catch {}
+      try { mixer.setProgram(id, null, { save: false }); } catch { }
       autoTakePgmRoutes.delete(id);
     }
   }
@@ -3677,6 +3785,7 @@ function setSolo(id) {
   mixer.setStage(airKeys());
   renderStagebar();
   renderTiles();
+  productionScenes?.syncActive();
   switcher?.syncTally();
 }
 
@@ -3736,7 +3845,7 @@ function renderStagebar() {
 }
 
 // Arrastar direto no palco (PGM ou Prévia): solte um item sobre outro para trocar de lugar; duplo clique = solo
-function bindStageCanvasDrag({ cv, mark, getView, canEditScene, onDropOutsideScene }) {
+function bindStageCanvasDrag({ cv, mark, getView, canEditScene, onDropOutsideScene, sceneTarget = null }) {
   if (!cv || !mark) return;
   const toCanvas = (e) => {
     const view = getView();
@@ -3821,12 +3930,35 @@ function bindStageCanvasDrag({ cv, mark, getView, canEditScene, onDropOutsideSce
     const id = dragSrc || e.dataTransfer.getData('application/x-castdeck-src') || e.dataTransfer.getData('text/plain');
     return S.sources.has(id) ? id : null;
   };
+  const findSceneSlotIdx = (scene, entry) => {
+    if (!scene || !entry || !Array.isArray(scene.stage)) return -1;
+    const byUid = scene.stage.findIndex((x) => x.uid && x.uid === entry.key);
+    if (byUid >= 0) return byUid;
+    if (Number.isInteger(entry.slotIdx) && scene.stage[entry.slotIdx]?.id === entry.srcId) return entry.slotIdx;
+    return scene.stage.findIndex((x) => x.id === entry.srcId);
+  };
   cv.ondragover = (e) => {
-    if (!dragSrc) return;
+    const dp = window.__cdDragPayload;
+    const hasSrc = !!dragSrc || dp?.type === 'scene-src' || [...(e.dataTransfer?.types || [])].includes('application/x-castdeck-src');
+    if (!hasSrc) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'move';
     if (!canEditScene() && !S.solo) {
       showMark(onDropOutsideScene ? { x: 0.02, y: 0.02, w: 0.96, h: 0.96 } : null);
+      return;
+    }
+    const view = getView();
+    const edScene = sceneTarget ? productionScenes?.getEditableScene?.(sceneTarget) : null;
+    if (edScene && view) {
+      const [cx, cy] = toCanvas(e);
+      const entry = view.hitEntry?.(cx, cy);
+      if (entry) {
+        showMark({ x: entry.rect.x / view.W, y: entry.rect.y / view.H, w: entry.rect.w / view.W, h: entry.rect.h / view.H });
+      } else {
+        const nx = Math.max(0, Math.min(1, cx / view.W));
+        const ny = Math.max(0, Math.min(1, cy / view.H));
+        showMark({ x: Math.max(0, Math.min(0.64, nx - 0.18)), y: Math.max(0, Math.min(0.64, ny - 0.18)), w: 0.36, h: 0.36 });
+      }
       return;
     }
     const sl = slotAt(e);
@@ -3836,8 +3968,36 @@ function bindStageCanvasDrag({ cv, mark, getView, canEditScene, onDropOutsideSce
   cv.ondrop = (e) => {
     e.preventDefault();
     hideMark();
+    const dp = window.__cdDragPayload;
+    const view = getView();
+    const edScene = sceneTarget ? productionScenes?.getEditableScene?.(sceneTarget) : null;
+    if (edScene && view) {
+      const [cx, cy] = toCanvas(e);
+      const entry = view.hitEntry?.(cx, cy);
+      const hitIdx = entry ? findSceneSlotIdx(edScene, entry) : -1;
+      if (dp?.type === 'scene-src' && dp.sceneId === edScene.id) {
+        window.__cdDragPayload = null;
+        if (hitIdx >= 0 && hitIdx !== dp.fromIdx) productionScenes.swapSlotPositions(edScene, dp.fromIdx, hitIdx);
+        else if (hitIdx < 0) {
+          productionScenes.ensureFreeForDirectEdit(edScene, view);
+          const cur = edScene.slots[dp.fromIdx] || { x: 0.3, y: 0.3, w: 0.36, h: 0.36 };
+          const nx = Math.max(0, Math.min(1 - cur.w, cx / view.W - cur.w / 2));
+          const ny = Math.max(0, Math.min(1 - cur.h, cy / view.H - cur.h / 2));
+          productionScenes.updateSlotLive(edScene, dp.fromIdx, { ...cur, x: nx, y: ny }, { commit: true });
+        }
+        return;
+      }
+      const id = dropId(e) || dp?.srcId;
+      dragSrc = null;
+      window.__cdDragPayload = null;
+      if (!id) return;
+      if (hitIdx >= 0) productionScenes.replaceSlotSource(edScene, hitIdx, id);
+      else productionScenes.placeSourceAtPoint(edScene, id, cx / view.W, cy / view.H);
+      return;
+    }
     const id = dropId(e);
     dragSrc = null;
+    window.__cdDragPayload = null;
     if (!id) return;
     if (!canEditScene() && !S.solo) {
       onDropOutsideScene?.(id);
@@ -3885,6 +4045,7 @@ function bindProgramDrag() {
     cv: $('#program-canvas'),
     mark: $('#dropmark'),
     getView: () => comp,
+    sceneTarget: 'pgm',
     canEditScene: () => !S.solo && !(S.switcher && S.take),
   });
 }
@@ -3894,6 +4055,7 @@ function bindPreviewDrag() {
     cv: $('#sw-pvw-canvas'),
     mark: $('#sw-pvw-dropmark'),
     getView: () => switcher?.getPreviewView?.(),
+    sceneTarget: 'pvw',
     canEditScene: () => !S.solo && !(S.switcher && S.pvw),
     onDropOutsideScene: (id) => switcher?.setPreview?.(id),
   });
@@ -4181,7 +4343,7 @@ function cutAutoSource(id) {
 
 // Corte do diretor automático (sempre entra, sem alternar)
 function clearStageMultiview() {
-  try { mvHandle?.stop(); } catch {}
+  try { mvHandle?.stop(); } catch { }
   mvHandle = null;
   mvHost?.remove?.();
   mvHost = null;
@@ -4524,8 +4686,15 @@ function renderTiles() {
     }
     box.prepend(sceneTile);
     syncSceneTile();
+    const scName = productionScenes?.getProgramName?.();
+    const nmEl = sceneTile.querySelector('.nm');
+    if (nmEl) {
+      const txt = scName && scName !== '—' ? `Cena: ${scName}` : 'Cena (palco)';
+      nmEl.textContent = txt;
+      sceneTile.title = `${txt}: clique para a prévia, duplo clique para cortar`;
+    }
     const pgm = S.take === null;
-    const pvw = S.pvw === null;
+    const pvw = S.pvwMode === 'scene' && S.pvw === null;
     sceneTile.classList.toggle('pgm', pgm);
     sceneTile.classList.toggle('pvw', pvw && !pgm);
     const b = sceneTile.querySelector('.badge');
@@ -4662,7 +4831,7 @@ function refreshDtvIndicator() {
 
 function uiTick() {
   if (document.hidden) return;
-  try { refreshDtvIndicator(); } catch {}
+  try { refreshDtvIndicator(); } catch { }
   const inSwitcher = !!S.switcher;
   const backstageEl = document.getElementById('backstage');
   const showBackstage = !!backstageEl && backstageEl.getClientRects().length > 0 && getComputedStyle(backstageEl).display !== 'none';
@@ -5339,7 +5508,7 @@ function bindUI() {
     addMediaEntries(files);
   };
   $('#c-invite').onclick = showInvite;
-$('#c-intercom').onclick = () => toggleIntercomMini();
+  $('#c-intercom').onclick = () => toggleIntercomMini();
   $('#c-settings').onclick = showSettings;
   $('#c-leave').onclick = async () => {
     // `S.live` também fica true quando só está gravando (compat); a mensagem precisa ser honesta.
@@ -5365,7 +5534,7 @@ $('#c-intercom').onclick = () => toggleIntercomMini();
     // aparecia vazio até o usuário tocar em um grupo.
     if (st.classList.contains('panel-open')) {
       const tab = $('#side .tab.active')?.dataset.tab || S.tab || 'media';
-      try { switchTab(tab); } catch {}
+      try { switchTab(tab); } catch { }
     }
     syncPanelState();
   };
@@ -5469,6 +5638,7 @@ function setLayout(l) {
   if (S.solo) setSolo(null);
   renderLayouts();
   saveStudio();
+  productionScenes?.syncActive();
 }
 
 // ---- Co-host: convidados promovidos que editam a live em tempo real ----
@@ -6002,7 +6172,7 @@ function addMediaFile(file, opts = {}) {
     if (breaks?.onMediaEnded(id)) return;
     const markedLoops = Array.isArray(S.playlist.itemLoops) ? S.playlist.itemLoops : [];
     if (markedLoops.includes(id)) {
-      try { el.currentTime = 0; } catch {}
+      try { el.currentTime = 0; } catch { }
       playMedia(id);
       renderTiles();
       if (tabOpen('playout')) renderPlayoutPanel();
@@ -6284,7 +6454,7 @@ function playMedia(id, { followOnPlay = true } = {}) {
     try {
       if (S.brand.mediaAudioAuto !== false) mixer.setRoute(id, { program: true, monitor: true });
       else mixer.setProgram(id, false, { save: false });
-    } catch {}
+    } catch { }
   }
   if (prev) followMedia(prev, id);
   armMediaAir(id);
@@ -7031,11 +7201,11 @@ function renderPlayoutPanel() {
     playoutSig = '';
     p.innerHTML = `<div class="pl-empty"><b>Nenhum vídeo ou áudio na fila</b><span>Adicione arquivos na aba Mídia para começar.</span><div class="pl-empty-acts"><button class="btn primary" id="pl-open-media">Abrir Mídia</button><button class="btn sm ghost" id="pl-detach" title="Abrir o Playout em uma janela separada">⧉ Janela</button><button class="btn sm ghost" id="pl-qr" title="Abrir o Playout no celular (QR)">📱 QR</button></div></div>`;
     $('#pl-open-media', p).onclick = () => openSideTab('media');
-  $('#pl-detach', p)?.addEventListener('click', () => {
-    if (floatWins?.has?.('playout')) floatWins.close('playout');
-    else detachCurrent('playout');
-  });
-  $('#pl-qr', p)?.addEventListener('click', () => remote?.openModal?.('playout'));
+    $('#pl-detach', p)?.addEventListener('click', () => {
+      if (floatWins?.has?.('playout')) floatWins.close('playout');
+      else detachCurrent('playout');
+    });
+    $('#pl-qr', p)?.addEventListener('click', () => remote?.openModal?.('playout'));
     return;
   }
   const curId = playoutCurrent();
@@ -7066,8 +7236,8 @@ function renderPlayoutPanel() {
           ${brkList.map((b) => `<option value="${esc(b.id)}" ${b.id === brkSel?.id ? 'selected' : ''}>${esc(b.name)} (${fmtClock(breaks.totalDuration(b.id))})</option>`).join('')}
         </select>
         ${brkSt.active
-          ? `<button class="btn sm danger" id="pl-brk-qstop">⏹ Voltar (${fmtClock(brkSt.remaining)})</button>`
-          : `<button class="btn sm primary" id="pl-brk-qgo">▶ Soltar Break</button>`}
+        ? `<button class="btn sm danger" id="pl-brk-qstop">⏹ Voltar (${fmtClock(brkSt.remaining)})</button>`
+        : `<button class="btn sm primary" id="pl-brk-qgo">▶ Soltar Break</button>`}
       </div>
     ` : ''}
     ${playoutSubTab === 'breaks' ? `
@@ -7104,12 +7274,12 @@ function renderPlayoutPanel() {
       <section class="pl-queue">
         <div class="pl-queue-head"><b>Programação (${list.length})</b><span class="hint">arraste para ordenar</span></div>
         <div class="pl-list" id="pl-list">${list.map((s, i) => {
-    const onAir = S.take === s.id || S.solo === s.id;
-    const onStage = S.stage.includes(s.id);
-    const playing = !s.el.paused && !s.el.ended;
-    const loops = Array.isArray(S.playlist.itemLoops) ? S.playlist.itemLoops : [];
-    const itemLoop = loops.includes(s.id);
-    return `<div class="pl-item ${s.id === curId ? 'current' : ''} ${onAir ? 'on-air' : onStage ? 'on-stage' : ''} ${playing ? 'playing' : ''} ${itemLoop ? 'item-loop' : ''}" data-plid="${esc(s.id)}" draggable="true">
+          const onAir = S.take === s.id || S.solo === s.id;
+          const onStage = S.stage.includes(s.id);
+          const playing = !s.el.paused && !s.el.ended;
+          const loops = Array.isArray(S.playlist.itemLoops) ? S.playlist.itemLoops : [];
+          const itemLoop = loops.includes(s.id);
+          return `<div class="pl-item ${s.id === curId ? 'current' : ''} ${onAir ? 'on-air' : onStage ? 'on-stage' : ''} ${playing ? 'playing' : ''} ${itemLoop ? 'item-loop' : ''}" data-plid="${esc(s.id)}" draggable="true">
           <span class="pl-idx">${i + 1}</span>
           <canvas class="pl-item-thumb" width="128" height="72" data-plthumb></canvas>
           <div class="pl-item-info"><b>${esc(String(s.label).replace(/^[^\p{L}\p{N}]+/u, ''))}</b><small>${onAir ? '● No ar' : onStage ? 'No palco' : playing ? 'Tocando' : fmtClock(s.el.duration)}${itemLoop ? ' · LOOP' : ''}</small></div>
@@ -7117,7 +7287,7 @@ function renderPlayoutPanel() {
           <button class="btn sm icon" data-plgo title="Entrar no ar agora">▶</button>
           <button class="btn sm icon" data-plmore title="Mais ações">⋯</button>
         </div>`;
-  }).join('')}</div>
+        }).join('')}</div>
       </section>
       <details class="pl-auto-acc">
         <summary>Automação da fila</summary>
@@ -7561,7 +7731,7 @@ function connectSignaling() {
           // para a mídia que estiver tocando (o playMedia troca a fonte em reprodução)
           if (a.fonte && S.sources.get(String(a.fonte))?.el) {
             const el = S.sources.get(String(a.fonte)).el;
-            try { el.pause(); } catch {}
+            try { el.pause(); } catch { }
           }
           break;
         case 'cut':
@@ -7698,12 +7868,12 @@ function connectSignaling() {
           break;
         case 'media.pause': {
           const el = a.fonte ? S.sources.get(String(a.fonte))?.el : null;
-          if (el) { try { if (a.on === false) el.play().catch(() => {}); else el.pause(); } catch {} }
+          if (el) { try { if (a.on === false) el.play().catch(() => { }); else el.pause(); } catch { } }
           break;
         }
         case 'media.seek': {
           const el = a.fonte ? S.sources.get(String(a.fonte))?.el : null;
-          if (el && Number.isFinite(Number(a.segundos))) { try { el.currentTime = Math.max(0, Number(a.segundos)); } catch {} }
+          if (el && Number.isFinite(Number(a.segundos))) { try { el.currentTime = Math.max(0, Number(a.segundos)); } catch { } }
           break;
         }
         case 'media.next':
@@ -8178,7 +8348,7 @@ function tabOpen(t) {
   return S.tab === t || !!floatWins?.has(t);
 }
 function renderTabContent(tab) {
-  ({ replay: renderReplayPanel, journal: () => journal.render(), sports: () => sports.render(), widgets: () => widgets.render(), raffle: () => raffle.render($('#panel-raffle')), messages: () => messages.render(), whatsapp: () => whatsapp?.renderPanel(), brand: renderBrandPanel, pip: renderPipPanel, banners: renderBannersPanel, chat: renderChatPanel, social: () => social.render($('#panel-social')), media: renderMediaPanel, playout: renderPlayoutPanel, audio: renderAudioPanel, music: renderMusicPanel, captions: () => captions?.render(), models: () => captions?.renderModels($('#panel-models')), director: () => (autoVoice?.mountPanel(), autoVoice?.paint(), remote?.mountPanel()), output: renderOutputPanel, display: renderDisplayPanel, devices: renderDevicesPanel, plugins: () => plugins?.render(), outputs: () => outputs.open(), ndi: renderNdiPanel, multirec: () => multiRec?.render?.(), intercom: renderIntercomPanel })[tab]?.();
+  ({ replay: renderReplayPanel, journal: () => journal.render(), sports: () => sports.render(), widgets: () => widgets.render(), raffle: () => raffle.render($('#panel-raffle')), messages: () => messages.render(), whatsapp: () => whatsapp?.renderPanel(), brand: renderBrandPanel, pip: renderPipPanel, banners: renderBannersPanel, chat: renderChatPanel, social: () => social.render($('#panel-social')), media: renderMediaPanel, playout: renderPlayoutPanel, audio: renderAudioPanel, music: renderMusicPanel, captions: () => captions?.render(), models: () => captions?.renderModels($('#panel-models')), director: () => (autoVoice?.mountPanel(), autoVoice?.paint(), remote?.mountPanel()), scenes: () => productionScenes?.render(), output: renderOutputPanel, display: renderDisplayPanel, devices: renderDevicesPanel, plugins: () => plugins?.render(), outputs: () => outputs.open(), ndi: renderNdiPanel, multirec: () => multiRec?.render?.(), intercom: renderIntercomPanel })[tab]?.();
 }
 
 // marca nas abas da lateral quais estão destacadas e cuida do botão ⧉
@@ -8188,7 +8358,7 @@ let replayTabTimer = null;
 let replayTabLastClip = null;
 let replayTabLastSeconds = 10;
 let replayTabSpeed = 0.5;
-try { replayTabSpeed = Number(localStorage.getItem('castdeck.replay.tabSpeed')) || 0.5; } catch {}
+try { replayTabSpeed = Number(localStorage.getItem('castdeck.replay.tabSpeed')) || 0.5; } catch { }
 
 function replayOpenConsole() {
   const fn = window.__castdeck?.openReplayConsole;
@@ -8263,7 +8433,7 @@ function replayTabLive() {
 
 function replayTabSetSpeed(v) {
   replayTabSpeed = Math.max(0.05, Math.min(2, Number(v) || 0.5));
-  try { localStorage.setItem('castdeck.replay.tabSpeed', String(replayTabSpeed)); } catch {}
+  try { localStorage.setItem('castdeck.replay.tabSpeed', String(replayTabSpeed)); } catch { }
   if (replayEngine?.isPlayoutOnAir?.()) replayEngine.setPlayoutSpeed?.(replayTabSpeed);
   renderReplayPanel();
 }
@@ -8905,7 +9075,7 @@ function pipAudioChannels() {
     for (const ch of mixer?.sources?.values?.() || []) {
       if (ch.id === id || ch.stageKey === id) out.push(ch);
     }
-  } catch {}
+  } catch { }
   return out;
 }
 
@@ -8921,7 +9091,7 @@ function applyPipAudio() {
   const channels = p.enabled ? pipAudioChannels() : [];
   const want = new Set(channels.map((ch) => ch.id));
   for (const id of pipAudioRouted) if (!want.has(id)) {
-    try { mixer.setRoute(id, { program: defaultProgramRoute(id) ? true : null }); } catch {}
+    try { mixer.setRoute(id, { program: defaultProgramRoute(id) ? true : null }); } catch { }
   }
   if (p.enabled) {
     const vol = Math.max(0, Math.min(1, Number(p.volume) / 100));
@@ -8930,7 +9100,7 @@ function applyPipAudio() {
         mixer.setVolume(ch.id, vol);
         mixer.setMuted(ch.id, !!p.muted);
         mixer.setRoute(ch.id, { program: true }); // PIP visível no PGM = áudio no PGM
-      } catch {}
+      } catch { }
     }
   }
   pipAudioRouted = want;
@@ -8941,7 +9111,7 @@ function applyPip() {
   const on = !!p.enabled && !!p.id && S.sources.has(p.id);
   // PIP de mídia/vídeo fora do palco pode estar pausado; toca para o quadro aparecer.
   const src = on ? S.sources.get(p.id) : null;
-  if (src?.el?.play && src.el.paused) src.el.play().catch(() => {});
+  if (src?.el?.play && src.el.paused) src.el.play().catch(() => { });
   comp.setPip(on ? { id: p.id, pos: p.pos, size: p.size, aspect: p.aspect, border: p.border } : null);
   applyPipAudio();
   const btn = $('#btn-pip');
@@ -9136,7 +9306,7 @@ function renderGcAirList() {
     : '<div class="gf-air-empty">Nada no ar agora. Clique num GC para exibir.</div>';
 }
 
-﻿function renderBannersPanel() {
+function renderBannersPanel() {
   const p = $('#panel-banners');
   const rot = S.brand.bannerRotate || { on: false, secs: 10 };
   const layers = S.brand.overlayLayers || { aboveDsk: false };
@@ -9168,7 +9338,7 @@ function renderGcAirList() {
       <section class="gf-view" id="gf-view-bar" data-gf-view="bar" ${view === 'bar' ? '' : 'hidden'}>
         <div class="gf-section-head"><div><b>Fita de GC</b><span class="hint"> ${S.banners.length} atalho(s) de 1 clique</span></div></div>
         <div id="bn-list">${S.banners.length
-          ? S.banners.map((bn, i) => `<div class="banner-item ${S.activeBanner === bn.id ? 'showing' : ''}" data-id="${bn.id}">
+      ? S.banners.map((bn, i) => `<div class="banner-item ${S.activeBanner === bn.id ? 'showing' : ''}" data-id="${bn.id}">
               <div class="row" style="gap:6px"><strong class="grow">${esc(bn.title)}</strong>${S.activeBanner === bn.id ? '<span class="pill live">NO AR</span>' : ''}</div>
               ${bn.subtitle ? `<span>${esc(bn.subtitle)}</span>` : ''}
               <div class="bn-meta"><i style="background:${bn.color || S.brand.color || '#7c5cff'}"></i>${esc(bn.tplName ? 'Título · ' + bn.tplName : bnLabel(BN_STYLES, bn.style || 'bar'))} · ${bnLabel(BN_POS, bn.pos || 'bl')} · ${bn.dur ? bn.dur + ' s' : 'manual'}</div>
@@ -9179,7 +9349,7 @@ function renderGcAirList() {
                 <button class="btn ghost sm icon" data-dup="${bn.id}" title="Duplicar">⧉</button>
                 <button class="btn ghost sm icon" data-del="${bn.id}" title="Excluir">${icons.trash}</button>
               </div></div>`).join('')
-          : '<div class="empty">Nenhum atalho na fita. Cadastre um GC simples abaixo ou envie um título da biblioteca para a fita.</div>'}
+      : '<div class="empty">Nenhum atalho na fita. Cadastre um GC simples abaixo ou envie um título da biblioteca para a fita.</div>'}
         </div>
         <details class="acc bn-new-acc" style="margin-top:8px" ${S.banners.length === 0 ? 'open' : ''}>
           <summary>＋ Cadastrar GC simples na fita</summary>
@@ -9374,10 +9544,10 @@ function toggleBanner(id, data) {
     let payload = bn.style === 'gt' && bn.gt
       ? { ...bn, style: 'gt' }
       : bn.style === 'news'
-      ? (data ? data : newsPayload(bn, S.brand.logo))
-      : (bn.style === 'tpl' || Array.isArray(bn.layers))
-        ? { ...bn, style: 'tpl', data: { ...(bn.data || {}), logo: S.brand.logo || null } }
-        : { title: bn.title, subtitle: bn.subtitle, style: bn.style, pos: bn.pos, color: bn.color };
+        ? (data ? data : newsPayload(bn, S.brand.logo))
+        : (bn.style === 'tpl' || Array.isArray(bn.layers))
+          ? { ...bn, style: 'tpl', data: { ...(bn.data || {}), logo: S.brand.logo || null } }
+          : { title: bn.title, subtitle: bn.subtitle, style: bn.style, pos: bn.pos, color: bn.color };
     // variáveis dos times cadastrados na aba Sports: {mandante} {visitante} {placar} {competicao} {tempo}
     if (sports) {
       payload = { ...payload, title: sports.fill(payload.title), subtitle: sports.fill(payload.subtitle) };
@@ -9401,6 +9571,7 @@ function toggleBanner(id, data) {
   sports?.paintAir();
   if (tabOpen('chat')) renderChatPanel();
   renderGcBar();
+  productionScenes?.syncActive();
 }
 
 // Mini player de GC em fita fina única: mostra apenas os GCs cadastrados pelo usuário + Playout/DSK/Diretor/Limpar
@@ -9449,22 +9620,22 @@ function renderGcBar() {
   // Widgets de tela (relógio/clima/previsão) direto no deck: um clique põe/tira do PGM como overlay.
   try {
     const wgBox = $('#deck-wg', bar);
-  if (wgBox) {
-    const wgIcons = {
-      clock: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
-      weather: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.5 19H9a5 5 0 1 1 .9-9.9 6 6 0 0 1 11.4 2.4A3.5 3.5 0 0 1 17.5 19Z"/></svg>',
-      forecast: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/></svg>',
-    };
-    const wgLabels = { clock: 'Relógio', weather: 'Clima', forecast: '3 dias' };
-    const items = (widgets?.deckItems?.() || []).filter((x) => /^(clock|weather|forecast)$/.test(x.id));
-    wgBox.innerHTML = `<span class="deck-lbl">Tela</span><div class="deck-wg-body">${items.map((x) =>
-      `<button class="btn sm ${x.on ? 'primary' : ''}" data-wg-toggle="${esc(x.id)}" title="${x.on ? 'Tirar do PGM' : 'Pôr no PGM como overlay'}">${wgIcons[x.id] || ''}<span>${esc(wgLabels[x.id] || x.label)}</span></button>`).join('')}
+    if (wgBox) {
+      const wgIcons = {
+        clock: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+        weather: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.5 19H9a5 5 0 1 1 .9-9.9 6 6 0 0 1 11.4 2.4A3.5 3.5 0 0 1 17.5 19Z"/></svg>',
+        forecast: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/></svg>',
+      };
+      const wgLabels = { clock: 'Relógio', weather: 'Clima', forecast: '3 dias' };
+      const items = (widgets?.deckItems?.() || []).filter((x) => /^(clock|weather|forecast)$/.test(x.id));
+      wgBox.innerHTML = `<span class="deck-lbl">Tela</span><div class="deck-wg-body">${items.map((x) =>
+        `<button class="btn sm ${x.on ? 'primary' : ''}" data-wg-toggle="${esc(x.id)}" title="${x.on ? 'Tirar do PGM' : 'Pôr no PGM como overlay'}">${wgIcons[x.id] || ''}<span>${esc(wgLabels[x.id] || x.label)}</span></button>`).join('')}
       <button class="btn sm icon ghost" data-wg-open title="Abrir painel de widgets" aria-label="Abrir painel de widgets"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg></button></div>`;
-    wgBox.querySelectorAll('[data-wg-toggle]').forEach((b) => {
-      b.onclick = () => { widgets.deckToggle(b.dataset.wgToggle); renderGcBar(); };
-    });
-    wgBox.querySelector('[data-wg-open]')?.addEventListener('click', () => openSideTab('widgets'));
-  }
+      wgBox.querySelectorAll('[data-wg-toggle]').forEach((b) => {
+        b.onclick = () => { widgets.deckToggle(b.dataset.wgToggle); renderGcBar(); };
+      });
+      wgBox.querySelector('[data-wg-open]')?.addEventListener('click', () => openSideTab('widgets'));
+    }
   } catch (e) { console.warn('[gcbar] falha ao montar widgets no deck:', e); }
   const all = S.banners;
   const pick = all;
@@ -9817,7 +9988,7 @@ function intercomSetTalk(ids, on) {
     if (g?.cam) {
       mixer.setIfbTalk(id, on);
       // avisa o celular (UI dele mostra "diretor falando")
-      try { sig.send({ type: 'control', to: id, action: 'ifb-talk', data: { on: !!on } }); } catch {}
+      try { sig.send({ type: 'control', to: id, action: 'ifb-talk', data: { on: !!on } }); } catch { }
     } else mixer.setIntercomTalk(id, on);
   }
 }
@@ -10053,9 +10224,9 @@ function renderIntercomPanel() {
     <div class="ic-keys">
       <button type="button" class="ic-key" data-ic-talk="all"><b>TODOS</b><small>${gs.length} pessoas</small><span class="ic-key-line"></span></button>
       ${groups.map((grp) => {
-        const n = intercomTalkIds(grp.id).length;
-        return `<button type="button" class="ic-key ic-key-group" data-ic-talk="${esc(grp.id)}" data-ic-group-name="${esc(grp.id)}" title="Segure para falar com ${esc(grp.name)} · duplo clique renomeia"><b>${esc(grp.name)}</b><small>${n} con.${n === 1 ? '' : 's'}</small><span class="ic-key-line"></span></button>`;
-      }).join('')}
+    const n = intercomTalkIds(grp.id).length;
+    return `<button type="button" class="ic-key ic-key-group" data-ic-talk="${esc(grp.id)}" data-ic-group-name="${esc(grp.id)}" title="Segure para falar com ${esc(grp.name)} · duplo clique renomeia"><b>${esc(grp.name)}</b><small>${n} con.${n === 1 ? '' : 's'}</small><span class="ic-key-line"></span></button>`;
+  }).join('')}
       <button type="button" class="ic-key ic-key-pgm" id="ic-pgm"><b>PGM</b><small>só escuta</small><span class="ic-key-line"></span></button>
     </div>
     <div class="ic-group-tools"><button type="button" class="btn sm ghost" id="ic-group-new">+ Grupo</button><span class="hint">Cada pessoa pode ir para um grupo; duplo clique no grupo renomeia.</span></div>
@@ -10388,7 +10559,7 @@ async function renderNdiPanel() {
   });
   $('#ndi-refresh')?.addEventListener('click', () => loadNdiSources());
   $('#ndi-profile')?.addEventListener('change', (e) => {
-    try { localStorage.setItem('ndi.inputProfile', e.target.value); } catch {}
+    try { localStorage.setItem('ndi.inputProfile', e.target.value); } catch { }
   });
   const syncNdiTestState = async () => {
     try {
@@ -10396,7 +10567,7 @@ async function renderNdiPanel() {
       const label = st?.running ? `no ar · ${st.name}` : 'desligado';
       const el = $('#ndi-test-state'); if (el) el.textContent = label;
       const stopBtn = $('#ndi-test-stop'); if (stopBtn) stopBtn.disabled = !st?.running;
-    } catch {}
+    } catch { }
   };
   $('#ndi-test-start')?.addEventListener('click', async () => {
     try {
@@ -10433,7 +10604,7 @@ async function renderNdiPanel() {
     }
   });
   $('#ndi-test-stop')?.addEventListener('click', async () => {
-    try { await api('/ndi/test-source', { method: 'DELETE' }); } catch {}
+    try { await api('/ndi/test-source', { method: 'DELETE' }); } catch { }
     loadNdiSources();
     syncNdiTestState();
   });

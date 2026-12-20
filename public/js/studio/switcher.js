@@ -17,25 +17,27 @@ const KEY = 'castdeck.switcher';
 const MS_OPTS = [300, 500, 1000];
 const BUS_KINDS = new Set(['camera', 'screen', 'media', 'image', 'uvc']);
 
-export function createSwitcher({ S, comp, $, esc, toast, sendControl, onIngestTally, onAir, onPreview, toggleStage, addCamera, onMode, openFx, fxActive, toggleCohost, isCohost }) {
+export function createSwitcher({ S, comp, $, esc, toast, sendControl, onIngestTally, onAir, onPreview, toggleStage, addCamera, onMode, onDockChange, openFx, fxActive, toggleCohost, isCohost, getScenePreview, getProgramSceneName, getProgramScenePreview, onTakeScene, onRevertScene }) {
   let pref = {};
   try {
     pref = JSON.parse(localStorage.getItem(KEY) || '{}');
-  } catch {}
+  } catch { }
   S.switcher = !!pref.on;
   S.transMs = MS_OPTS.includes(pref.ms) ? pref.ms : 500;
   S.take = null;
   S.pvw = null;
+  S.pvwMode = 'source'; // 'scene' = cena de produção na prévia | 'source' = fonte única em tela cheia
   S.ftb = false;
   let preview = null;
   let fadeWas = false; // para reabilitar CUT/AUTO quando a transição termina
+  let swapSnap = null; // estado anterior à última troca da T-bar para desfazer com precisão
   const tallySent = new Map(); // guestId -> 'pgm' | 'pvw' | ''
   // T-bar: rest = ponta onde a alavanca está parada (0 = em cima, 1 = embaixo). Cada transição leva para a outra ponta.
   const tb = { rest: 1, pos: 1, drag: false, started: false, anim: false, from: 1, to: 0 };
   const save = () => {
     try {
       localStorage.setItem(KEY, JSON.stringify({ on: S.switcher, ms: S.transMs }));
-    } catch {}
+    } catch { }
   };
   const t = (s) => window.CDi18n?.t(s) ?? s;
 
@@ -48,12 +50,62 @@ export function createSwitcher({ S, comp, $, esc, toast, sendControl, onIngestTa
     const pos = (s) => { const i = (S.bsOrder || []).indexOf(s.id); return i < 0 ? Infinity : i; };
     return [...S.sources.values()].filter((s) => BUS_KINDS.has(s.kind) && s.id !== bgVideo).sort((a, b) => pos(a) - pos(b) || rank(a) - rank(b));
   }
-  const label = (id) => {
+  const toPreviewData = (sc) => sc ? {
+    take: null,
+    stage: sc.stage || [],
+    layout: sc.layout || null,
+    solo: sc.solo !== undefined ? sc.solo : null,
+    freeScene: !!sc.freeScene,
+    sceneSlots: sc.sceneSlots || [],
+    sceneIds: sc.sceneIds || [],
+    sceneKeys: sc.sceneKeys || [],
+    sceneBg: sc.sceneBg !== undefined ? sc.sceneBg : null,
+  } : { take: null, stage: null, layout: null, solo: undefined, freeScene: false, sceneSlots: [], sceneIds: [], sceneKeys: [], sceneBg: undefined };
+
+  const label = (id, isPvw = false) => {
+    if (isPvw && S.pvwMode === 'scene') {
+      const sc = getScenePreview?.();
+      if (sc?.name) return `Cena: ${sc.name}`;
+    }
     if (id) return S.sources.get(id)?.label || 'Fonte';
+    if (!isPvw) {
+      const pgmName = getProgramSceneName?.();
+      if (pgmName) return `Cena: ${pgmName}`;
+    }
     const solo = S.solo ? S.sources.get(S.solo)?.label : '';
     return solo ? `Cena (solo: ${solo})` : 'Cena (palco)';
   };
   const programFps = () => Math.max(1, Number(S.system?.presets?.[S.preset]?.fps) || 30);
+
+  const DOCK_KEY = 'castdeck.swDock';
+  let dockMode = 'scenes'; // 'scenes' = Cenas OBS com miniaturas ao vivo | 'cams' = strip de câmeras/fontes (backstage)
+  try {
+    const savedDock = localStorage.getItem(DOCK_KEY);
+    if (savedDock === 'cams' || savedDock === 'scenes') dockMode = savedDock;
+  } catch { }
+  const saveDock = () => { try { localStorage.setItem(DOCK_KEY, dockMode); } catch { } };
+
+  function applyDockMode(mode) {
+    if (mode === 'cams' || mode === 'scenes') dockMode = mode;
+    saveDock();
+    const studio = $('.studio');
+    studio?.classList.toggle('sw-dock-scenes', S.switcher && dockMode === 'scenes');
+    studio?.classList.toggle('sw-dock-cams', S.switcher && dockMode === 'cams');
+    const dock = $('#sw-obs-dock');
+    if (dock) dock.hidden = !S.switcher || dockMode !== 'scenes';
+    for (const b of document.querySelectorAll('#sw-dock-seg [data-dock]')) {
+      const active = b.dataset.dock === dockMode;
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-pressed', String(active));
+    }
+    const help = $('#sw-bus-help');
+    if (help) {
+      help.textContent = dockMode === 'scenes'
+        ? 'Clique na cena = prévia · duplo clique = no ar · arraste na prévia p/ mover/redimensionar'
+        : 'Clique na miniatura = prévia · duplo clique = corte direto · botão direito = ações';
+    }
+    onDockChange?.(dockMode);
+  }
 
   function mount() {
     // monitor de PRÉVIA, à esquerda do PROGRAMA (mesmo tamanho, como no vMix e no Studio Mode do OBS)
@@ -78,13 +130,22 @@ export function createSwitcher({ S, comp, $, esc, toast, sendControl, onIngestTa
     // A lista de fontes é o backstage agrupado. Não existe uma segunda barra de miniaturas.
     $('#switcher').innerHTML = `
       <div class="sw-bus-head">
-        <strong>Fontes</strong>
-        <span class="sw-help" title="Atalhos: Shift+número = corte direto · Espaço corta · T dissolve · Shift+F tela cheia">Clique na miniatura = prévia · duplo clique = corte direto · botão direito = ações</span>
-        <span class="sw-help-touch">Toque = prévia · toque duplo = corte direto</span>
+        <div class="sw-dock-seg" id="sw-dock-seg" role="group" aria-label="Visualização da mesa">
+          <button type="button" data-dock="scenes" class="${dockMode === 'scenes' ? 'active' : ''}" aria-pressed="${dockMode === 'scenes'}" title="Cenas com miniaturas ao vivo e lista de fontes (estilo OBS)">Cenas</button>
+          <button type="button" data-dock="cams" class="${dockMode === 'cams' ? 'active' : ''}" aria-pressed="${dockMode === 'cams'}" title="Miniaturas de todas as câmeras e fontes do estúdio">Fontes</button>
+        </div>
+        <span class="sw-help" id="sw-bus-help" title="Atalhos: Shift+número = corte direto · Espaço corta · T dissolve · Shift+F tela cheia">${dockMode === 'scenes' ? 'Clique na cena = prévia · duplo clique = no ar · arraste na prévia p/ mover/redimensionar' : 'Clique na miniatura = prévia · duplo clique = corte direto · botão direito = ações'}</span>
+        <span class="sw-help-touch">Toque = prévia · toque duplo = no ar</span>
         <span class="sw-legend"><i class="lg pgm"></i>No ar <i class="lg pvw"></i>Prévia</span>
         <button class="btn sm ghost" id="sw-scene" type="button" title="Cena: prévia do palco/layout; duplo clique corta para a Cena">Cena</button>
         <button class="btn sm ghost icon sw-fs" data-fs="wall" data-label="Tela cheia" title="Mesa inteira em tela cheia (Shift+F)" data-tip="Mesa inteira em tela cheia (Shift+F)" aria-label="Tela cheia">${icons.expand}</button>
       </div>`;
+    $('#sw-dock-seg')?.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-dock]');
+      if (!b) return;
+      applyDockMode(b.dataset.dock);
+      if (e.detail) b.blur();
+    });
     preview = new PreviewView(comp, $('#sw-pvw-canvas'), { fps: programFps() });
     // e.detail > 0 = clique/ponteiro; teclado mantém o foco para a ativação nativa.
     $('#sw-scene').onclick = () => setPreview(null);
@@ -136,7 +197,11 @@ export function createSwitcher({ S, comp, $, esc, toast, sendControl, onIngestTa
     save();
     const studio = $('.studio');
     studio?.classList.toggle('sw-on', S.switcher);
+    studio?.classList.toggle('sw-dock-scenes', S.switcher && dockMode === 'scenes');
+    studio?.classList.toggle('sw-dock-cams', S.switcher && dockMode === 'cams');
     $('#switcher').hidden = !S.switcher;
+    const dock = $('#sw-obs-dock');
+    if (dock) dock.hidden = !S.switcher || dockMode !== 'scenes';
     $('#sw-pvw-box').hidden = !S.switcher;
     $('#sw-tcol').hidden = !S.switcher;
     $('#btn-switcher')?.setAttribute('aria-pressed', String(S.switcher));
@@ -145,6 +210,8 @@ export function createSwitcher({ S, comp, $, esc, toast, sendControl, onIngestTa
       const prev = S.take;
       S.take = null;
       S.pvw = null;
+      S.pvwMode = 'source';
+      swapSnap = null;
       comp.take = null;
       comp.endMix();
       tb.drag = tb.started = tb.anim = false;
@@ -155,8 +222,19 @@ export function createSwitcher({ S, comp, $, esc, toast, sendControl, onIngestTa
         toast(`Mesa desligada: "${label(prev)}" saiu do ar; o PGM voltou para a ${label(null)}.`, 'ok');
       }
     } else {
-      S.pvw = S.pvw ?? busList().find((s) => s.id !== S.take && s.kind === 'camera')?.id ?? null;
-      preview.set({ take: S.pvw });
+      const pvwSc = getScenePreview?.();
+      if (pvwSc && S.programSceneId && pvwSc.id !== S.programSceneId && S.take === null) {
+        S.pvw = null;
+        S.pvwMode = 'scene';
+        preview.set(toPreviewData(pvwSc));
+      } else if (S.pvwMode === 'scene' && pvwSc) {
+        S.pvw = null;
+        preview.set(toPreviewData(pvwSc));
+      } else {
+        S.pvw = S.pvw ?? busList().find((s) => s.id !== S.take && s.kind === 'camera')?.id ?? null;
+        S.pvwMode = S.pvw ? 'source' : 'scene';
+        preview.set(S.pvw ? { take: S.pvw } : toPreviewData(pvwSc));
+      }
       if (!silent) toast('Mesa de corte ligada: escolha a prévia e corte com Espaço (ou T para dissolver).', 'ok');
     }
     onMode?.(S.switcher);
@@ -164,12 +242,33 @@ export function createSwitcher({ S, comp, $, esc, toast, sendControl, onIngestTa
     syncTally();
   }
 
+  function setPreviewScene(sceneData) {
+    S.pvw = null;
+    S.pvwMode = 'scene';
+    preview?.set(toPreviewData(sceneData || getScenePreview?.()));
+    refresh();
+    onPreview?.();
+    syncTally();
+  }
+
   function setPreview(id) {
     if (id && !S.sources.has(id)) return;
+    if (id === null) {
+      setPreviewScene(getScenePreview?.());
+      return;
+    }
     S.pvw = id;
+    S.pvwMode = 'source';
     preview?.set({ take: id });
     refresh();
     onPreview?.();
+    syncTally();
+  }
+
+  function refreshScenePreview(sceneData) {
+    if (!S.switcher || S.pvwMode !== 'scene') return;
+    preview?.set(toPreviewData(sceneData || getScenePreview?.()));
+    refresh();
     syncTally();
   }
 
@@ -178,27 +277,82 @@ export function createSwitcher({ S, comp, $, esc, toast, sendControl, onIngestTa
   }
 
   // Nenhuma troca nova enquanto qualquer transição (AUTO ou T-bar) estiver em andamento.
-  // Antes só o fade manual era bloqueado; um segundo AUTO/CUT reiniciava a mistura e podia
-  // devolver o PGM para a Cena.
-  const canTake = () => S.switcher && !comp.fade && S.pvw !== S.take && (!S.pvw || S.sources.has(S.pvw));
+  // No modo OBS (cena na prévia), permite cortar se há fonte única no ar OU outra cena na prévia.
+  const canTake = () => {
+    if (!S.switcher || comp.fade) return false;
+    if (S.pvwMode === 'scene' && onTakeScene) {
+      const pvwSc = getScenePreview?.();
+      if (!pvwSc) return S.take !== null;
+      return S.take !== null || pvwSc.id !== S.programSceneId;
+    }
+    return S.pvw !== S.take && (!S.pvw || S.sources.has(S.pvw));
+  };
 
   // prévia vai ao ar e o que estava no ar volta para a prévia
   function swap(kind, ms = 0) {
+    const prevTake = S.take;
+    const prevPvw = S.pvw;
+    const prevPvwMode = S.pvwMode;
+    const prevProgramSceneId = S.programSceneId;
+    const prevPreviewSceneId = S.previewSceneId;
+    swapSnap = {
+      take: prevTake,
+      pvw: prevPvw,
+      pvwMode: prevPvwMode,
+      programSceneId: prevProgramSceneId,
+      previewSceneId: prevPreviewSceneId,
+      kind: prevPvwMode === 'scene' ? 'scene' : 'source',
+    };
+
+    if (S.pvwMode === 'scene' && onTakeScene) {
+      const ok = onTakeScene(kind, ms, { prevTake });
+      if (ok === false) { swapSnap = null; return; }
+      S.take = null;
+      comp.take = null;
+      if (prevTake !== null) {
+        S.pvw = prevTake;
+        S.pvwMode = 'source';
+        preview?.set({ take: prevTake });
+      } else {
+        S.pvw = null;
+        S.pvwMode = 'scene';
+        preview?.set(toPreviewData(getScenePreview?.()));
+      }
+      onAir(prevTake);
+      refresh();
+      onPreview?.();
+      syncTally();
+      return;
+    }
+
     const next = S.pvw;
     const prev = S.take;
     comp.transition(kind, ms);
     S.take = next;
     comp.take = next;
-    S.pvw = prev;
-    preview?.set({ take: prev });
+    if (prev !== null) {
+      S.pvw = prev;
+      S.pvwMode = 'source';
+      preview?.set({ take: prev });
+    } else {
+      // Estava em uma Cena e cortou para fonte única: a Cena que saiu do ar vai para a PRÉVIA.
+      S.pvw = null;
+      S.pvwMode = 'scene';
+      if (S.programSceneId) S.previewSceneId = S.programSceneId;
+      preview?.set(toPreviewData(getProgramScenePreview?.() || getScenePreview?.()));
+    }
     onAir(prev);
     refresh();
+    onPreview?.();
     syncTally();
   }
 
   // corte/dissolve pelos botões ou teclado
   function take(kind = 'cut') {
-    if (S.pvw && !S.sources.has(S.pvw)) S.pvw = null;
+    if (S.pvwMode === 'source' && S.pvw && !S.sources.has(S.pvw)) {
+      S.pvw = null;
+      S.pvwMode = 'scene';
+    }
     if (!canTake()) return;
     const mix = kind === 'mix';
     swap(mix ? 'mix' : 'cut', mix ? S.transMs : 0);
@@ -217,8 +371,14 @@ export function createSwitcher({ S, comp, $, esc, toast, sendControl, onIngestTa
 
   function cutTo(id) {
     if (id && !S.sources.has(id)) return;
+    if (id === null) {
+      setPreviewScene(getScenePreview?.());
+      take('cut');
+      return;
+    }
     if (id === S.take) return;
     S.pvw = id;
+    S.pvwMode = 'source';
     take('cut');
   }
 
@@ -284,17 +444,33 @@ export function createSwitcher({ S, comp, $, esc, toast, sendControl, onIngestTa
   // T-bar voltou para perto da ponta de partida: desfaz a troca (nada foi ao ar)
   function revert() {
     comp.endMix();
-    const back = S.pvw;
+    const snap = swapSnap;
+    swapSnap = null;
     const was = S.take;
-    S.take = back;
-    comp.take = back;
+    if (snap) {
+      if (snap.kind === 'scene' && onRevertScene) {
+        onRevertScene(snap);
+      }
+      S.take = snap.take;
+      comp.take = snap.take;
+      S.pvw = snap.pvw;
+      S.pvwMode = snap.pvwMode;
+      S.previewSceneId = snap.previewSceneId;
+      if (snap.pvwMode === 'scene') preview?.set(toPreviewData(getScenePreview?.()));
+      else preview?.set({ take: snap.pvw });
+    } else {
+      const back = S.pvw;
+      S.take = back;
+      comp.take = back;
+      S.pvw = was;
+      preview?.set({ take: was });
+    }
     comp.snap = true;
     comp.cutSeq++;
-    S.pvw = was;
-    preview?.set({ take: was });
     tb.pos = tb.rest;
     onAir(was);
     refresh();
+    onPreview?.();
     syncTally();
   }
 
@@ -316,7 +492,8 @@ export function createSwitcher({ S, comp, $, esc, toast, sendControl, onIngestTa
     }
     if (S.pvw === id) {
       S.pvw = null;
-      preview?.set({ take: null });
+      S.pvwMode = 'scene';
+      preview?.set(toPreviewData(getScenePreview?.()));
       changed = true;
     }
     if (changed) onAir(id);
@@ -327,9 +504,9 @@ export function createSwitcher({ S, comp, $, esc, toast, sendControl, onIngestTa
   function refresh() {
     if (!S.switcher) return;
     const nm = $('#sw-pvw-name');
-    if (nm) nm.textContent = label(S.pvw);
+    if (nm) nm.textContent = label(S.pvw, true);
     const pn = $('#sw-pgm-name');
-    if (pn) pn.textContent = label(S.take);
+    if (pn) pn.textContent = label(S.take, false);
     for (const b of document.querySelectorAll('#sw-ms [data-ms]')) b.classList.toggle('active', +b.dataset.ms === S.transMs);
     const ready = canTake();
     const cut = $('#sw-cut');
@@ -343,16 +520,22 @@ export function createSwitcher({ S, comp, $, esc, toast, sendControl, onIngestTa
       auto.title = ready ? 'Transição suave (dissolve) da prévia para o ar (T)' : 'AUTO indisponível durante a transição ou sem prévia diferente';
     }
     const scene = $('#sw-scene');
-    if (scene) scene.classList.toggle('active', S.pvw === null);
+    if (scene) {
+      const pvwName = getScenePreview?.()?.name;
+      scene.classList.toggle('active', S.pvwMode === 'scene');
+      scene.textContent = pvwName ? `Cena` : 'Cena';
+      scene.title = pvwName ? `Prévia da cena "${pvwName}" (duplo clique corta para o ar)` : 'Cena: prévia do palco/layout; duplo clique corta para a Cena';
+    }
   }
 
   // luz de "no ar"/"prévia" no celular das câmeras remotas (WebRTC e RTMP/SRT+IFB; no modo Estúdio: no palco = no ar)
   function syncTally() {
+    const pvwSceneIds = S.pvwMode === 'scene' ? (getScenePreview?.()?.stage || null) : null;
     for (const g of S.guests.values()) {
       if (!g.cam) continue;
       const id = `${g.id}:cam`;
       const pgm = S.take ? S.take === id : S.stage.includes(id) && (!S.solo || S.solo === id);
-      const pvw = S.switcher && !pgm && (S.pvw ? S.pvw === id : S.stage.includes(id));
+      const pvw = S.switcher && !pgm && (S.pvwMode === 'source' && S.pvw ? S.pvw === id : (pvwSceneIds ? pvwSceneIds.includes(id) : S.stage.includes(id)));
       const v = pgm ? 'pgm' : pvw ? 'pvw' : '';
       if (tallySent.get(g.id) === v) continue;
       tallySent.set(g.id, v);
@@ -361,7 +544,7 @@ export function createSwitcher({ S, comp, $, esc, toast, sendControl, onIngestTa
     for (const s of S.sources.values()) {
       if (!s.ingest || !s.ingestKey) continue;
       const pgm = S.take ? S.take === s.id : S.stage.includes(s.id) && (!S.solo || S.solo === s.id);
-      const pvw = S.switcher && !pgm && (S.pvw ? S.pvw === s.id : S.stage.includes(s.id));
+      const pvw = S.switcher && !pgm && (S.pvwMode === 'source' && S.pvw ? S.pvw === s.id : (pvwSceneIds ? pvwSceneIds.includes(s.id) : S.stage.includes(s.id)));
       const v = pgm ? 'pgm' : pvw ? 'pvw' : '';
       const tk = 'ingest:' + s.ingestKey;
       if (tallySent.get(tk) === v) continue;
@@ -405,5 +588,5 @@ export function createSwitcher({ S, comp, $, esc, toast, sendControl, onIngestTa
     $('.studio')?.classList.toggle('sw-mixing', prog !== null);
   }
 
-  return { mount, setMode, take, cutTo, setPreview, setPreviewFps, getPreviewView: () => preview?.view || null, sourceGone, refresh, syncTally, guestReset, render, setBlack, toggle: () => setMode(!S.switcher) };
+  return { mount, setMode, setDockMode: applyDockMode, getDockMode: () => dockMode, take, cutTo, canTake, setPreview, setPreviewScene, refreshScenePreview, setPreviewFps, getPreviewView: () => preview?.view || null, sourceGone, refresh, syncTally, guestReset, render, setBlack, toggle: () => setMode(!S.switcher) };
 }

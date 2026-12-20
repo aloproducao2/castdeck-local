@@ -298,6 +298,18 @@ export class Compositor {
     this._slowFrames = 0;
     this._fastFrames = 0;
     this.stage = []; // ids
+    // Cenas livres (estilo OBS/vMix): slots desenhados por cena, no lugar do layout automático.
+    this.freeScene = false;
+    this.sceneSlots = []; // { x, y, w, h } normalizados (0..1)
+    this.sceneIds = []; // ids na ordem dos slots (fontes ou 'scene:<id>')
+    this.sceneKeys = []; // chave única por instância (permite duplicar fontes na mesma cena)
+    this.sceneBg = null; // fundo próprio da cena ({ type: 'image'|'color'|'gradient', value })
+    this.getNestedScene = null; // (sceneId) => payload de cena aninhada
+    this.isNested = false;
+    this._nestedCache = null;
+    this._ancestors = null;
+    this._depth = 0;
+    this._renderId = 0;
     this.layout = 'grid';
     this.brand = { ...DEFAULT_BRAND };
     this.images = new Map(); // url -> HTMLImageElement
@@ -505,6 +517,95 @@ export class Compositor {
     this.stage = ids.filter((id) => this.sources.has(id));
   }
 
+  // Aplica uma cena livre (composição de slots). Chama ANTES de trocar o stage: congela o
+  // quadro atual e funde na nova composição (como o vMix).
+  // animate = true: usa o mesmo movimento suave exponencial do Palco (sem cortar/resetar snap).
+  setSceneFree(slots, ids, { kind = 'cut', ms = 500, keys = [], animate = false } = {}) {
+    if (!animate) this.transition(kind, ms);
+    this.freeScene = true;
+    const rawSlots = slots || [];
+    const rawIds = ids || [];
+    const outSlots = [];
+    const outIds = [];
+    const outKeys = [];
+    for (let i = 0; i < rawIds.length; i++) {
+      const id = rawIds[i];
+      if (!id) continue;
+      if (!this.sources.has(id) && !String(id).startsWith('scene:')) continue;
+      const s = rawSlots[i] || { x: 0, y: 0, w: 1, h: 1 };
+      outSlots.push({ x: +s.x || 0, y: +s.y || 0, w: +s.w || 1, h: +s.h || 1 });
+      outIds.push(id);
+      outKeys.push(keys[i] || `${id}#${i}`);
+    }
+    this.sceneSlots = outSlots;
+    this.sceneIds = outIds;
+    this.sceneKeys = outKeys;
+  }
+  clearScene() {
+    this.freeScene = false;
+    this.sceneSlots = [];
+    this.sceneIds = [];
+    this.sceneKeys = [];
+    this.sceneBg = null;
+  }
+
+  hasRenderSource(id) {
+    if (!id) return false;
+    if (String(id).startsWith('scene:')) return !!this.getNestedScene?.(String(id).slice(6));
+    return this.sources.has(id);
+  }
+
+  getRenderSource(id, ancestors = null, depth = 0) {
+    if (!id) return null;
+    const str = String(id);
+    if (!str.startsWith('scene:')) return this.sources.get(id) || null;
+    const sceneId = str.slice(6);
+    if (depth >= 6 || !this.getNestedScene) return null;
+    if (ancestors && ancestors.has(sceneId)) return null;
+    const sc = this.getNestedScene(sceneId);
+    if (!sc) return null;
+    const cache = this._nestedCache || (this._nestedCache = new Map());
+    let entry = cache.get(sceneId);
+    if (!entry) {
+      const canvas = document.createElement('canvas');
+      const nc = new Compositor(canvas);
+      nc.isNested = true;
+      nc.setSize(this.W || 1280, this.H || 720);
+      entry = { canvas, comp: nc, lastFrame: -1 };
+      cache.set(sceneId, entry);
+    }
+    if (entry.lastFrame !== this._renderId) {
+      entry.lastFrame = this._renderId;
+      const nc = entry.comp;
+      // No vertical 9:16, renderiza a cena aninhada em 16:9 para não esticar os slots internos.
+      const nw = this.vertical ? Math.max(640, this.W) : this.W;
+      const nh = this.vertical ? Math.round((nw * 9) / 16) : this.H;
+      if (nc.W !== nw || nc.H !== nh) nc.setSize(nw, nh);
+      nc.vertical = false;
+      nc.sources = this.sources;
+      nc.images = this.images;
+      nc.socialImgs = this.socialImgs;
+      nc.brand = this.brand;
+      nc.vfx = this.vfx;
+      nc.getNestedScene = this.getNestedScene;
+      nc.layout = sc.layout || 'grid';
+      nc.stage = Array.isArray(sc.stage) ? sc.stage : [];
+      nc.solo = sc.solo || null;
+      nc.take = null;
+      nc.freeScene = !!sc.freeScene;
+      nc.sceneSlots = sc.freeScene ? (sc.sceneSlots || []) : [];
+      nc.sceneIds = sc.freeScene ? (sc.sceneIds || []) : [];
+      nc.sceneKeys = sc.freeScene ? (sc.sceneKeys || []) : [];
+      nc.snap = true;
+      const nextAnc = new Set(ancestors || []);
+      nextAnc.add(sceneId);
+      nc._ancestors = nextAnc;
+      nc._depth = depth + 1;
+      nc.render();
+    }
+    return { id: str, kind: 'scene', label: sc.name || 'Cena', el: entry.canvas, camOff: false, nestedSceneId: sceneId };
+  }
+
   // Troca de cena da mesa de corte. 'cut' = seco; 'mix' = dissolve de `ms`; 'manual' = dissolve guiado pela T-bar
   // (setMix). Chame ANTES de trocar take/stage: a cena atual Ã© copiada para um segundo compositor que continua
   // renderizando ao vivo durante a transiÃ§Ã£o (como no vMix: as duas fontes se movem, nada fica congelado).
@@ -553,6 +654,12 @@ export class Compositor {
     fv.fade = null;
     fv.ftb = null;
     fv.vertical = this.vertical;
+    fv.freeScene = this.freeScene;
+    fv.sceneSlots = this.sceneSlots.map((s) => ({ ...s }));
+    fv.sceneIds = [...this.sceneIds];
+    fv.sceneKeys = [...this.sceneKeys];
+    fv.sceneBg = this.sceneBg ? { ...this.sceneBg } : null;
+    fv.getNestedScene = this.getNestedScene;
     // mesmas posiÃ§Ãµes e Ã¡reas reservadas: o 1Âº quadro do dissolve Ã© idÃªntico ao programa (sem salto)
     fv.anim = new Map([...this.anim].map(([k, a]) => [k, { ...a }]));
     fv._bz = this._bz;
@@ -892,45 +999,51 @@ export class Compositor {
     const now = renderT0;
     const dt = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
+    this._renderId = (this._renderId || 0) + 1;
     const { ctx, W, H } = this;
     const brand = this.brand;
     const color = hexToRgb(brand.color);
     const uH = this.uh(); // unidade de interface: em 9:16 usa a escala do 16:9
-    const tickerH = this.ticker ? Math.round(uH * 0.062) : 0;
+    const tickerH = this.isNested ? 0 : (this.ticker ? Math.round(uH * 0.062) : 0);
 
-    // fundo
-    const bg = brand.background || {};
-    const bgVideo = bg.type === 'video' ? this.bgVideo(bg.value) : null;
-    const bgGif = bg.type === 'image' ? this.bgGif(bg.value) : null;
-    const bgGifFrame = this.gifFrame(bgGif);
-    const bgImg = bg.type === 'image' ? this.image(bg.value) : null;
-    if (bgVideo) {
-      this.drawCover(bgVideo, 0, 0, W, H, bgVideo.videoWidth, bgVideo.videoHeight);
-    } else if (bgGifFrame) {
-      this.drawCover(bgGifFrame, 0, 0, W, H, bgGifFrame.width, bgGifFrame.height);
-    } else if (bgImg) {
-      ctx.drawImage(this.staticBackground(bgImg), 0, 0);
-    } else if (bg.type === 'color') {
-      ctx.fillStyle = bg.value || '#111';
-      ctx.fillRect(0, 0, W, H);
+    // fundo (cena aninhada usa fundo transparente para sobrepor outras fontes como no OBS;
+    // se a cena tiver fundo próprio `sceneBg`, usa ele; senão usa o fundo padrão do estúdio)
+    if (this.isNested) {
+      ctx.clearRect(0, 0, W, H);
     } else {
-      if (!this._bgGrad || this._bgW !== W || this._bgH !== H || this._bgColor !== brand.color) {
-        this._bgW = W;
-        this._bgH = H;
-        this._bgColor = brand.color;
-        const gr = ctx.createLinearGradient(0, 0, W, H);
-        gr.addColorStop(0, rgb(mix(color, [8, 8, 16], 0.78)));
-        gr.addColorStop(1, rgb(mix(color, [4, 4, 10], 0.9)));
-        this._bgGrad = gr;
+      const bg = this.sceneBg && this.sceneBg.type ? this.sceneBg : (brand.background || {});
+      const bgVideo = bg.type === 'video' ? this.bgVideo(bg.value) : null;
+      const bgGif = bg.type === 'image' ? this.bgGif(bg.value) : null;
+      const bgGifFrame = this.gifFrame(bgGif);
+      const bgImg = bg.type === 'image' ? this.image(bg.value) : null;
+      if (bgVideo) {
+        this.drawCover(bgVideo, 0, 0, W, H, bgVideo.videoWidth, bgVideo.videoHeight);
+      } else if (bgGifFrame) {
+        this.drawCover(bgGifFrame, 0, 0, W, H, bgGifFrame.width, bgGifFrame.height);
+      } else if (bgImg) {
+        ctx.drawImage(this.staticBackground(bgImg), 0, 0);
+      } else if (bg.type === 'color') {
+        ctx.fillStyle = bg.value || '#111';
+        ctx.fillRect(0, 0, W, H);
+      } else {
+        if (!this._bgGrad || this._bgW !== W || this._bgH !== H || this._bgColor !== brand.color) {
+          this._bgW = W;
+          this._bgH = H;
+          this._bgColor = brand.color;
+          const gr = ctx.createLinearGradient(0, 0, W, H);
+          gr.addColorStop(0, rgb(mix(color, [8, 8, 16], 0.78)));
+          gr.addColorStop(1, rgb(mix(color, [4, 4, 10], 0.9)));
+          this._bgGrad = gr;
+        }
+        ctx.fillStyle = this._bgGrad;
+        ctx.fillRect(0, 0, W, H);
       }
-      ctx.fillStyle = this._bgGrad;
-      ctx.fillRect(0, 0, W, H);
     }
 
     // layout + animaÃ§Ã£o (interpolaÃ§Ã£o exponencial suave)
     const takeItem = this.take ? this.sources.get(this.take) : null;
-    const soloItem = takeItem || (this.solo && this.stage.includes(this.solo) ? this.sources.get(this.solo) : null);
-    const items = soloItem ? [soloItem] : this.stage.map((id) => this.sources.get(id)).filter(Boolean);
+    const soloItem = takeItem || (this.solo && this.stage.includes(this.solo) ? this.getRenderSource(this.solo, this._ancestors, this._depth) : null);
+    const items = soloItem ? [soloItem] : this.stage.map((id) => this.getRenderSource(id, this._ancestors, this._depth)).filter(Boolean);
     // Ã¡rea do banner medida no quadro anterior (some assim que ele comeÃ§a a sair, e as imagens voltam ao tamanho cheio)
     const bz = this.banner && !this.banner.hiding ? this._bz : null;
     let bannerBottom = bz && !bz.top ? H - bz.y0 : 0;
@@ -954,19 +1067,132 @@ export class Compositor {
         if (z.v === 'm') band[z.side === 'l' ? 'reserveLeft' : 'reserveRight'] = Math.max(band[z.side === 'l' ? 'reserveLeft' : 'reserveRight'], z.side === 'l' ? z.x + z.w : W - z.x);
       }
     }
-    const lay = (o) => computeLayout(soloItem ? 'solo' : this.layout, items, W, H, { padding: brand.padding, reserveBottom: this.vertical ? 0 : tickerH, ...o, custom: brand.customLayouts });
-    let targets = lay(col);
-    if (wz.some((z) => !this.vertical && z.side !== 'c')) {
-      const score = (rects) => {
-        let s = 0;
-        for (const r of rects.values()) {
-          s += r.w * r.h;
-          for (const z of wz) s -= 4 * Math.max(0, Math.min(r.x + r.w, z.x + z.w) - Math.max(r.x, z.x)) * Math.max(0, Math.min(r.y + r.h, z.y + z.h) - Math.max(r.y, z.y));
+    let targets;
+    if (this.freeScene && !takeItem) {
+      // Cena livre: cada slot define a posição/tamanho do item correspondente (ordem = z).
+      // Chave única (sceneKeys) permite duplicar a mesma fonte ou cena aninhada várias vezes.
+      targets = new Map();
+      const H2 = H - (this.vertical ? 0 : tickerH);
+      const valid = [];
+      for (let i = 0; i < this.sceneIds.length; i++) {
+        const id = this.sceneIds[i];
+        if (!this.hasRenderSource(id)) continue;
+        const key = this.sceneKeys[i] || `${id}#${i}`;
+        const s = this.sceneSlots[i] || { x: 0, y: 0, w: 1, h: 1 };
+        valid.push({ key, id, s, i });
+      }
+      if (this.vertical && valid.length) {
+        // Adaptação inteligente 9:16 para cenas livres: respeita o modo vertical (Auto, Cheia, Pilha, Destaque, 16:9)
+        // sem esticar slots 16:9 horizontalmente em tiras verticais finas.
+        const pad = Math.round(W * 0.03);
+        const top = Math.max(bannerTop || 0, Math.round(H * 0.04));
+        const bot = Math.max(bannerBottom || 0, tickerH ? Math.round(H * 0.08 + tickerH) : Math.round(H * 0.05));
+        const bandY = top;
+        const bandH = Math.max(120, H - top - bot);
+        const mode = this.layout || 'auto';
+        const areaOf = (it) => Math.max(0, it.s.w) * Math.max(0, it.s.h);
+        const byDominance = [...valid].sort((a, b) => areaOf(b) - areaOf(a));
+        const main = byDominance[0];
+        const rest = valid.filter((x) => x.key !== main.key);
+
+        if (valid.length === 1) {
+          const it = valid[0];
+          if (mode === 'vfit') {
+            const h169 = Math.round((W * 9) / 16);
+            targets.set(it.key, { x: 0, y: Math.round(bandY + (bandH - h169) / 2), w: W, h: h169, full: false, pip: false, z: 0, srcId: it.id, slotIdx: it.i });
+          } else {
+            targets.set(it.key, { x: 0, y: 0, w: W, h: H, full: true, pip: false, z: 0, srcId: it.id, slotIdx: it.i });
+          }
+        } else if (mode === 'vfill') {
+          // Cheia: item principal cobre o 9:16 inteiro e PiPs ficam proporcionais (16:9) no canto inferior.
+          targets.set(main.key, { x: 0, y: 0, w: W, h: H, full: true, pip: false, z: 0, srcId: main.id, slotIdx: main.i });
+          const pw = Math.round(W * 0.44);
+          const ph = Math.round((pw * 9) / 16);
+          rest.slice(0, 3).forEach((it, idx) => {
+            targets.set(it.key, {
+              x: W - pw - pad,
+              y: H - bot - ph - pad - idx * (ph + Math.round(pad * 0.6)),
+              w: pw,
+              h: ph,
+              full: false,
+              pip: true,
+              z: idx + 1,
+              srcId: it.id,
+              slotIdx: it.i,
+            });
+          });
+        } else if (mode === 'vfit') {
+          // 16:9: encaixa todas as camadas em grade 16:9 legível dentro da faixa segura vertical.
+          const g = Math.round(W * 0.025);
+          const vKeys = valid.map((it) => it.key);
+          const gr = gridRects(vKeys, { x: pad, y: bandY, w: W - pad * 2, h: bandH }, g, 16 / 9);
+          valid.forEach((it, idx) => {
+            const r = gr.get(it.key) || { x: 0, y: bandY, w: W, h: Math.round((W * 9) / 16) };
+            targets.set(it.key, { x: r.x, y: r.y, w: r.w, h: r.h, full: false, pip: false, z: idx, srcId: it.id, slotIdx: it.i });
+          });
+        } else if (mode === 'vlead' || (mode === 'auto' && valid.length >= 3)) {
+          // Destaque: item principal em cima (largura total), demais em faixa proporcional abaixo.
+          const g = Math.round(W * 0.02);
+          const mh = Math.round(bandH * 0.56);
+          targets.set(main.key, { x: 0, y: bandY, w: W, h: mh, full: true, pip: false, z: 0, srcId: main.id, slotIdx: main.i });
+          const sub = rest.slice(0, 3);
+          const tw = (W - g * (sub.length + 1)) / sub.length;
+          const free = bandH - mh - g * 2;
+          const th = Math.min(Math.round(tw * 1.15), free);
+          sub.forEach((it, idx) => {
+            targets.set(it.key, {
+              x: g + idx * (tw + g),
+              y: bandY + mh + g + Math.round((free - th) / 2),
+              w: tw,
+              h: th,
+              full: false,
+              pip: false,
+              z: idx + 1,
+              srcId: it.id,
+              slotIdx: it.i,
+            });
+          });
+        } else {
+          // Pilha (ou Auto com 2 itens, ex.: Slides + Câmera): empilha na vertical com largura total e sem distorção.
+          const list = valid.slice(0, 4);
+          const g = Math.round(H * 0.008);
+          const hh = (bandH - g * (list.length - 1)) / list.length;
+          list.forEach((it, idx) => {
+            targets.set(it.key, {
+              x: 0,
+              y: bandY + idx * (hh + g),
+              w: W,
+              h: hh,
+              full: true,
+              pip: false,
+              z: idx,
+              srcId: it.id,
+              slotIdx: it.i,
+            });
+          });
         }
-        return s;
-      };
-      const alt = lay(band);
-      if (score(alt) > score(targets) * 1.04) targets = alt;
+      } else {
+        for (const it of valid) {
+          const s = it.s;
+          const covers = s.x <= 0.005 && s.y <= 0.005 && s.w >= 0.99 && s.h >= 0.99;
+          targets.set(it.key, { x: s.x * W, y: s.y * H2, w: s.w * W, h: s.h * H2, full: covers, pip: s.w * s.h < 0.2 && s.w < 0.5, z: it.i, srcId: it.id, slotIdx: it.i });
+        }
+      }
+    } else {
+      const lay = (o) => computeLayout(soloItem ? 'solo' : this.layout, items, W, H, { padding: brand.padding, reserveBottom: this.vertical ? 0 : tickerH, ...o, custom: brand.customLayouts });
+      targets = lay(col);
+      if (wz.some((z) => !this.vertical && z.side !== 'c')) {
+        const score = (rects) => {
+          let s = 0;
+          for (const r of rects.values()) {
+            s += r.w * r.h;
+            for (const z of wz) s -= 4 * Math.max(0, Math.min(r.x + r.w, z.x + z.w) - Math.max(r.x, z.x)) * Math.max(0, Math.min(r.y + r.h, z.y + z.h) - Math.max(r.y, z.y));
+          }
+          return s;
+        };
+        const alt = lay(band);
+        if (score(alt) > score(targets) * 1.04) targets = alt;
+      }
     }
     const snap = this.snap;
     this.snap = false;
@@ -984,21 +1210,28 @@ export class Compositor {
       a.a += (1 - a.a) * k;
       a.full = t.full;
       a.pip = t.pip;
+      a.z = t.z;
+      a.srcId = t.srcId || id;
+      a.slotIdx = t.slotIdx;
     }
     for (const [id, a] of this.anim) {
       if (!targets.has(id)) {
         a.a += (0 - a.a) * k * 1.4;
-        if (snap || a.a < 0.02 || !this.sources.has(id)) this.anim.delete(id);
+        if (snap || a.a < 0.02 || !this.hasRenderSource(a.srcId || id)) this.anim.delete(id);
       }
     }
 
     // ordem de desenho: tiles cheios primeiro, PiP por cima
-    const order = [...this.anim.entries()].sort((x, y) => (x[1].full ? 0 : x[1].pip ? 2 : 1) - (y[1].full ? 0 : y[1].pip ? 2 : 1));
+    const order = [...this.anim.entries()].sort((x, y) => (this.freeScene && !takeItem)
+      ? ((x[1].z ?? 0) - (y[1].z ?? 0))
+      : ((x[1].full ? 0 : x[1].pip ? 2 : 1) - (y[1].full ? 0 : y[1].pip ? 2 : 1)));
     this._order = order.map(([id]) => id);
     for (const [id, a] of order) {
-      const s = this.sources.get(id);
+      const s = this.getRenderSource(a.srcId || id, this._ancestors, this._depth);
       if (s) this.drawTile(s, a, color);
     }
+
+    if (this.isNested) return;
 
     // dissolve da mesa de corte: a cena anterior (renderizada ao vivo) some por cima da cena nova
     if (this.fade) {
@@ -1594,14 +1827,23 @@ export class Compositor {
     }
   }
 
-  // item mais acima na posiÃ§Ã£o (x, y) em pixels do canvas (para arrastar/trocar no programa)
-  hit(x, y) {
+  // item mais acima na posiÃ§Ã£o (x, y) em pixels do canvas (para arrastar/redimensionar no programa ou prévia)
+  hitEntry(x, y) {
     for (let i = this._order.length - 1; i >= 0; i--) {
-      const id = this._order[i];
-      const a = this.anim.get(id);
-      if (a && a.a > 0.3 && this.stage.includes(id) && x >= a.x && x <= a.x + a.w && y >= a.y && y <= a.y + a.h) return id;
+      const key = this._order[i];
+      const a = this.anim.get(key);
+      if (!a || a.a <= 0.3) continue;
+      const srcId = a.srcId || key;
+      const valid = this.freeScene ? this.hasRenderSource(srcId) : (this.stage.includes(srcId) || this.hasRenderSource(srcId));
+      if (valid && x >= a.x && x <= a.x + a.w && y >= a.y && y <= a.y + a.h) {
+        return { key, srcId, slotIdx: a.slotIdx ?? i, rect: { x: a.x, y: a.y, w: a.w, h: a.h } };
+      }
     }
     return null;
+  }
+
+  hit(x, y) {
+    return this.hitEntry(x, y)?.srcId || null;
   }
 
   drawCover(img, x, y, w, h, sw, sh, contain = false, focus = null, adjust = null) {
@@ -1765,52 +2007,67 @@ export class Compositor {
     const brand = this.brand;
     const r = a.full ? 0 : (brand.corner ?? 14) * (H / 720);
     ctx.save();
-    ctx.globalAlpha = Math.max(0, Math.min(1, a.a));
-    if (!a.full && !this.lowPower && !this.liteRender) {
+    ctx.globalAlpha = Math.max(0, Math.min(1, a.a)) * (a.opacity ?? 1);
+    if (a.rotation) {
+      const cx = a.x + a.w / 2;
+      const cy = a.y + a.h / 2;
+      ctx.translate(cx, cy);
+      ctx.rotate((a.rotation * Math.PI) / 180);
+      ctx.translate(-cx, -cy);
+    }
+    const isNested = s.kind === 'scene';
+    if (!a.full && !isNested && !this.lowPower && !this.liteRender) {
       ctx.shadowColor = 'rgba(0,0,0,.45)';
       ctx.shadowBlur = H * 0.03;
       ctx.shadowOffsetY = H * 0.008;
     }
-    roundRectPath(ctx, a.x, a.y, a.w, a.h, r);
-    ctx.fillStyle = '#0d0d14';
-    ctx.fill();
+    roundRectPath(ctx, a.x, a.y, a.w, a.h, isNested ? 0 : r);
+    if (!isNested) {
+      ctx.fillStyle = '#0d0d14';
+      ctx.fill();
+    }
     ctx.shadowColor = 'transparent';
     ctx.clip();
 
     const el = s.el;
     const isImg = el instanceof HTMLImageElement;
-    const vw = isImg ? el?.naturalWidth : el?.videoWidth;
-    const vh = isImg ? el?.naturalHeight : el?.videoHeight;
-    const ready = el && vw > 0 && (isImg || el.readyState >= 2);
-    const seeking = !isImg && !!el?.seeking;
-    const adjust = s.adjust ? normalizeAdjust(s.adjust) : null;
+    const isCanvas = el instanceof HTMLCanvasElement;
+    const vw = isImg ? el?.naturalWidth : (isCanvas ? el?.width : el?.videoWidth);
+    const vh = isImg ? el?.naturalHeight : (isCanvas ? el?.height : el?.videoHeight);
+    const ready = el && vw > 0 && (isImg || isCanvas || el.readyState >= 2);
+    const seeking = !isImg && !isCanvas && !!el?.seeking;
+    const adjust = a.adjust != null ? normalizeAdjust(a.adjust) : (s.adjust ? normalizeAdjust(s.adjust) : null);
     // No vertical "Tela cheia", encaixa o quadro inteiro (com fundo desfocado) em vez de cortar
     // as laterais de um vÃ­deo 16:9. Ajuste manual de corte continua mandando quando existe.
     const fillVerticalFit = this.vertical && this.layout === 'vfill';
-    const baseContain = fillVerticalFit || s.remoteScreen || s.kind === 'screen' || s.kind === 'media' || s.kind === 'image' || s.kind === 'browser';
-    const autoPortrait = isAutoPortrait({ source: s, vw, vh, vertical: this.vertical, adjust });
-    const contain = sourceContain({ source: s, vw, vh, vertical: this.vertical, adjust, baseContain });
+    const baseContain = isNested || fillVerticalFit || s.remoteScreen || s.kind === 'screen' || s.kind === 'media' || s.kind === 'image' || s.kind === 'browser';
+    const autoPortrait = !isNested && isAutoPortrait({ source: s, vw, vh, vertical: this.vertical, adjust });
+    const contain = isNested ? true : sourceContain({ source: s, vw, vh, vertical: this.vertical, adjust, baseContain });
     const hasCache = s.kind === 'media' && !s.camOff && this._frameCache.has(s.id);
     // Durante o seek, segura o Ãºltimo quadro bom mesmo que o readyState ainda esteja 2 (superfÃ­cie pode estar vazia).
     if (ready && !s.camOff && !(seeking && hasCache)) {
       // Guarda o quadro bom continuamente (a 120 ms) para o seek nÃ£o cair no avatar de iniciais.
-      if (s.kind === 'media' && !isImg) this.cacheFrame(s.id, el, vw, vh);
-      if (contain) {
-        if (autoPortrait || (this.vertical && !isImg && vw / vh > a.w / a.h * 1.05)) {
-          // Retrato no palco horizontal (ou 16:9 dentro de 9:16): preenche com o próprio quadro
-          // desfocado e mostra a fonte inteira, sem forçar o enquadramento horizontal.
-          this.blurredCover(el, a.x, a.y, a.w, a.h, vw, vh, `v:${s.id}`);
-        } else {
-          ctx.fillStyle = '#000';
-          ctx.fillRect(a.x, a.y, a.w, a.h);
+      if (s.kind === 'media' && !isImg && !isCanvas) this.cacheFrame(s.id, el, vw, vh);
+      if (isNested) {
+        ctx.drawImage(el, a.x, a.y, a.w, a.h);
+      } else {
+        if (contain) {
+          if (autoPortrait || (this.vertical && !isImg && vw / vh > a.w / a.h * 1.05)) {
+            // Retrato no palco horizontal (ou 16:9 dentro de 9:16): preenche com o próprio quadro
+            // desfocado e mostra a fonte inteira, sem forçar o enquadramento horizontal.
+            this.blurredCover(el, a.x, a.y, a.w, a.h, vw, vh, `v:${s.id}`);
+          } else {
+            ctx.fillStyle = '#000';
+            ctx.fillRect(a.x, a.y, a.w, a.h);
+          }
         }
+        const fx = !contain && this.vfx && s.kind === 'camera' && !isImg && !isCanvas ? this.vfx.frame(s.id, el) : null;
+        const gFocus = !contain && s.kind === 'camera' ? this.vfx?.globalFocus?.(s.id, el, { vertical: this.vertical }) || null : null;
+        const focus = gFocus || fx?.focus || null;
+        // Com enquadramento automÃ¡tico ativo, o foco/zoom assume o corte; sem foco, mantÃ©m o ajuste manual.
+        if (fx) this.drawCover(fx.img, a.x, a.y, a.w, a.h, fx.w, fx.h, false, focus, focus ? null : adjust);
+        else this.drawCover(el, a.x, a.y, a.w, a.h, vw, vh, contain, focus, adjust);
       }
-      const fx = !contain && this.vfx && s.kind === 'camera' && !isImg ? this.vfx.frame(s.id, el) : null;
-      const gFocus = !contain && s.kind === 'camera' ? this.vfx?.globalFocus?.(s.id, el, { vertical: this.vertical }) || null : null;
-      const focus = gFocus || fx?.focus || null;
-      // Com enquadramento automÃ¡tico ativo, o foco/zoom assume o corte; sem foco, mantÃ©m o ajuste manual.
-      if (fx) this.drawCover(fx.img, a.x, a.y, a.w, a.h, fx.w, fx.h, false, focus, focus ? null : adjust);
-      else this.drawCover(el, a.x, a.y, a.w, a.h, vw, vh, contain, focus, adjust);
     } else if (hasCache) {
       // Seek/rebuffer: mostra o Ãºltimo quadro bom em vez do desenho de iniciais.
       const c = this._frameCache.get(s.id);
@@ -1846,7 +2103,7 @@ export class Compositor {
     }
     ctx.restore();
 
-    const nameOn = s.kind === 'media' ? brand.showMediaNames !== false : brand.showNames;
+    const nameOn = isNested ? false : (s.kind === 'media' ? brand.showMediaNames !== false : brand.showNames);
     if (nameOn && s.label && s.kind !== 'image' && a.a > 0.3) this.drawNameTag(s.label, a, color);
   }
 
@@ -2326,6 +2583,12 @@ export class VerticalView {
     v.wg = m.wg;
     v.solo = m.solo;
     v.take = m.take;
+    v.freeScene = !!m.freeScene;
+    v.sceneSlots = m.freeScene ? (m.sceneSlots || []) : [];
+    v.sceneIds = m.freeScene ? (m.sceneIds || []) : [];
+    v.sceneKeys = m.freeScene ? (m.sceneKeys || []) : [];
+    v.sceneBg = m.sceneBg ? { ...m.sceneBg } : null;
+    v.getNestedScene = m.getNestedScene;
     v.ftb = m.ftb; // FTB vale para as duas saÃ­das (horizontal e vertical)
     v.safe = m.safe; // cena segura tambÃ©m cobre a saÃ­da vertical
     v.safeDefaults = m.safeDefaults;
@@ -2354,7 +2617,7 @@ export class PreviewView {
     this.minGap = 1000 / this.fps - 4;
     this.lastT = 0;
     this.tickOffset = 0;
-    this.scene = { take: null, stage: null, layout: null }; // take = fonte em tela cheia; senÃ£o o palco
+    this.scene = { take: null, stage: null, layout: null, solo: undefined, freeScene: false, sceneSlots: [], sceneIds: [], sceneKeys: [], sceneBg: undefined }; // take = fonte em tela cheia; senÃ£o o palco ou cena livre
     this.view = new Compositor(canvas);
     this.view.widgetTarget = 'pvw';
     this.view.setSize(width, height);
@@ -2369,7 +2632,7 @@ export class PreviewView {
   }
 
   set(scene) {
-    this.scene = { take: null, stage: null, layout: null, ...scene };
+    this.scene = { take: null, stage: null, layout: null, solo: undefined, freeScene: false, sceneSlots: [], sceneIds: [], sceneKeys: [], sceneBg: undefined, ...scene };
     this.view.snap = true;
   }
 
@@ -2380,12 +2643,19 @@ export class PreviewView {
     const { main: m, view: v, scene } = this;
     v.brand = m.brand;
     v.vfx = m.vfx;
+    v.getNestedScene = m.getNestedScene;
     v.layout = scene.layout || m.layout;
     v.banner = m.banner;
     v.social = m.social;
     v.wg = m.wg;
-    v.solo = scene.take ? null : m.solo;
+    const hasTake = !!scene.take;
+    v.solo = hasTake ? null : (scene.solo !== undefined ? scene.solo : m.solo);
     v.take = scene.take;
+    v.freeScene = hasTake ? false : !!scene.freeScene;
+    v.sceneSlots = v.freeScene ? (scene.sceneSlots || []) : [];
+    v.sceneIds = v.freeScene ? (scene.sceneIds || []) : [];
+    v.sceneKeys = v.freeScene ? (scene.sceneKeys || []) : [];
+    v.sceneBg = hasTake ? null : (scene.sceneBg !== undefined ? scene.sceneBg : m.sceneBg);
     v.stage = scene.stage || m.stage;
     v.dsk = m.dsk; // como no ATEM: DSK no ar aparece tambÃ©m na prÃ©via
     v.cc = m.cc; // legenda ao vivo: mesma camada no retorno, no vertical e na prÃ©via
@@ -2394,4 +2664,3 @@ export class PreviewView {
     if (v.ticker) this.tickOffset = v.ticker.offset;
   }
 }
-

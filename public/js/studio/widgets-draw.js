@@ -148,14 +148,16 @@ export function renderQr(item, imageOf, fallbackColor = '#7c5cff') {
   return cv;
 }
 
-export function drawWeatherIcon(ctx, key, cx, cy, size, emoji = '☀️', badge = true) {
+export function drawWeatherIcon(ctx, key, cx, cy, size, emoji = '☀️', badge = true, shadow = true) {
   ctx.save();
   if (badge) {
     ctx.beginPath();
     ctx.arc(cx, cy, size * 0.58, 0, Math.PI * 2);
     ctx.fillStyle = 'rgba(255,255,255,.96)';
-    ctx.shadowColor = 'rgba(20,60,100,.22)';
-    ctx.shadowBlur = size * 0.14;
+    if (shadow) {
+      ctx.shadowColor = 'rgba(20,60,100,.22)';
+      ctx.shadowBlur = size * 0.14;
+    }
     ctx.fill();
     ctx.shadowColor = 'transparent';
     ctx.strokeStyle = 'rgba(31,111,178,.16)';
@@ -303,9 +305,11 @@ export class WidgetLayer {
       ctx.globalAlpha = e;
       const slide = (1 - e) * H * 0.05;
       ctx.translate(side === 'l' ? -slide : side === 'r' ? slide : 0, side === 'c' ? (v === 't' ? -slide : slide) : 0);
-      ctx.shadowColor = 'rgba(0,0,0,.45)';
-      ctx.shadowBlur = H * 0.03;
-      ctx.shadowOffsetY = H * 0.006;
+      if (brand.shadows !== false && !c.lowPower && !c.liteRender) {
+        ctx.shadowColor = 'rgba(0,0,0,.45)';
+        ctx.shadowBlur = H * 0.03;
+        ctx.shadowOffsetY = H * 0.006;
+      }
       try {
         d.draw(x, y);
       } catch (err) {
@@ -727,8 +731,10 @@ export class WidgetLayer {
           const pw = ctx.measureText(pctTxt).width;
           ctx.font = `600 ${15 * u}px Inter, sans-serif`;
           ctx.fillStyle = '#fff';
-          ctx.shadowColor = 'rgba(0,0,0,.5)';
-          ctx.shadowBlur = 4 * u;
+          if (c.brand?.shadows !== false && !c.lowPower && !c.liteRender) {
+            ctx.shadowColor = 'rgba(0,0,0,.5)';
+            ctx.shadowBlur = 4 * u;
+          }
           ctx.fillText(fit(ctx, o.text || T(`Opção ${i + 1}`), rw - 46 * u - pw - 14 * u), x + pad + 36 * u, oy + rowH / 2 + 0.5 * u);
           ctx.textAlign = 'right';
           ctx.font = `800 ${15 * u}px Outfit, Inter, sans-serif`;
@@ -1018,7 +1024,7 @@ export class WidgetLayer {
         ctx.fillText(fit(ctx, d.city || '', W - pad * 2), pad, H * 0.15);
         // ícone grande no centro; temperatura e descrição embaixo
         const fl = Math.sin(performance.now() / 900) * H * 0.006;
-        drawWeatherIcon(ctx, d.icon, W / 2, H * 0.30 + fl, H * 0.20, d.emoji);
+        drawWeatherIcon(ctx, d.icon, W / 2, H * 0.30 + fl, H * 0.20, d.emoji, true, c.brand?.shadows !== false && !c.lowPower && !c.liteRender);
         ctx.textAlign = 'center';
         ctx.fillStyle = '#fff';
         ctx.font = `800 ${H * 0.17}px Outfit, Inter, sans-serif`;
@@ -1052,7 +1058,7 @@ export class WidgetLayer {
       ctx.fillStyle = 'rgba(255,255,255,.96)'; ctx.font = `700 ${H * 0.032}px Outfit, Inter, sans-serif`;
       ctx.fillText(`⤒ ${d.max || '--'}    ⤓ ${d.min || '--'}    ☔ ${d.rain || '0.0 mm'}`, pad + W * 0.015, H * 0.785);
       const fl = Math.sin(performance.now() / 900) * H * 0.012;
-      drawWeatherIcon(ctx, d.icon, W * 0.77, H * 0.44 + fl, H * 0.40, d.emoji);
+      drawWeatherIcon(ctx, d.icon, W * 0.77, H * 0.44 + fl, H * 0.40, d.emoji, true, c.brand?.shadows !== false && !c.lowPower && !c.liteRender);
     } };
   }
   mForecastFull(c, d) {
@@ -1089,7 +1095,7 @@ export class WidgetLayer {
           ctx.fillStyle = '#fff'; ctx.font = `800 ${H * 0.022}px Outfit, Inter, sans-serif`; ctx.textAlign = 'center';
           ctx.fillText(String(day.label || '').toUpperCase(), pad + rowW * 0.045 + tabW / 2, y + H * 0.012);
           const fl = Math.sin(performance.now() / 900 + i) * H * 0.004;
-          drawWeatherIcon(ctx, day.icon, pad + rowW * 0.27, y + rowH * 0.54 + fl, H * 0.105, day.emoji);
+          drawWeatherIcon(ctx, day.icon, pad + rowW * 0.27, y + rowH * 0.54 + fl, H * 0.105, day.emoji, true, c.brand?.shadows !== false && !c.lowPower && !c.liteRender);
           ctx.textAlign = 'left';
           ctx.fillStyle = '#17324a'; ctx.font = `800 ${H * 0.055}px Outfit, Inter, sans-serif`;
           ctx.fillText(day.max || '--', pad + rowW * 0.48, y + rowH * 0.44);
@@ -1128,7 +1134,7 @@ export class WidgetLayer {
         ctx.fillStyle = '#fff'; ctx.font = `800 ${H * 0.025}px Outfit, Inter, sans-serif`; ctx.textAlign = 'center';
         ctx.fillText(String(day.label || '').toUpperCase(), cx + cardW * 0.06 + tabW / 2, cardY + H * 0.004);
         const fl = Math.sin(performance.now() / 900 + i) * H * 0.008;
-        drawWeatherIcon(ctx, day.icon, cx + cardW / 2, cardY + cardH * 0.3 + fl, H * 0.2, day.emoji);
+        drawWeatherIcon(ctx, day.icon, cx + cardW / 2, cardY + cardH * 0.3 + fl, H * 0.2, day.emoji, true, c.brand?.shadows !== false && !c.lowPower && !c.liteRender);
         ctx.fillStyle = '#17324a'; ctx.font = `800 ${H * 0.085}px Outfit, Inter, sans-serif`;
         ctx.fillText(day.max || '--', cx + cardW / 2, cardY + cardH * 0.53);
         ctx.fillStyle = '#5a7a92'; ctx.font = `700 ${H * 0.052}px Outfit, Inter, sans-serif`;
@@ -1229,7 +1235,7 @@ export class WidgetLayer {
         ctx.fillStyle = 'rgba(255,255,255,.96)';
         ctx.font = `700 ${19 * u}px Outfit, Inter, sans-serif`;
         ctx.fillText(fit(ctx, d.desc || '', w - 110 * u), x + 23 * u, y + 120 * u);
-        drawWeatherIcon(ctx, d.icon, x + w - 54 * u, y + 74 * u, 82 * u, d.emoji);
+        drawWeatherIcon(ctx, d.icon, x + w - 54 * u, y + 74 * u, 82 * u, d.emoji, true, c.brand?.shadows !== false && !c.lowPower && !c.liteRender);
         // faixa inferior: mín/máx e chuva
         ctx.fillStyle = 'rgba(10,40,70,.28)';
         roundRectPath(ctx, x + 10 * u, y + h - 37 * u, w - 20 * u, 27 * u, 8 * u);
@@ -1283,7 +1289,7 @@ export class WidgetLayer {
           ctx.font = `800 ${11 * u}px Outfit, Inter, sans-serif`;
           ctx.textAlign = 'center';
           ctx.fillText(String(day.label || '').toUpperCase(), cx + 8 * u + tabW / 2, cardY + 1 * u);
-          drawWeatherIcon(ctx, day.icon, cx + cardW * 0.5, cardY + 50 * u, 52 * u, day.emoji);
+          drawWeatherIcon(ctx, day.icon, cx + cardW * 0.5, cardY + 50 * u, 52 * u, day.emoji, true, c.brand?.shadows !== false && !c.lowPower && !c.liteRender);
           ctx.fillStyle = '#17324a';
           ctx.font = `800 ${25 * u}px Outfit, Inter, sans-serif`;
           ctx.fillText(day.max || '--', cx + cardW * 0.5, cardY + 92 * u);

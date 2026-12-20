@@ -70,12 +70,14 @@ const cleanState = (s = {}) => {
 export { cleanState, cleanCamCaps, cleanCamCtl, cleanDevices };
 
 export class SignalingHub {
-  constructor({ studioExists, outKey, onChat, onState }) {
+  constructor({ studioExists, outKey, onChat, onState, verifyReceiver, onReceiverEvent }) {
     this.rooms = new Map(); // roomId -> { host, clients: Map }
     this.studioExists = studioExists;
     this.outKey = outKey || (() => ''); // chave das saídas para OBS/vMix (links /out)
     this.onChat = typeof onChat === 'function' ? onChat : null; // chat interno -> plugins/API
     this.onState = typeof onState === 'function' ? onState : null; // snapshot do host -> SSE/API
+    this.verifyReceiver = typeof verifyReceiver === 'function' ? verifyReceiver : null;
+    this.onReceiverEvent = typeof onReceiverEvent === 'function' ? onReceiverEvent : null;
     setInterval(() => this.heartbeat(), 15000).unref();
   }
 
@@ -92,8 +94,8 @@ export class SignalingHub {
     if (client?.ws.readyState === 1) client.ws.send(JSON.stringify(msg));
   }
 
-  handle(ws, { isLocal }) {
-    const client = { id: randomUUID().slice(0, 8), ws, room: null, role: null, name: '', isLocal, alive: true, state: {} };
+  handle(ws, { isLocal, ip = '' }) {
+    const client = { id: randomUUID().slice(0, 8), ws, room: null, role: null, name: '', isLocal, ip, alive: true, state: {} };
     ws.on('pong', () => (client.alive = true));
     ws.on('message', (raw, isBinary) => {
       if (isBinary) return;
@@ -309,6 +311,11 @@ export class SignalingHub {
     if (!r) return;
     // saída (OBS/vMix) só negocia a conexão com o host
     if (c.role === 'output' && msg.type !== 'signal') return;
+    // receptor (CastLink Receiver): isolado dos convidados e saídas /out
+    if (c.role === 'receiver') {
+      const allowedRx = ['signal', 'rx-subscribe', 'rx-unsubscribe', 'rx-stats', 'rx-ifb-talk', 'rx-ifb-audio', 'rx-outputs', 'rx-ack'];
+      if (!allowedRx.includes(msg.type)) return;
+    }
     // controle remoto só envia comandos, chat, sinal WebRTC e pede/para o vídeo ou áudio de prévia
     if (c.role === 'remote' && msg.type !== 'remote-cmd' && msg.type !== 'remote-view' && msg.type !== 'remote-audio' && msg.type !== 'chat' && msg.type !== 'signal') return;
 
@@ -477,11 +484,124 @@ export class SignalingHub {
         this.send(r.host, { type: 'cohost-cmd', from: c.id, name: c.name, cmd });
         break;
       }
+      // ---------- CastLink Receiver (isolado) ----------
+      case 'rx-subscribe': {
+        if (c.role !== 'receiver' || !r.host) return;
+        const list = Array.isArray(msg.signals) ? msg.signals.map((x) => clean(x, 120)).filter(Boolean).slice(0, 24) : [];
+        c.rx.streams = list;
+        this.send(r.host, { type: 'rx-subscribe', from: c.id, rxId: c.rx.id, signals: list });
+        break;
+      }
+      case 'rx-unsubscribe': {
+        if (c.role !== 'receiver' || !r.host) return;
+        const list = Array.isArray(msg.signals) ? msg.signals.map((x) => clean(x, 120)).filter(Boolean).slice(0, 24) : [];
+        c.rx.streams = (c.rx.streams || []).filter((s) => !list.includes(s));
+        this.send(r.host, { type: 'rx-unsubscribe', from: c.id, rxId: c.rx.id, signals: list });
+        break;
+      }
+      case 'rx-stats': {
+        if (c.role !== 'receiver') return;
+        const stats = msg.stats && typeof msg.stats === 'object' ? msg.stats : null;
+        const streams = Array.isArray(msg.streams) ? msg.streams.map((x) => clean(x, 120)).filter(Boolean).slice(0, 24) : c.rx.streams;
+        try { this.onReceiverEvent?.('stats', { clientId: c.id, rxId: c.rx.id, stats, streams }); } catch {}
+        if (r.host) this.send(r.host, { type: 'rx-stats', from: c.id, rxId: c.rx.id, stats, streams });
+        break;
+      }
+      case 'rx-outputs': {
+        if (c.role !== 'receiver') return;
+        const outputs = Array.isArray(msg.outputs) ? msg.outputs.slice(0, 16) : [];
+        try { this.onReceiverEvent?.('outputs', { clientId: c.id, rxId: c.rx.id, outputs }); } catch {}
+        if (r.host) this.send(r.host, { type: 'rx-outputs', from: c.id, rxId: c.rx.id, outputs });
+        break;
+      }
+      case 'rx-ifb-talk': {
+        if (c.role !== 'receiver' || !c.rx?.ifbEnabled || !c.rx?.allowTalkback) return;
+        const on = !!msg.on;
+        try { this.onReceiverEvent?.('ifb-talk', { clientId: c.id, rxId: c.rx.id, on }); } catch {}
+        if (r.host) this.send(r.host, { type: 'rx-ifb-talk', from: c.id, rxId: c.rx.id, name: c.rx.name, on });
+        break;
+      }
+      case 'rx-ifb-audio': {
+        if (typeof msg.data !== 'string' || msg.data.length > 160000) return;
+        if (c.role === 'receiver') {
+          if (!c.rx?.ifbEnabled || !c.rx?.allowTalkback || !r.host) return;
+          this.send(r.host, { type: 'rx-ifb-audio', from: c.id, rxId: c.rx.id, name: c.rx.name, data: msg.data, sr: Number(msg.sr) || 16000 });
+        } else if (c.role === 'host') {
+          const target = msg.to ? r.clients.get(msg.to) : null;
+          if (target && target.role === 'receiver' && target.rx?.ifbEnabled) {
+            this.send(target, { type: 'rx-ifb-audio', data: msg.data, sr: Number(msg.sr) || 16000 });
+          } else if (!msg.to) {
+            for (const o of r.clients.values()) {
+              if (o.role === 'receiver' && o.rx?.ifbEnabled) this.send(o, { type: 'rx-ifb-audio', data: msg.data, sr: Number(msg.sr) || 16000 });
+            }
+          }
+        }
+        break;
+      }
+      case 'rx-ifb-state': {
+        if (c.role !== 'host') return;
+        const payload = { type: 'rx-ifb-state', hostTalking: !!msg.hostTalking, muted: !!msg.muted };
+        if (msg.to) {
+          const t = r.clients.get(msg.to);
+          if (t && t.role === 'receiver') this.send(t, payload);
+        } else {
+          for (const o of r.clients.values()) if (o.role === 'receiver') this.send(o, payload);
+        }
+        break;
+      }
+      case 'rx-catalog': {
+        if (c.role !== 'host') return;
+        const list = Array.isArray(msg.signals) ? msg.signals.slice(0, 64) : [];
+        if (msg.to) {
+          const t = r.clients.get(msg.to);
+          if (t && t.role === 'receiver') this.send(t, { type: 'rx-catalog', signals: list });
+        } else {
+          for (const o of r.clients.values()) if (o.role === 'receiver') this.send(o, { type: 'rx-catalog', signals: list });
+        }
+        break;
+      }
+      case 'rx-tally': {
+        if (c.role !== 'host') return;
+        const payload = { type: 'rx-tally', pgm: clean(msg.pgm, 120), pvw: clean(msg.pvw, 120), live: !!msg.live, rec: !!msg.rec };
+        if (msg.to) {
+          const t = r.clients.get(msg.to);
+          if (t && t.role === 'receiver') this.send(t, payload);
+        } else {
+          for (const o of r.clients.values()) if (o.role === 'receiver') this.send(o, payload);
+        }
+        break;
+      }
+      case 'rx-prompt': {
+        if (c.role !== 'host') return;
+        const text = clean(msg.text, 400);
+        const payload = {
+          type: 'rx-prompt',
+          id: clean(msg.id, 40) || randomUUID().slice(0, 8),
+          text,
+          level: ['info', 'warn', 'cue'].includes(msg.level) ? msg.level : 'info',
+          durationMs: Math.max(0, Math.min(120000, Number(msg.durationMs) || 8000)),
+          ts: Date.now(),
+        };
+        if (msg.to) {
+          const t = r.clients.get(msg.to);
+          if (t && t.role === 'receiver') this.send(t, payload);
+        } else {
+          for (const o of r.clients.values()) if (o.role === 'receiver') this.send(o, payload);
+        }
+        break;
+      }
+      case 'rx-ack': {
+        if (c.role !== 'receiver' || !r.host) return;
+        this.send(r.host, { type: 'rx-ack', from: c.id, rxId: c.rx.id, kind: clean(msg.kind, 32), id: clean(msg.id, 40) });
+        break;
+      }
     }
   }
 
   join(c, msg) {
     if (c.room) return;
+    const wantsReceiver = msg.role === 'receiver';
+    if (wantsReceiver) return this.joinReceiver(c, msg);
     const roomId = clean(msg.room, 64);
     if (!roomId || !this.studioExists(roomId)) {
       this.send(c, { type: 'error', code: 'no-studio', message: 'Estúdio não encontrado.' });
@@ -539,6 +659,7 @@ export class SignalingHub {
 
     const guests = [...r.clients.values()].filter((x) => x.role === 'guest').map((x) => this.publicInfo(x));
     const outputs = [...r.clients.values()].filter((x) => x.role === 'output').map((x) => ({ id: x.id, src: x.src }));
+    const receivers = [...r.clients.values()].filter((x) => x.role === 'receiver').map((x) => this.receiverInfo(x));
     this.send(c, {
       type: 'welcome',
       id: c.id,
@@ -546,6 +667,7 @@ export class SignalingHub {
       hostId: r.host?.id ?? null,
       guests: wantsHost ? guests : [],
       outputs: wantsHost ? outputs : [],
+      receivers: wantsHost ? receivers : [],
       outKey: wantsHost ? this.outKey(roomId) : undefined,
       live: r.live,
       cohost: !!c.cohost,
@@ -557,7 +679,7 @@ export class SignalingHub {
     if (wantsRemote && r.remoteState) this.send(c, { type: 'remote-state', state: r.remoteState });
 
     if (wantsHost) {
-      for (const g of r.clients.values()) if (g.role === 'guest' || g.role === 'output' || g.role === 'remote') this.send(g, { type: 'host-online', hostId: c.id });
+      for (const g of r.clients.values()) if (g.role === 'guest' || g.role === 'output' || g.role === 'remote' || g.role === 'receiver') this.send(g, { type: 'host-online', hostId: c.id });
       this.send(c, this.remoteStats(r));
     } else if (wantsRemote) {
       if (r.host) this.send(r.host, this.remoteStats(r));
@@ -584,10 +706,112 @@ export class SignalingHub {
       r.remoteState = null;
       for (const g of r.clients.values()) this.send(g, { type: 'host-offline' });
     } else if (r.host) {
-      if (c.role === 'remote') this.send(r.host, { type: 'remote-view', from: c.id, on: false });
-      this.send(r.host, c.role === 'output' ? { type: 'output-left', id: c.id } : c.role === 'remote' ? this.remoteStats(r) : { type: 'guest-left', id: c.id });
+      if (c.role === 'receiver') {
+        try { this.onReceiverEvent?.('left', { clientId: c.id, rxId: c.rx?.id }); } catch {}
+        this.send(r.host, { type: 'receiver-left', id: c.id, rxId: c.rx?.id });
+      } else {
+        if (c.role === 'remote') this.send(r.host, { type: 'remote-view', from: c.id, on: false });
+        this.send(r.host, c.role === 'output' ? { type: 'output-left', id: c.id } : c.role === 'remote' ? this.remoteStats(r) : { type: 'guest-left', id: c.id });
+      }
+    } else if (c.role === 'receiver') {
+      try { this.onReceiverEvent?.('left', { clientId: c.id, rxId: c.rx?.id }); } catch {}
     }
     if (r.clients.size === 0) this.rooms.delete(r.id);
+  }
+
+  receiverInfo(c) {
+    return {
+      id: c.id,
+      rxId: c.rx?.id || '',
+      name: c.rx?.name || c.name || 'Receptor',
+      mode: c.rx?.mode || 'web',
+      allowedSignals: c.rx?.allowedSignals || ['*'],
+      defaultQuality: c.rx?.defaultQuality || 'alta',
+      ifbEnabled: !!c.rx?.ifbEnabled,
+      allowTalkback: !!c.rx?.allowTalkback,
+      streams: c.rx?.streams || [],
+    };
+  }
+
+  joinReceiver(c, msg) {
+    if (!this.verifyReceiver) {
+      this.send(c, { type: 'error', code: 'rx-disabled', message: 'Receptores não estão habilitados.' });
+      c.ws.close(4006, 'rx-disabled');
+      return;
+    }
+    const token = clean(msg.token, 120);
+    const pin = clean(msg.pin, 32);
+    const ticket = clean(msg.ticket, 120);
+    const check = this.verifyReceiver({ token, pin, ticket, ip: c.ip });
+    if (!check?.ok || !check.receiver) {
+      this.send(c, { type: 'error', code: check?.code || 'bad-token', message: check?.message || 'Link do receptor inválido.' });
+      c.ws.close(4006, check?.code || 'bad-token');
+      return;
+    }
+    const rx = check.receiver;
+    const roomId = rx.studioId;
+    const r = this.room(roomId);
+    c.room = roomId;
+    c.role = 'receiver';
+    c.name = rx.name || 'Receptor';
+    c.rx = {
+      id: rx.id,
+      name: rx.name || 'Receptor',
+      mode: clean(msg.mode, 24) || 'web',
+      allowedSignals: Array.isArray(rx.allowedSignals) ? rx.allowedSignals : ['*'],
+      defaultQuality: rx.defaultQuality || 'alta',
+      ifbEnabled: rx.ifbEnabled !== false,
+      allowTalkback: rx.allowTalkback !== false,
+      streams: [],
+    };
+    r.clients.set(c.id, c);
+    try {
+      this.onReceiverEvent?.('joined', {
+        clientId: c.id,
+        rxId: rx.id,
+        studioId: roomId,
+        ip: c.ip,
+        mode: c.rx.mode,
+        userAgent: clean(msg.ua, 120),
+      });
+    } catch {}
+    this.send(c, {
+      type: 'welcome',
+      id: c.id,
+      role: 'receiver',
+      room: roomId,
+      hostId: r.host?.id ?? null,
+      live: r.live,
+      studioState: r.studioState || null,
+      receiver: check.info || this.receiverInfo(c),
+      callQuality: r.host?.state?.callQuality || 'auto',
+    });
+    if (r.host) {
+      this.send(r.host, { type: 'receiver-joined', receiver: this.receiverInfo(c) });
+    }
+  }
+
+  disconnectReceiver(rxId, reason = 'revoked') {
+    if (!rxId) return 0;
+    let count = 0;
+    for (const r of this.rooms.values()) {
+      for (const c of [...r.clients.values()]) {
+        if (c.role === 'receiver' && c.rx?.id === rxId) {
+          this.send(c, { type: 'rx-revoked', reason });
+          try { c.ws.close(4006, reason); } catch {}
+          count += 1;
+        }
+      }
+    }
+    return count;
+  }
+
+  broadcastToReceivers(roomId, msg) {
+    const r = this.rooms.get(roomId);
+    if (!r) return;
+    for (const c of r.clients.values()) {
+      if (c.role === 'receiver') this.send(c, msg);
+    }
   }
 
   roomStats() {

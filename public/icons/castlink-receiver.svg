@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="CastLink Receiver">
+  <defs>
+    <linearGradient id="cl-bg" x1="64" y1="32" x2="448" y2="480" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#172033"/>
+      <stop offset="48%" stop-color="#0d1320"/>
+      <stop offset="100%" stop-color="#070a11"/>
+    </linearGradient>
+    <linearGradient id="cl-rim" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4fd8f6" stop-opacity="0.55"/>
+      <stop offset="42%" stop-color="#8b5cf6" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.06"/>
+    </linearGradient>
+    <radialGradient id="cl-glow" cx="50%" cy="48%" r="48%">
+      <stop offset="0%" stop-color="#22d3ee" stop-opacity="0.28"/>
+      <stop offset="52%" stop-color="#6366f1" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#070a11" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="cl-accent" x1="120" y1="120" x2="392" y2="392" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38f2ff"/>
+      <stop offset="52%" stop-color="#4f8bff"/>
+      <stop offset="100%" stop-color="#8b5cf6"/>
+    </linearGradient>
+    <linearGradient id="cl-wave-l" x1="90" y1="180" x2="210" y2="332" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#67e8f9"/>
+      <stop offset="100%" stop-color="#3b82f6"/>
+    </linearGradient>
+    <linearGradient id="cl-wave-r" x1="302" y1="180" x2="422" y2="332" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#60a5fa"/>
+      <stop offset="100%" stop-color="#a78bfa"/>
+    </linearGradient>
+    <linearGradient id="cl-core" x1="216" y1="216" x2="296" y2="296" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#e0faff"/>
+      <stop offset="45%" stop-color="#22d3ee"/>
+      <stop offset="100%" stop-color="#4f46e5"/>
+    </linearGradient>
+    <filter id="cl-shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="8" stdDeviation="14" flood-color="#02040a" flood-opacity="0.72"/>
+    </filter>
+    <filter id="cl-softglow" x="-35%" y="-35%" width="170%" height="170%">
+      <feGaussianBlur stdDeviation="8" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Outer broadcast bezel squircle -->
+  <rect x="20" y="20" width="472" height="472" rx="108" fill="url(#cl-bg)"/>
+  <rect x="20" y="20" width="472" height="472" rx="108" fill="url(#cl-glow)"/>
+  <rect x="23" y="23" width="466" height="466" rx="105" fill="none" stroke="url(#cl-rim)" stroke-width="6"/>
+  <rect x="38" y="38" width="436" height="436" rx="90" fill="none" stroke="#ffffff" stroke-opacity="0.06" stroke-width="2"/>
+
+  <!-- Calibrated hairline crosshair ticks (precision broadcast reticle) -->
+  <g stroke="#94a3b8" stroke-opacity="0.22" stroke-width="4" stroke-linecap="round">
+    <line x1="256" y1="68" x2="256" y2="92"/>
+    <line x1="256" y1="420" x2="256" y2="444"/>
+    <line x1="68" y1="256" x2="92" y2="256"/>
+    <line x1="420" y1="256" x2="444" y2="256"/>
+  </g>
+
+  <!-- Outer segmented telemetry ring -->
+  <circle cx="256" cy="256" r="168" fill="none" stroke="#1e293b" stroke-width="10"/>
+  <circle cx="256" cy="256" r="168" fill="none" stroke="url(#cl-accent)" stroke-width="5" stroke-opacity="0.45"
+          stroke-dasharray="48 18 12 18"/>
+
+  <!-- Dual symmetric receiver signal arcs (lock-in) -->
+  <g fill="none" stroke-linecap="round" filter="url(#cl-shadow)">
+    <!-- Left arcs -->
+    <path d="M138 176 A144 144 0 0 0 138 336" stroke="url(#cl-wave-l)" stroke-width="22" stroke-opacity="0.42"/>
+    <path d="M174 202 A100 100 0 0 0 174 310" stroke="url(#cl-wave-l)" stroke-width="24"/>
+    <!-- Right arcs -->
+    <path d="M374 176 A144 144 0 0 1 374 336" stroke="url(#cl-wave-r)" stroke-width="22" stroke-opacity="0.42"/>
+    <path d="M338 202 A100 100 0 0 1 338 310" stroke="url(#cl-wave-r)" stroke-width="24"/>
+  </g>
+
+  <!-- Central broadcast receiver diamond/aperture housing -->
+  <g filter="url(#cl-shadow)">
+    <rect x="200" y="200" width="112" height="112" rx="30" transform="rotate(45 256 256)" fill="#0a0f1c" stroke="url(#cl-accent)" stroke-width="10"/>
+  </g>
+
+  <!-- Inner locked signal lens -->
+  <g filter="url(#cl-softglow)">
+    <circle cx="256" cy="256" r="30" fill="url(#cl-core)"/>
+  </g>
+  <circle cx="256" cy="256" r="13" fill="#070a11"/>
+  <circle cx="250" cy="250" r="4.5" fill="#ffffff" fill-opacity="0.9"/>
+
+  <!-- Downlink arrow chevron (receiver indicator) -->
+  <path d="M230 374 L256 398 L282 374" fill="none" stroke="#38f2ff" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- PGM / PVW broadcast tally micro-pips -->
+  <circle cx="236" cy="108" r="8" fill="#ef4444"/>
+  <circle cx="276" cy="108" r="8" fill="#22c55e"/>
+</svg>

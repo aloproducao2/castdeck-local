@@ -34,12 +34,13 @@ export class Signaling extends EventTarget {
     };
     ws.onclose = (e) => {
       clearInterval(this._ka);
+      clearTimeout(this._reconnT);
       this.emit('close', { code: e.code, reason: e.reason });
-      // reconecta automaticamente, exceto se foi expulso/substituído
-      if (!this.closedByUser && ![4001, 4002, 4003, 4004].includes(e.code)) {
+      // reconecta automaticamente, exceto se foi expulso/substituído/revogado
+      if (!this.closedByUser && ![4001, 4002, 4003, 4004, 4006].includes(e.code)) {
         const delay = this.nextDelay || 1500; // backoff opcional definido por quem forçou a reconexão
         this.nextDelay = 0;
-        setTimeout(() => this.connect(this.joinMsg), delay);
+        this._reconnT = setTimeout(() => { if (!this.closedByUser) this.connect(this.joinMsg); }, delay);
       }
     };
   }
@@ -66,7 +67,10 @@ export class Signaling extends EventTarget {
 
   close() {
     this.closedByUser = true;
-    this.ws?.close();
+    clearInterval(this._ka);
+    clearTimeout(this._reconnT);
+    this.queue = [];
+    try { this.ws?.close(); } catch {}
   }
 }
 

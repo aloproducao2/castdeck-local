@@ -2590,7 +2590,6 @@ export function createMusic({ studioId = 'local', mixer = null, onChange, getStu
     getPadSnapshot,
     selectTrack,
     playTrack,
-    moveTrackBy,
     seekTrack,
     getActiveVideoOverlays,
     openPadWindow,

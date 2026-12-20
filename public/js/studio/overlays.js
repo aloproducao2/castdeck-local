@@ -97,8 +97,10 @@ function drawHardNews(c, b, bc, p, e, tickerH, lift) {
     const y = top ? m + tagH : H - tickerH - m - bh - (lift ? lift + H * 0.02 : 0);
     markZone(c, top, x, y - tagH, bw, bh + tagH);
     ctx.globalAlpha = Math.min(1, p * 1.5);
-    ctx.shadowColor = 'rgba(0,0,0,.5)';
-    ctx.shadowBlur = H * 0.025;
+    if (c.brand?.shadows !== false && !c.lowPower && !c.liteRender) {
+      ctx.shadowColor = 'rgba(0,0,0,.5)';
+      ctx.shadowBlur = H * 0.025;
+    }
     ctx.beginPath();
     ctx.rect(x - 4, y - tagH - 4, (bw + 8) * e, bh + tagH + 8);
     ctx.clip();
@@ -150,8 +152,10 @@ function drawHardNews(c, b, bc, p, e, tickerH, lift) {
   const px = x + tw;
   const mw = bw - tw - lw;
   ctx.globalAlpha = Math.min(1, p * 1.5);
-  ctx.shadowColor = 'rgba(0,0,0,.5)';
-  ctx.shadowBlur = H * 0.025;
+  if (c.brand?.shadows !== false && !c.lowPower && !c.liteRender) {
+    ctx.shadowColor = 'rgba(0,0,0,.5)';
+    ctx.shadowBlur = H * 0.025;
+  }
   ctx.beginPath();
   ctx.rect(x - 4, y - 4, (bw + 8) * e, bh + 8);
   ctx.clip();
@@ -220,9 +224,12 @@ function drawNews(c, b, bc, p, e, tickerH, lift) {
   const y = top ? m : H - tickerH - m - bh - (lift ? lift + H * 0.02 : 0);
   markZone(c, top, x, top ? y : y - chipH, total, bh + chipH);
   const fg = luminance(bc) > 0.6 ? '#111' : '#fff';
+  const noSh = c.brand?.shadows === false || !!c.lowPower || !!c.liteRender;
   ctx.globalAlpha = Math.min(1, p * 1.5);
-  ctx.shadowColor = 'rgba(0,0,0,.45)';
-  ctx.shadowBlur = H * 0.02;
+  if (!noSh) {
+    ctx.shadowColor = 'rgba(0,0,0,.45)';
+    ctx.shadowBlur = H * 0.02;
+  }
   // revela da esquerda para a direita
   ctx.beginPath();
   ctx.rect(x - 4, Math.min(y, y - chipH) - 4, (total + 8) * e, bh + chipH + 8);
@@ -241,7 +248,7 @@ function drawNews(c, b, bc, p, e, tickerH, lift) {
     ctx.fillStyle = rgb(mix(bc, [255, 255, 255], 0.25));
     ctx.fillRect(x + lw - Math.max(2, H * 0.004), y, Math.max(2, H * 0.004), bh);
   }
-  ctx.shadowColor = lw ? 'transparent' : 'rgba(0,0,0,.45)';
+  ctx.shadowColor = (lw || noSh) ? 'transparent' : 'rgba(0,0,0,.45)';
   ctx.fillStyle = rgb(bc);
   ctx.fillRect(x + lw, y, bw, nh);
   ctx.shadowColor = 'transparent';
@@ -380,7 +387,7 @@ function drawCustom(c, b, bc, p, e, tickerH, lift) {
     return g;
   };
   const applyShadow = (enabled, blur = 22, dy = 8) => {
-    if (!enabled) {
+    if (!enabled || c.brand?.shadows === false || c.lowPower || c.liteRender) {
       ctx.shadowColor = 'transparent';
       ctx.shadowBlur = 0;
       ctx.shadowOffsetY = 0;
@@ -626,9 +633,12 @@ export function drawBanner(c, color, now, tickerH, lift = 0) {
   if (!big) markZone(c, top, x, y, w, totalH + (style === 'clean' ? H * 0.014 : 0));
   const fg = luminance(bc) > 0.6 ? '#111' : '#fff';
   ctx.globalAlpha = Math.min(1, p * 1.5);
-  ctx.shadowColor = 'rgba(0,0,0,.48)';
-  ctx.shadowBlur = H * 0.028;
-  ctx.shadowOffsetY = H * 0.008;
+  const noSh = c.brand?.shadows === false || !!c.lowPower || !!c.liteRender;
+  if (!noSh) {
+    ctx.shadowColor = 'rgba(0,0,0,.48)';
+    ctx.shadowBlur = H * 0.028;
+    ctx.shadowOffsetY = H * 0.008;
+  }
   ctx.textBaseline = 'middle';
 
   if (style === 'bar') {
@@ -711,8 +721,10 @@ export function drawBanner(c, color, now, tickerH, lift = 0) {
         ctx.fillText(fitText(ctx, b.subtitle, w - padX * 2 - tfs * 0.24), tx, y + th + sh / 2 - sfs * 0.16);
       }
     } else if (style === 'clean') {
-      ctx.shadowColor = 'rgba(0,0,0,.85)';
-      ctx.shadowBlur = H * 0.014;
+      if (!noSh) {
+        ctx.shadowColor = 'rgba(0,0,0,.85)';
+        ctx.shadowBlur = H * 0.014;
+      }
       ctx.fillStyle = '#fff';
       ctx.font = `800 ${tfs}px Outfit, Inter, sans-serif`;
       ctx.textAlign = pos.endsWith('r') ? 'right' : pos.endsWith('c') ? 'center' : 'left';
@@ -926,9 +938,11 @@ function drawFeatured(c, msg, p, tickerH, top, m, o) {
 
   ctx.save();
   ctx.globalAlpha = Math.min(1, p * 1.4);
-  ctx.shadowColor = 'rgba(0,0,0,.5)';
-  ctx.shadowBlur = H * 0.03;
-  ctx.shadowOffsetY = H * 0.008;
+  if (c.brand?.shadows !== false && !c.lowPower && !c.liteRender) {
+    ctx.shadowColor = 'rgba(0,0,0,.5)';
+    ctx.shadowBlur = H * 0.03;
+    ctx.shadowOffsetY = H * 0.008;
+  }
   roundRectPath(ctx, x, y, cardW, h, H * 0.034);
   ctx.fillStyle = 'rgba(14,14,22,.92)';
   ctx.fill();

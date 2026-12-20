@@ -37678,5 +37678,245 @@
     "Elegir fuente para Slot",
     "Choisir une source pour Slot",
     "Quelle für Slot wählen"
+  ],
+  "Sinais (OBS/vMix)": [
+    "Signals (OBS/vMix)",
+    "Señales (OBS/vMix)",
+    "Signaux (OBS/vMix)",
+    "Signale (OBS/vMix)"
+  ],
+  "CastLink Receiver": [
+    "CastLink Receiver",
+    "CastLink Receiver",
+    "CastLink Receiver",
+    "CastLink Receiver"
+  ],
+  "Recepção profissional multi-sinal, HDMI/SDI limpo e IFB isolado.": [
+    "Professional multi-signal reception, clean HDMI/SDI and isolated IFB.",
+    "Recepción profesional multiseñal, HDMI/SDI limpio e IFB aislado.",
+    "Réception professionnelle multi-signaux, HDMI/SDI propre et IFB isolé.",
+    "Professioneller Multi-Signal-Empfang, sauberes HDMI/SDI und isoliertes IFB."
+  ],
+  "Novo CastLink Receiver": [
+    "New CastLink Receiver",
+    "Nuevo CastLink Receiver",
+    "Nouveau CastLink Receiver",
+    "Neuer CastLink Receiver"
+  ],
+  "Editar receptor": [
+    "Edit receiver",
+    "Editar receptor",
+    "Modifier le récepteur",
+    "Empfänger bearbeiten"
+  ],
+  "Nome do receptor": [
+    "Receiver name",
+    "Nombre del receptor",
+    "Nom du récepteur",
+    "Empfängername"
+  ],
+  "Qualidade padrão": [
+    "Default quality",
+    "Calidad predeterminada",
+    "Qualité par défaut",
+    "Standardqualität"
+  ],
+  "PIN opcional (4–16)": [
+    "Optional PIN (4–16)",
+    "PIN opcional (4–16)",
+    "PIN optionnel (4–16)",
+    "Optionale PIN (4–16)"
+  ],
+  "IFB (fone de retorno do operador)": [
+    "IFB (operator return headset)",
+    "IFB (auricular de retorno del operador)",
+    "IFB (casque de retour opérateur)",
+    "IFB (Operator-Rückhörkopf)"
+  ],
+  "Talkback (operador fala com o estúdio)": [
+    "Talkback (operator talks to studio)",
+    "Talkback (el operador habla con el estudio)",
+    "Talkback (l’opérateur parle au studio)",
+    "Talkback (Operator spricht mit Studio)"
+  ],
+  "Sinais autorizados": [
+    "Allowed signals",
+    "Señales autorizadas",
+    "Signaux autorisés",
+    "Erlaubte Signale"
+  ],
+  "Todos os sinais": [
+    "All signals",
+    "Todas las señales",
+    "Tous les signaux",
+    "Alle Signale"
+  ],
+  "Criar receptor": [
+    "Create receiver",
+    "Crear receptor",
+    "Créer un récepteur",
+    "Empfänger erstellen"
+  ],
+  "Nenhum receptor criado ainda": [
+    "No receivers created yet",
+    "Aún no hay receptores creados",
+    "Aucun récepteur créé",
+    "Noch keine Empfänger erstellt"
+  ],
+  "Criar primeiro receptor": [
+    "Create first receiver",
+    "Crear primer receptor",
+    "Créer le premier récepteur",
+    "Ersten Empfänger erstellen"
+  ],
+  "Abrir no App": [
+    "Open in App",
+    "Abrir en la App",
+    "Ouvrir dans l’App",
+    "In App öffnen"
+  ],
+  "Revogar": [
+    "Revoke",
+    "Revocar",
+    "Révoquer",
+    "Widerrufen"
+  ],
+  "Reativar": [
+    "Reactivate",
+    "Reactivar",
+    "Réactiver",
+    "Reaktivieren"
+  ],
+  "Revogado": [
+    "Revoked",
+    "Revocado",
+    "Révoqué",
+    "Widerrufen"
+  ],
+  "Falar IFB": [
+    "Talk IFB",
+    "Hablar IFB",
+    "Parler IFB",
+    "IFB sprechen"
+  ],
+  "Parar IFB": [
+    "Stop IFB",
+    "Detener IFB",
+    "Arrêter IFB",
+    "IFB stoppen"
+  ],
+  "IFB Geral (Todos)": [
+    "All-call IFB",
+    "IFB General (Todos)",
+    "IFB Général (Tous)",
+    "Sammel-IFB (Alle)"
+  ],
+  "Encerrar IFB Geral": [
+    "End All-call IFB",
+    "Cerrar IFB General",
+    "Arrêter IFB Général",
+    "Sammel-IFB beenden"
+  ],
+  "Multiview": [
+    "Multiview",
+    "Multivista",
+    "Multivue",
+    "Multiview"
+  ],
+  "Roteamento": [
+    "Routing",
+    "Enrutamiento",
+    "Routage",
+    "Routing"
+  ],
+  "Roteamento de Saídas": [
+    "Output Routing",
+    "Enrutamiento de Salidas",
+    "Routage des Sorties",
+    "Ausgangs-Routing"
+  ],
+  "IFB & Comunicação": [
+    "IFB & Comms",
+    "IFB y Comunicación",
+    "IFB & Comms",
+    "IFB & Kommunikation"
+  ],
+  "Monitoração de Áudio": [
+    "Audio Monitoring",
+    "Monitoreo de Audio",
+    "Écoute Audio",
+    "Audio-Monitoring"
+  ],
+  "Diagnóstico Broadcast": [
+    "Broadcast Diagnostics",
+    "Diagnóstico Broadcast",
+    "Diagnostic Broadcast",
+    "Broadcast-Diagnose"
+  ],
+  "Acesso protegido": [
+    "Protected access",
+    "Acceso protegido",
+    "Accès protégé",
+    "Geschützter Zugriff"
+  ],
+  "Desbloquear receptor": [
+    "Unlock receiver",
+    "Desbloquear receptor",
+    "Déverrouiller le récepteur",
+    "Empfänger entsperren"
+  ],
+  "Conectar ao Estúdio": [
+    "Connect to Studio",
+    "Conectar al Estudio",
+    "Connecter au Studio",
+    "Mit Studio verbinden"
+  ],
+  "FALAR COM O ESTÚDIO": [
+    "TALK TO STUDIO",
+    "HABLAR CON EL ESTUDIO",
+    "PARLER AU STUDIO",
+    "MIT STUDIO SPRECHEN"
+  ],
+  "Estúdio em silêncio": [
+    "Studio idle",
+    "Estudio en silencio",
+    "Studio silencieux",
+    "Studio stumm"
+  ],
+  "Sombras nas fontes": [
+    "Source shadows",
+    "Sombras en las fuentes",
+    "Ombres des sources",
+    "Quellenschatten"
+  ],
+  "Desliga globalmente as sombras de todas as fontes (também ajustável por fonte dentro de cada cena).": [
+    "Globally turns off shadows on all sources (also configurable per source inside each scene).",
+    "Desactiva globalmente las sombras en todas las fuentes (también ajustable por fuente en cada escena).",
+    "Désactive globalement les ombres sur toutes les sources (aussi réglable par source dans chaque scène).",
+    "Deaktiviert Schatten global für alle Quellen (auch pro Quelle in jeder Szene einstellbar)."
+  ],
+  "Ativar sombra nesta fonte": [
+    "Enable shadow on this source",
+    "Activar sombra en esta fuente",
+    "Activer l’ombre sur cette source",
+    "Schatten für diese Quelle aktivieren"
+  ],
+  "Desativar sombra nesta fonte": [
+    "Disable shadow on this source",
+    "Desactivar sombra en esta fuente",
+    "Désactiver l’ombre sur cette source",
+    "Schatten für diese Quelle deaktivieren"
+  ],
+  "Mutar áudio desta cena": [
+    "Mute audio for this scene",
+    "Silenciar audio de esta escena",
+    "Couper l’audio de cette scène",
+    "Audio dieser Szene stummschalten"
+  ],
+  "Desmutar áudio desta cena": [
+    "Unmute audio for this scene",
+    "Activar audio de esta escena",
+    "Réactiver l’audio de cette scène",
+    "Audio dieser Szene aktivieren"
   ]
 }

@@ -35,12 +35,15 @@ const cloneSlot = (sl) => {
   const y = r3(clamp01(+sl?.y || 0, -h + MIN_DIM, 1 - MIN_DIM));
   const out = { x, y, w, h };
   if (hasCrop(sl?.crop)) out.crop = normCrop(sl.crop);
+  if (sl?.shadow === false) out.shadow = false;
   return out;
 };
 const KIND = { camera: 'Câmera', screen: 'Tela', media: 'Mídia', browser: 'Navegador', ndi: 'NDI', ingest: 'Rede', guest: 'Convidado', image: 'Imagem', audio: 'Áudio', music: 'Música', scene: 'Cena' };
 const kindLabel = (k) => KIND[k] || 'Fonte';
 
 const ICO_EYE_ON = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>';
+const ICO_VOL_ON = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>';
+const ICO_VOL_OFF = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5L6 9H2v6h4l5 4V5z"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>';
 const ICO_EYE_OFF = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.4 0-10-7-10-7a18.5 18.5 0 0 1 5.06-5.94"/><path d="M9.9 4.24A10.9 10.9 0 0 1 12 4c6.4 0 10 7 10 7a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
 const ICO_LAYOUT = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="11" y1="10" x2="11" y2="21"/></svg>';
 const ICO_EDIT = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
@@ -52,7 +55,7 @@ const ICO_BG = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stro
 const ICO_LOCK_OPEN = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.6-1.7"/></svg>';
 const ICO_LOCK_CLOSED = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
 
-export function createProductionScenes({ S, comp, $, toast, modal, promptDialog, confirmDialog, saveStudio, setStage, setLayout, setSolo, toggleBanner, setTakeNull, renderTiles, renderStagebar, renderLayouts, syncTally, getSwitcher, openAddSourcePanel, getBackgroundOptions, uploadSceneBg, onChange, onSelectChange }) {
+export function createProductionScenes({ S, comp, $, toast, modal, promptDialog, confirmDialog, saveStudio, setStage, setLayout, setSolo, toggleBanner, setTakeNull, renderTiles, renderStagebar, renderLayouts, syncTally, getSwitcher, getMixer, openAddSourcePanel, getBackgroundOptions, uploadSceneBg, onChange, onSelectChange }) {
   const list = () => (S.brand.scenes ||= []);
   let renderTimer = 0;
   let applying = false; // evita que syncActive() sobrescreva a cena durante troca/edição
@@ -63,6 +66,7 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
   let lastStudioStageSig = ''; // detecta mudanças reais feitas no Palco (modo Fontes/Estúdio)
   const undoStacks = new Map(); // sceneId -> [{ layout, stage, slots }]
   const thumbViews = new Map(); // sceneId -> { canvas, view, sig } miniaturas ao vivo do dock OBS
+  const sceneMutedChannels = new Set(); // canais de áudio mutados especificamente pelo Mute de cena
 
   function closeCtxMenu() {
     if (ctxMenuEl) { ctxMenuEl.remove(); ctxMenuEl = null; }
@@ -279,6 +283,7 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
     const ids = [];
     const keys = [];
     const slots = [];
+    const noShadowIds = [];
     const stageSet = new Set();
     const stage = scene?.stage || [];
     const free = scene?.layout === 'free';
@@ -290,16 +295,19 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
     for (let i = 0; i < stage.length; i++) {
       const item = stage[i];
       if (!item || item.hidden || isEmptySlot(item)) continue; // olho desligado ou slot vazio: continua na lista/editor, mas não desenha
-      if (isEmptySlot(item)) return item.label || t('Slot vazio');
-    if (isSceneRef(item)) {
+      if (isSceneRef(item)) {
         const targetId = refSceneId(item);
         if (!targetId || nextVisited.has(targetId) || !findById(targetId)) continue;
         const synthId = `scene:${targetId}`;
         ids.push(synthId);
         keys.push(item.uid || `${synthId}#${i}`);
+        if (item.shadow === false) noShadowIds.push(synthId);
         if (free) {
           const sl = rawSlots[i] || newFreeSlot(slots.length);
-          slots.push(cloneSlot(sl));
+          const cloned = cloneSlot(sl);
+          if (item.shadow === false) cloned.shadow = false;
+          else delete cloned.shadow;
+          slots.push(cloned);
         }
         continue;
       }
@@ -314,13 +322,17 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
         ids.push(matched);
         keys.push(item.uid || `${matched}#${i}`);
         stageSet.add(matched);
+        if (item.shadow === false) noShadowIds.push(matched);
         if (free) {
           const sl = rawSlots[i] || newFreeSlot(slots.length);
-          slots.push(cloneSlot(sl));
+          const cloned = cloneSlot(sl);
+          if (item.shadow === false) cloned.shadow = false;
+          else delete cloned.shadow;
+          slots.push(cloned);
         }
       }
     }
-    return { ids, keys, slots, stageIds: [...stageSet] };
+    return { ids, keys, slots, stageIds: [...stageSet], noShadowIds };
   }
 
   function resolveIds(scene) {
@@ -350,7 +362,7 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
 
   function scenePayload(scene) {
     if (!scene) return null;
-    const { ids, keys, slots, stageIds } = resolveIdsWithSlots(scene);
+    const { ids, keys, slots, stageIds, noShadowIds } = resolveIdsWithSlots(scene);
     const hasNested = ids.some((id) => String(id).startsWith('scene:'));
     const hasDup = new Set(ids).size !== ids.length;
     const free = scene.layout === 'free' || hasNested || hasDup;
@@ -366,6 +378,7 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
       sceneIds: free ? ids : [],
       sceneKeys: free ? keys : [],
       sceneBg: scene.bg && scene.bg.type ? { ...scene.bg } : null,
+      noShadowIds,
     };
   }
 
@@ -458,6 +471,7 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
       previewDirtySceneId = scene.id;
     } else if (scene.id === S.programSceneId && S.take === null) {
       comp.setSceneFree(payload.sceneSlots, payload.sceneIds, { kind: 'cut', ms: 0, keys: payload.sceneKeys });
+      comp.setNoShadowIds?.(payload.noShadowIds);
     }
     if (scene.id === S.previewSceneId && S.switcher && S.pvwMode === 'scene') {
       getSwitcher?.()?.refreshScenePreview?.(payload);
@@ -465,7 +479,7 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
     const tv = thumbViews.get(scene.id);
     if (tv) {
       tv.sig = '';
-      tv.view.set({ take: null, stage: payload.stage, layout: payload.layout, solo: payload.solo, freeScene: payload.freeScene, sceneSlots: payload.sceneSlots, sceneIds: payload.sceneIds, sceneKeys: payload.sceneKeys, sceneBg: payload.sceneBg });
+      tv.view.set({ take: null, stage: payload.stage, layout: payload.layout, solo: payload.solo, freeScene: payload.freeScene, sceneSlots: payload.sceneSlots, sceneIds: payload.sceneIds, sceneKeys: payload.sceneKeys, sceneBg: payload.sceneBg, noShadowIds: payload.noShadowIds });
     }
     if (commit) {
       saveStudio();
@@ -473,6 +487,97 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
       getSwitcher?.()?.refresh?.();
       onChange?.();
     }
+  }
+
+  function sceneAudioChannels(scene, visited = new Set()) {
+    const mx = getMixer?.();
+    if (!mx?.sources || !scene) return [];
+    const out = new Set();
+    if (scene.id) {
+      if (visited.has(scene.id)) return [];
+      visited.add(scene.id);
+    }
+    const stageIds = new Set();
+    for (const item of scene.stage || []) {
+      if (!item || item.hidden || isEmptySlot(item)) continue;
+      if (isSceneRef(item)) {
+        const sub = findById(refSceneId(item));
+        if (sub) for (const cid of sceneAudioChannels(sub, visited)) out.add(cid);
+        continue;
+      }
+      if (item.id) stageIds.add(item.id);
+    }
+    if (scene.isStage && stageIds.size === 0) {
+      for (const id of S.stage || []) stageIds.add(id);
+    }
+    for (const [cid, ch] of mx.sources.entries()) {
+      if (stageIds.has(cid) || (ch?.stageKey && stageIds.has(ch.stageKey)) || stageIds.has(cid.replace(/:audio$/, ''))) {
+        out.add(cid);
+      } else if (cid === 'host:mic' && stageIds.has('host:cam')) {
+        out.add(cid);
+      }
+    }
+    return [...out];
+  }
+
+  function scenePeakLevel(scene) {
+    const mx = getMixer?.();
+    if (!mx?.level || !scene) return 0;
+    const chs = sceneAudioChannels(scene);
+    let peak = 0;
+    for (const cid of chs) {
+      try {
+        const lvl = Number(mx.level(cid)) || 0;
+        if (lvl > peak) peak = lvl;
+      } catch {}
+    }
+    return Math.max(0, Math.min(1, peak));
+  }
+
+  function applySceneMuteState(pgmScene) {
+    const mx = getMixer?.();
+    if (!mx?.setMuted) return;
+    // Restaura canais que tinham sido mutados por uma cena anterior
+    const wantMuted = new Set(pgmScene?.muted ? sceneAudioChannels(pgmScene) : []);
+    for (const cid of [...sceneMutedChannels]) {
+      if (!wantMuted.has(cid)) {
+        sceneMutedChannels.delete(cid);
+        try { mx.setMuted(cid, false, { save: false }); } catch {}
+      }
+    }
+    if (pgmScene?.muted) {
+      for (const cid of wantMuted) {
+        const src = mx.sources?.get?.(cid);
+        if (src && !src.muted) {
+          sceneMutedChannels.add(cid);
+          try { mx.setMuted(cid, true, { save: false }); } catch {}
+        }
+      }
+    }
+  }
+
+  function toggleSceneMute(sc) {
+    if (!sc) return;
+    sc.muted = !sc.muted;
+    saveStudio();
+    if (sc.id === S.programSceneId && S.take === null) {
+      applySceneMuteState(sc);
+    }
+    const dock = $('#sw-obs-dock');
+    const card = dock?.querySelector(`.sw-sc-card[data-id="${CSS.escape(sc.id)}"]`);
+    if (card) {
+      card.classList.toggle('is-muted', !!sc.muted);
+      const btn = card.querySelector('[data-act="sc-mute"]');
+      if (btn) {
+        btn.classList.toggle('muted', !!sc.muted);
+        btn.innerHTML = sc.muted ? ICO_VOL_OFF : ICO_VOL_ON;
+        btn.title = sc.muted ? t('Desmutar áudio desta cena') : t('Mutar áudio desta cena');
+        btn.setAttribute('aria-label', btn.title);
+      }
+    } else {
+      render();
+    }
+    toast?.(sc.muted ? `${sc.name}: áudio mutado` : `${sc.name}: áudio liberado`, 'info');
   }
 
   function syncBanner(scene) {
@@ -504,22 +609,26 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
       S.programSceneId = scene.id;
       S.brand.activeSceneId = scene.id;
       comp.sceneBg = payload.sceneBg ? { ...payload.sceneBg } : null;
+      comp.setNoShadowIds?.(payload.noShadowIds);
       if (payload.freeScene) {
         if (scene.layout === 'free') ensureFreeSlots(scene);
         const slots = payload.sceneSlots.length ? payload.sceneSlots : defaultSlots(payload.sceneIds.length);
         comp.setSceneFree(slots, payload.sceneIds, { kind: S.ftb ? 'cut' : transKind, ms: S.ftb ? 0 : transMs, keys: payload.sceneKeys, animate: animate && !S.ftb });
+        comp.setNoShadowIds?.(payload.noShadowIds);
         setStage(payload.stage);
         if (S.solo) setSolo(null);
         else comp.solo = null;
       } else {
         comp.clearScene();
         comp.sceneBg = payload.sceneBg ? { ...payload.sceneBg } : null;
+        comp.setNoShadowIds?.(payload.noShadowIds);
         if (!S.ftb && !animate) comp.transition(transKind, transMs);
         setLayout(scene.layout);
         setStage(payload.stage);
         setSolo(payload.solo);
       }
       syncBanner(scene);
+      applySceneMuteState(scene);
     } finally {
       applying = false;
     }
@@ -1396,6 +1505,29 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
     }
   }
 
+  function toggleItemShadow(scene, idx) {
+    if (!scene || !scene.stage?.[idx]) return;
+    pushUndo(scene);
+    const cur = scene.stage[idx].shadow !== false;
+    scene.stage[idx].shadow = !cur;
+    saveStudio();
+    if (scene.id === S.programSceneId && S.take === null) {
+      const payload = scenePayload(scene);
+      comp.setNoShadowIds?.(payload.noShadowIds);
+      if (payload.freeScene) {
+        comp.setSceneFree(payload.sceneSlots, payload.sceneIds, { kind: 'cut', ms: 0, keys: payload.sceneKeys });
+      }
+    }
+    if (scene.id === S.previewSceneId && S.switcher && S.pvwMode === 'scene') {
+      getSwitcher?.()?.refreshScenePreview?.(scenePayload(scene));
+    }
+    const tv = thumbViews.get(scene.id);
+    if (tv) tv.sig = '';
+    render();
+    onChange?.();
+    toast?.(scene.stage[idx].shadow ? `${itemLabel(scene.stage[idx])}: sombra ligada` : `${itemLabel(scene.stage[idx])}: sombra desligada`, 'info');
+  }
+
   function toggleItemLocked(scene, idx) {
     if (!scene || !scene.stage?.[idx]) return;
     scene.stage[idx].locked = !scene.stage[idx].locked;
@@ -1503,6 +1635,7 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
     return [
       { label: vis ? t('Ocultar nesta cena') : t('Mostrar nesta cena'), run: () => toggleItemHidden(sc, idx) },
       { label: locked ? t('Destravar fonte') : t('Travar fonte (cadeado)'), run: () => toggleItemLocked(sc, idx) },
+      { label: item.shadow === false ? t('Ativar sombra nesta fonte') : t('Desativar sombra nesta fonte'), run: () => toggleItemShadow(sc, idx) },
       { sep: true },
       {
         label: t('Transformar'),
@@ -1545,6 +1678,7 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
       { label: t('Enviar para Prévia'), run: () => applyScene(sc, { preview: true }) },
       { label: t('Cortar agora (PGM)'), kbd: 'Espaço', run: () => cutScene(sc) },
       { label: t('Dissolver para o ar (AUTO)'), kbd: 'T', run: () => autoScene(sc) },
+      { label: sc.muted ? t('Desmutar áudio desta cena') : t('Mutar áudio desta cena'), run: () => toggleSceneMute(sc) },
       { sep: true },
       { label: t('Adicionar fonte ou cena…'), run: () => addSource(sc) },
       { label: t('Fundo da cena…'), run: () => openSceneBgPicker(sc) },
@@ -1730,6 +1864,7 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
       const empty = isEmptySlot(item);
       const vis = !item.hidden;
       const locked = !!item.locked;
+      const hasShadow = item.shadow !== false;
       const lbl = empty ? `${t('Slot vazio')} #${stageIdx + 1}` : itemLabel(item);
       const isSel = selectedSlot.sceneId === scene?.id && selectedSlot.idx === stageIdx;
       const dupBadge = !empty && idCounts.get(item.id) > 1 ? `<span class="osc-dup-num">#${stageIdx + 1}</span>` : '';
@@ -1737,6 +1872,7 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
       <div class="osc-src ${vis ? 'on' : 'hidden-src'} ${locked ? 'locked' : ''} ${nested ? 'nested' : ''} ${empty ? 'empty-slot' : ''} ${isSel ? 'sel' : ''}" draggable="${locked ? 'false' : 'true'}" data-src="${esc(item.id)}" data-idx="${stageIdx}">
         <button class="osc-eye ${vis ? '' : 'off'}" data-act="eye" title="${vis ? t('Ocultar nesta cena') : t('Mostrar nesta cena')}" aria-label="${vis ? t('Ocultar nesta cena') : t('Mostrar nesta cena')}">${vis ? ICO_EYE_ON : ICO_EYE_OFF}</button>
         <button class="osc-eye osc-lock ${locked ? 'on' : ''}" data-act="lock" title="${locked ? t('Destravar fonte') : t('Travar fonte (cadeado)')}" aria-label="${locked ? t('Destravar fonte') : t('Travar fonte')}">${locked ? ICO_LOCK_CLOSED : ICO_LOCK_OPEN}</button>
+        ${empty ? '' : `<button class="osc-eye osc-shadow ${hasShadow ? 'on' : 'off'}" data-act="shadow" title="${hasShadow ? t('Desativar sombra nesta fonte') : t('Ativar sombra nesta fonte')}" aria-label="${hasShadow ? t('Desativar sombra nesta fonte') : t('Ativar sombra nesta fonte')}"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="13" height="13" rx="2"/><path d="M9 16v3a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-3" ${hasShadow ? 'fill="currentColor" fill-opacity="0.32"' : 'stroke-dasharray="2 2"'}/></svg></button>`}
         <span class="osc-src-name" title="${esc(lbl)}">${esc(lbl)}${dupBadge}</span>
         <span class="osc-src-kind ${nested ? 'scene' : ''}">${esc(empty ? t('Slot') : nested ? t('Cena') : kindLabel(item.kind))}</span>
         <span class="osc-src-actions">
@@ -1853,6 +1989,7 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
       k: payload.sceneKeys,
       so: payload.solo,
       bg: payload.sceneBg || null,
+      noSh: payload.noShadowIds || [],
     });
     if (sig !== entry.sig) {
       entry.sig = sig;
@@ -1866,6 +2003,7 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
         sceneIds: payload.sceneIds,
         sceneKeys: payload.sceneKeys,
         sceneBg: payload.sceneBg,
+        noShadowIds: payload.noShadowIds,
       });
     }
     return entry;
@@ -1910,11 +2048,17 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
             ? '<span class="sw-sc-badge stage">PALCO</span>'
             : '';
       return `
-        <div class="sw-sc-card osc-scene ${sc.isStage ? 'is-stage' : ''} ${isPgm ? 'on' : ''} ${isPvw ? 'pvw' : ''} ${previewDirtySceneId === sc.id ? 'dirty' : ''}" data-i="${i}" data-id="${esc(sc.id)}" title="${sc.isStage ? t('Cena Palco (espelho do Estúdio) · clique = Prévia · duplo clique = no ar · botão direito = menu') : t('Clique = Prévia · duplo clique = no ar · botão direito = menu')}">
+        <div class="sw-sc-card osc-scene ${sc.isStage ? 'is-stage' : ''} ${isPgm ? 'on' : ''} ${isPvw ? 'pvw' : ''} ${sc.muted ? 'is-muted' : ''} ${previewDirtySceneId === sc.id ? 'dirty' : ''}" data-i="${i}" data-id="${esc(sc.id)}" title="${sc.isStage ? t('Cena Palco (espelho do Estúdio) · clique = Prévia · duplo clique = no ar · botão direito = menu') : t('Clique = Prévia · duplo clique = no ar · botão direito = menu')}">
           <div class="sw-sc-cv-wrap" data-thumb-id="${esc(sc.id)}">${badge}</div>
           <div class="sw-sc-cap">
-            <span class="sw-sc-nm">${esc(sc.name)}</span>
-            <span class="sw-sc-meta">${esc(meta)}</span>
+            <div class="sw-sc-info">
+              <span class="sw-sc-nm">${esc(sc.name)}</span>
+              <span class="sw-sc-meta">${esc(meta)}</span>
+            </div>
+            <div class="sw-sc-aud">
+              <div class="sw-sc-vu" aria-hidden="true"><i data-sc-vu="${esc(sc.id)}"></i></div>
+              <button type="button" class="sw-sc-mute ${sc.muted ? 'muted' : ''}" data-act="sc-mute" data-sc-id="${esc(sc.id)}" title="${sc.muted ? t('Desmutar áudio desta cena') : t('Mutar áudio desta cena')}" aria-label="${sc.muted ? t('Desmutar áudio desta cena') : t('Mutar áudio desta cena')}">${sc.muted ? ICO_VOL_OFF : ICO_VOL_ON}</button>
+            </div>
           </div>
         </div>`;
     }).join('');
@@ -1961,12 +2105,23 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
     bind(dock);
   }
 
+  let lastVuAt = 0;
   function renderThumbs() {
     if (!S.switcher) return;
     const dock = $('#sw-obs-dock');
     if (!dock || dock.hidden) return;
     for (const entry of thumbViews.values()) {
       if (entry.canvas.isConnected) entry.view.render();
+    }
+    const now = performance.now();
+    if (now - lastVuAt >= 66) { // ~15 Hz leve via transform scaleX na GPU
+      lastVuAt = now;
+      for (const sc of list()) {
+        const bar = dock.querySelector(`[data-sc-vu="${CSS.escape(sc.id)}"]`);
+        if (!bar) continue;
+        const lvl = sc.muted ? 0 : scenePeakLevel(sc);
+        bar.style.transform = `scaleX(${lvl.toFixed(3)})`;
+      }
     }
   }
 
@@ -1976,6 +2131,12 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
       const sel = selectedScene();
       if (b) {
         const act = b.dataset.act;
+        if (act === 'sc-mute') {
+          e.stopPropagation();
+          const scMute = findById(b.dataset.scId);
+          if (scMute) toggleSceneMute(scMute);
+          return;
+        }
         if (act === 'enable-sw') {
           const sw = getSwitcher?.();
           if (sw?.setMode) sw.setMode(true);
@@ -1998,6 +2159,9 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
         } else if (act === 'lock') {
           const row = e.target.closest('.osc-src');
           if (row && +row.dataset.idx >= 0) toggleItemLocked(sel, +row.dataset.idx);
+        } else if (act === 'shadow') {
+          const row = e.target.closest('.osc-src');
+          if (row && +row.dataset.idx >= 0) toggleItemShadow(sel, +row.dataset.idx);
         } else if (act === 'remsrc') {
           const row = e.target.closest('.osc-src');
           if (row && +row.dataset.idx >= 0) removeSourceAt(sel, +row.dataset.idx);
@@ -2143,6 +2307,17 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
     scheduleRender();
   }
 
+  function onManualLayout() {
+    if (applying) return;
+    comp.clearScene();
+    const palco = list().find((x) => x.isStage);
+    if (palco) {
+      S.brand.activeSceneId = palco.id;
+      S.programSceneId = palco.id;
+      syncStageSceneFromStudio({ force: true });
+    }
+  }
+
   function syncActive() {
     if (applying) return;
     if (S.take !== null) return;
@@ -2182,6 +2357,7 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
       sc.slots = newStage.map((item, i) => oldSlots.get(item.id) || newFreeSlot(i));
       const payload = scenePayload(sc);
       comp.setSceneFree(payload.sceneSlots, payload.sceneIds, { kind: 'cut', ms: 0, keys: payload.sceneKeys });
+      comp.setNoShadowIds?.(payload.noShadowIds);
     } else if (S.layout && !String(S.layout).startsWith('c-')) {
       sc.layout = S.layout;
     }
@@ -2248,6 +2424,7 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
       if (payload.freeScene && payload.sceneSlots.length) {
         comp.setSceneFree(payload.sceneSlots, payload.sceneIds, { kind: 'cut', ms: 0, keys: payload.sceneKeys });
       }
+      comp.setNoShadowIds?.(payload.noShadowIds);
     }
     saveStudio();
   }
@@ -2354,9 +2531,12 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
     swapSlotPositions,
     reorderSource,
     toggleFullscreenItem,
+    toggleSceneMute,
     setSceneBg,
     openSceneBgPicker,
     ensureStageScene,
+    onManualLayout,
+    isApplying: () => applying,
     syncStageSceneFromStudio,
     wouldCycle,
     selectedScene,

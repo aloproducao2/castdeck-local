@@ -58,6 +58,7 @@ import { Connections } from './connections.js';
 import { PluginManager } from './plugins.js';
 import { criarApiV1 } from './api-v1.js';
 import { Author, documentacao } from './plugin-author.js';
+import { ReceiverStore } from './receivers.js';
 import dns from 'node:dns/promises';
 import net from 'node:net';
 import os from 'node:os';
@@ -144,9 +145,23 @@ process.on('uncaughtException', (e) => console.error('[uncaughtException]', e?.s
       });
   }
 
+  const receivers = new ReceiverStore({
+    dataDir: DATA,
+    getStudio: (id) => store.getStudio(id),
+    rootDir: ROOT,
+  });
+
   const hub = new SignalingHub({
     studioExists: (id) => !!store.getStudio(id),
     outKey: (id) => store.studioOutKey(id),
+    verifyReceiver: (args) => receivers.verifyJoin(args),
+    onReceiverEvent: (event, payload) => {
+      if (event === 'joined') receivers.onJoined(payload);
+      else if (event === 'left') receivers.onLeft(payload);
+      else if (event === 'stats') receivers.onStats(payload);
+      else if (event === 'ifb-talk') receivers.onIfbTalk(payload);
+      else if (event === 'outputs') receivers.onOutputs(payload);
+    },
     // chat interno do estúdio (host + convidados) também alimenta os plugins e a API v1
     // snapshot publicado pelo host também vai para o SSE da API (Companion/automação)
     onState: (id, estado) => {
@@ -290,6 +305,9 @@ process.on('uncaughtException', (e) => console.error('[uncaughtException]', e?.s
   app.get('/raffle/:id', (req, res) => res.sendFile(path.join(PUBLIC, 'raffle.html')));
   // saídas individuais para OBS/vMix (fonte de navegador); fora deste PC exigem a chave do link
   app.get('/out/:id', (req, res) => res.sendFile(path.join(PUBLIC, 'out.html')));
+  // CastLink Receiver (receptor dedicado: multiview, HDMI limpo, DeckLink/SDI e IFB isolado)
+  app.get('/rx/:token', (req, res) => { res.set('Cache-Control', 'no-store'); res.sendFile(path.join(PUBLIC, 'rx.html')); });
+  app.get('/receiver', (req, res) => { res.set('Cache-Control', 'no-store'); res.sendFile(path.join(PUBLIC, 'rx.html')); });
   // player WebRTC (WHEP) para reproduzir saídas ou entradas RTMP/SRT em navegador externo/LAN
   app.get('/player/:key', (req, res) => res.sendFile(path.join(PUBLIC, 'player.html')));
   app.get('/remote/:id', (req, res) => res.sendFile(path.join(PUBLIC, 'remote.html')));
@@ -299,6 +317,73 @@ process.on('uncaughtException', (e) => console.error('[uncaughtException]', e?.s
   app.use(express.static(PUBLIC, { index: false, extensions: ['html'] }));
 
   // API pública mínima para convidados
+  // ---------- CastLink Receiver (API pública + local) ----------
+  app.get('/api/rx/local/outputs', localOnly, (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const refresh = req.query.refresh === '1' || req.query.refresh === 'true';
+    res.json(receivers.probeLocalOutputs({ refresh }));
+  });
+  app.get('/api/rx/:token', (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const rec = receivers.getByToken(req.params.token);
+    if (!rec) return res.status(404).json({ error: 'Receptor não encontrado.' });
+    res.json(receivers.publicDto(rec, false));
+  });
+  app.post('/api/rx/:token/verify-pin', (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const ip = (isLoopback(req.socket.remoteAddress) && req.headers['cf-connecting-ip']) || req.socket.remoteAddress || 'unknown';
+    const result = receivers.verifyPin(req.params.token, req.body?.pin || '', String(ip));
+    res.status(result.ok ? 200 : result.code === 'rate-limit' ? 429 : result.code === 'not-found' ? 404 : result.code === 'revoked' ? 403 : 401).json(result);
+  });
+  app.get('/api/studios/:id/receivers', localOnly, (req, res) => {
+    if (!store.getStudio(req.params.id)) return res.status(404).json({ error: 'Estúdio não encontrado.' });
+    res.set('Cache-Control', 'no-store').json({ receivers: receivers.listForStudio(req.params.id) });
+  });
+  app.post('/api/studios/:id/receivers', localOnly, (req, res) => {
+    try {
+      const created = receivers.create(req.params.id, req.body || {});
+      res.status(201).json({ receiver: created });
+    } catch (e) {
+      res.status(e.status || 400).json({ error: e.message || 'Falha ao criar receptor.' });
+    }
+  });
+  app.patch('/api/studios/:id/receivers/:rxId', localOnly, (req, res) => {
+    try {
+      const updated = receivers.update(req.params.id, req.params.rxId, req.body || {});
+      if (updated.revoked) hub.disconnectReceiver(updated.id, 'revoked');
+      res.json({ receiver: updated });
+    } catch (e) {
+      res.status(e.status || 400).json({ error: e.message || 'Falha ao atualizar receptor.' });
+    }
+  });
+  app.post('/api/studios/:id/receivers/:rxId/revoke', localOnly, (req, res) => {
+    try {
+      const revoked = req.body?.revoked !== false;
+      const updated = receivers.revoke(req.params.id, req.params.rxId, revoked);
+      if (revoked) hub.disconnectReceiver(updated.id, 'revoked');
+      res.json({ receiver: updated });
+    } catch (e) {
+      res.status(e.status || 400).json({ error: e.message || 'Falha ao revogar receptor.' });
+    }
+  });
+  app.post('/api/studios/:id/receivers/:rxId/rotate-token', localOnly, (req, res) => {
+    try {
+      hub.disconnectReceiver(req.params.rxId, 'token-rotated');
+      const updated = receivers.rotateToken(req.params.id, req.params.rxId);
+      res.json({ receiver: updated });
+    } catch (e) {
+      res.status(e.status || 400).json({ error: e.message || 'Falha ao girar link.' });
+    }
+  });
+  app.delete('/api/studios/:id/receivers/:rxId', localOnly, (req, res) => {
+    try {
+      hub.disconnectReceiver(req.params.rxId, 'deleted');
+      res.json(receivers.remove(req.params.id, req.params.rxId));
+    } catch (e) {
+      res.status(e.status || 400).json({ error: e.message || 'Falha ao remover receptor.' });
+    }
+  });
+
   // QR curto do app de câmera: resolve o perfil completo (publicação + IFB) em uma URL simples.
   app.get('/i/:camKey', (req, res) => {
     res.set('Cache-Control', 'no-store');
@@ -2510,7 +2595,8 @@ process.on('uncaughtException', (e) => console.error('[uncaughtException]', e?.s
       const { pathname } = new URL(req.url, 'http://x');
       const local = isLocalReq(req);
       if (pathname === '/ws') {
-        wssSignal.handleUpgrade(req, socket, head, (ws) => hub.handle(ws, { isLocal: local }));
+        const ip = (isLoopback(req.socket.remoteAddress) && req.headers['cf-connecting-ip']) || req.socket.remoteAddress || '';
+        wssSignal.handleUpgrade(req, socket, head, (ws) => hub.handle(ws, { isLocal: local, ip: String(ip) }));
       } else if (pathname === '/ingest' && local) {
         wssIngest.handleUpgrade(req, socket, head, (ws) => broadcasts.handleIngest(ws));
       } else if (pathname === '/dsk' && local) {

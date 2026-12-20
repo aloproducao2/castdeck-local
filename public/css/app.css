@@ -29,6 +29,7 @@
 @import './modules/onair.css';
 @import './modules/captions.css';
 @import './modules/grafismo.css';
+@import './modules/receivers.css';
 
 /* Aba Replay (replay instantâneo no estúdio) */
 .rp-tab-card { background: rgba(255, 255, 255, 0.035); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 8px; padding: 10px; margin-bottom: 10px; }

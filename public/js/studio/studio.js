@@ -37,6 +37,7 @@ import { inspectFile, describeFormat } from '../media-support.js';
 import { mountHardwareSection } from './hwvideo-ui.js';
 import { editDestination, deleteDestination, toggleDestination, showKeyHelp, prepareDestination, destState, CONNECTABLE } from '../destinations.js';
 import { createOutputs } from './outputs.js';
+import { createReceivers } from './receivers.js';
 import { CALL_QUALITY_PROFILES, normalizeCallQuality, callQualitySettings, callQualityLabel, codecLabel, hostReturnProfile, preferCodec } from './codec-policy.js';
 import { createProjectors } from './projector.js';
 import { createSwitcher } from './switcher.js';
@@ -151,6 +152,7 @@ let ingest; // drones e câmeras por RTMP/SRT (MediaMTX embutido no servidor)
 let wireless; // entradas sem fio nativas (AirPlay e Android Miracast)
 let omt; // entradas OMT (Open Media Transport)
 let outputs; // sinais separados para OBS/vMix (páginas /out)
+let receivers; // CastLink Receiver (receptores dedicados multi-sinal + IFB)
 let projectors; // projetor em outra tela/HDMI (janela /projector.html, sem codificar de novo)
 let switcher; // mesa de corte (modo OBS/vMix: prévia + programa)
 let floatWins; // janelas flutuantes (painéis destacados)
@@ -269,7 +271,7 @@ const TAB_GROUPS = [
   { id: 'scenes', label: 'Cenas', icon: 'multiview', hint: 'Cenas estilo OBS: monte composições de fontes e corte entre elas no PGM', tabs: [['scenes', 'Cenas', 'multiview', 'Cenas e composições: programa, prévia, corte e dissolve']] },
   { id: 'audio', label: 'Áudio', icon: 'mixer', hint: 'Mixer, trilha sonora, Pad de efeitos e intercom', tabs: [['audio', 'Mixer', 'mixer', 'Volume de cada fonte'], ['music', 'Trilha & Pad', 'music', 'Trilha sonora reordenável e Pad de efeitos sonoros (samples)'], ['intercom', 'Intercom', 'mic', 'Intercom do diretor com câmeras e repórteres']] },
   { id: 'captions', label: 'Legendas', icon: 'cc', hint: 'Legenda ao vivo da fala: na tela (PGM) e por link, com tradução opcional', tabs: [['captions', 'Legenda ao vivo', 'cc', 'Legenda ao vivo: na tela e por link']] },
-  { id: 'outputs', label: 'Sinais', icon: 'signal', hint: 'Sinais para OBS/vMix, saída NDI e gravação Multi-Rec', tabs: [['outputs', 'OBS/vMix', 'signal', 'Sinais separados para OBS e vMix: programa horizontal, vertical e cada pessoa'], ...(IS_MOBILE ? [] : [['ndi', 'NDI', 'signal', 'Saída NDI do programa']]), ['multirec', 'Multi-Rec', 'record', 'Multi-Rec: grave cada câmera, convidado ou fonte em arquivo separado (ISO)']] },
+  { id: 'outputs', label: 'Sinais', icon: 'signal', hint: 'Sinais para OBS/vMix, saída NDI e gravação Multi-Rec', tabs: [['outputs', 'OBS/vMix', 'signal', 'Sinais separados para OBS e vMix: programa horizontal, vertical e cada pessoa'], ['receiver', 'Receptor', 'signal', 'CastLink Receiver: multiview multi-sinal, HDMI/SDI limpo e IFB isolado'], ...(IS_MOBILE ? [] : [['ndi', 'NDI', 'signal', 'Saída NDI do programa']]), ['multirec', 'Multi-Rec', 'record', 'Multi-Rec: grave cada câmera, convidado ou fonte em arquivo separado (ISO)']] },
   {
     id: 'setup',
     label: 'Ajustes',
@@ -740,6 +742,7 @@ async function buildStudio() {
       <div class="panel" id="panel-devices"></div>
       <div class="panel" id="panel-plugins"></div>
       <div class="panel" id="panel-outputs"></div>
+<div class="panel" id="panel-receiver"></div>
       <div class="panel" id="panel-ndi"></div>
       <div class="panel" id="panel-multirec"></div>
       </div>
@@ -978,6 +981,25 @@ async function buildStudio() {
     stopLocalOutput,
     isLocalOutputActive: () => !!broadcaster?.active && !!S.status?.isLocalOutput,
   });
+  receivers = createReceivers({
+    S,
+    studioId,
+    getSig: () => sig,
+    getMixer: () => mixer,
+    getStreams: () => ({ programStream, vStream }),
+    $,
+    $$,
+    esc,
+    icons,
+    copyText,
+    api,
+    toast,
+    modal,
+    getPreviewStream: () => {
+      const c = $('#sw-pvw-canvas');
+      return c?.captureStream ? c.captureStream(30) : null;
+    },
+  });
   projectors = createProjectors({ S, getStreams: () => ({ programStream, vStream }), getMixer: () => mixer, getVfx: () => vfx, $, esc, toast, modal, icons });
   ndiOut = createNdiOutput({
     onStatus: ({ state, detail }) => {
@@ -1115,7 +1137,6 @@ async function buildStudio() {
     listDevices,
     loadPrefs,
     savePrefs,
-    toast,
     icons,
     esc,
   };
@@ -1142,9 +1163,15 @@ async function buildStudio() {
     toggleStage,
     addCamera: () => openAddCamera(),
     onMode: (on) => {
+      if (!on && comp.freeScene) {
+        comp.clearScene();
+        comp.layout = S.layout;
+        comp.setStage(S.stage);
+      }
       applySideForMode(on);
       updateModeHint(on);
       autoVoice?.onMode(on);
+      renderLayouts();
       renderTiles();
       productionScenes?.render?.();
       syncTransforms();
@@ -1770,7 +1797,7 @@ async function buildStudio() {
     add('fullscreen.exit', 'paineis', 'Sair da tela cheia', 'volta ao painel normal', () => (document.fullscreenElement ? document.exitFullscreen?.() : document.querySelector('[data-fs="program"]')?.click()), { aliases: 'fullscreen sair exit' });
 
     add('live.mic', 'acoes', S.local.micOn ? 'Microfone ligado' : 'Microfone mudo', 'alternar microfone do host', () => $('#c-mic')?.click(), { active: !!S.local.micOn, aliases: 'mic microfone mudo mute audio' });
-    add('live.record', 'acoes', S.recording ? 'Parar gravação' : 'Gravar programa', 'gravação local em MP4', () => { S.recording ? stopRecord() : openRecordModal(); }, { active: !!S.recording, aliases: 'gravar gravacao record mp4' });
+    add('live.record', 'acoes', S.recording ? 'Parar gravação' : 'Gravar programa', 'gravação local em MP4', () => { if (S.recording) stopRecord(); else openRecordModal(); }, { active: !!S.recording, aliases: 'gravar gravacao record mp4' });
     // ---- Cenas de produção (OBS): prévia, corte, dissolve, ordem, desfazer, fundo e layout ----
     const prodScenes = productionScenes?.list?.() || [];
     prodScenes.forEach((sc, i) => {
@@ -1828,7 +1855,7 @@ async function buildStudio() {
     // ---- MIDI global ----
     add('midi.open', 'midi', 'Configurar controle MIDI', 'mapear pads, botões e faders MIDI', () => midiCtrl?.open?.(), { aliases: 'midi controlador usb pad botao fader knob aprender learn' });
 
-    add('live.stream', 'acoes', S.streaming ? 'Parar transmissão' : 'Transmitir ao vivo', 'abre destinos se necessário', () => { S.streaming ? stopLive() : openGoLive(); }, { active: !!S.streaming, aliases: 'live transmissao stream ao vivo' });
+    add('live.stream', 'acoes', S.streaming ? 'Parar transmissão' : 'Transmitir ao vivo', 'abre destinos se necessário', () => { if (S.streaming) stopLive(); else openGoLive(); }, { active: !!S.streaming, aliases: 'live transmissao stream ao vivo' });
     shortcutCache = out;
     shortcutCacheAt = now;
     return out;
@@ -2834,6 +2861,7 @@ async function buildStudio() {
     renderLayouts,
     syncTally: () => switcher?.syncTally(),
     getSwitcher: () => switcher,
+    getMixer: () => mixer,
     openAddSourcePanel: (scene) => { pendingAddScene = scene?.id ? { sceneId: scene.id, at: Date.now() } : null; openAddCamera(); },
     getBackgroundOptions: () => {
       const nice = (v) => String(v || '').split('/').pop().replace(/\.[^.]+$/, '') || 'Imagem';
@@ -3828,6 +3856,10 @@ function setStage(ids) {
     }
   }
   if (S.solo && !S.stage.includes(S.solo)) S.solo = null;
+  if (!S.switcher && !productionScenes?.isApplying?.() && comp.freeScene) {
+    comp.clearScene();
+    comp.layout = S.layout;
+  }
   comp.solo = S.solo;
   comp.setStage(S.stage);
   mixer.setStage(airKeys());
@@ -5788,12 +5820,22 @@ async function editLayout(id) {
 function softLayout(l) {
   if (S.layout === l) return;
   if (!LAYOUTS.some((x) => x.id === l) && !(S.brand.customLayouts || []).some((c) => c.id === l)) return;
+  if (!S.switcher && comp.freeScene) {
+    comp.clearScene();
+    comp.setStage(S.stage);
+  }
   S.layout = l;
   comp.layout = l;
   renderLayouts();
 }
 function setLayout(l) {
   if (!LAYOUTS.some((x) => x.id === l) && !(S.brand.customLayouts || []).some((c) => c.id === l)) return;
+  const manualLayout = !productionScenes?.isApplying?.();
+  if (manualLayout && comp.freeScene && (!S.switcher || switcher?.getDockMode?.() === 'cams')) {
+    comp.clearScene();
+    comp.setStage(S.stage);
+    productionScenes?.onManualLayout?.();
+  }
   S.layout = l;
   comp.layout = S.layout;
   S.brand.layout = S.layout;
@@ -7555,7 +7597,8 @@ function renderPlayoutPanel() {
   p.querySelectorAll('[data-plid]').forEach((row) => {
     const s = S.sources.get(row.dataset.plid);
     if (!s) return;
-    row.querySelector('canvas[data-plthumb]') && paintPlayoutThumb(row.querySelector('canvas[data-plthumb]'), s);
+    const plThumb = row.querySelector('canvas[data-plthumb]');
+    if (plThumb) paintPlayoutThumb(plThumb, s);
     row.onclick = (e) => {
       if (e.target.closest('button[data-plmore], button[data-plgo], button[data-plreplay]')) return;
       deckSel = s.id;
@@ -7859,6 +7902,7 @@ function connectSignaling() {
     outputs.setKey(m.outKey);
     remote?.setKey(m.outKey);
     outputs.reset(m.outputs || []);
+    receivers?.reset(m.receivers || []);
     pushStudioState();
   });
   sig.on('plugin', (m) => plugins?.tratarAcao({ ...m, type: 'plugin' }));
@@ -7974,7 +8018,7 @@ function connectSignaling() {
           break;
         }
         case 'action.run':
-          if (a.id) runShortcut(String(a.id));
+          if (a.id) window.__castdeck?.runShortcut?.(String(a.id));
           break;
         case 'midi.open':
           midiCtrl?.open?.();
@@ -7996,12 +8040,6 @@ function connectSignaling() {
           break;
         case 'mic.toggle':
           $('#c-mic')?.click();
-          break;
-        case 'record.toggle':
-          if (S.recording) stopRecord(); else openRecordModal();
-          break;
-        case 'live.toggle':
-          if (S.streaming) stopLive(); else openGoLive();
           break;
         case 'ftb.toggle':
           if (switcher) switcher.setBlack(!S.ftb);
@@ -8030,12 +8068,6 @@ function connectSignaling() {
           break;
         case 'gc.hide':
           if (S.activeBanner) toggleBanner(S.activeBanner);
-          break;
-        case 'mode.set':
-          setStudioMode(a.mode);
-          break;
-        case 'layout.set':
-          if (a.layout) setLayout(String(a.layout));
           break;
         case 'mixer.setProgram':
           if (a.fonte) mixer?.setProgram?.(String(a.fonte), a.on !== false, { save: true });
@@ -8139,7 +8171,7 @@ function connectSignaling() {
           if (S.streaming) void stopLiveNow(); else void openGoLive();
           break;
         case 'replay.open':
-          openReplayConsole();
+          window.__castdeck?.openReplayConsole?.();
           break;
         case 'vertical.toggle':
           $('#btn-vertical')?.click();
@@ -8204,6 +8236,13 @@ function connectSignaling() {
   });
   sig.on('output-joined', (m) => outputs.add(m.id, m.src));
   sig.on('output-left', (m) => outputs.remove(m.id));
+  sig.on('receiver-joined', (m) => receivers?.handleMessage('receiver-joined', m));
+  sig.on('receiver-left', (m) => receivers?.handleMessage('receiver-left', m));
+  sig.on('rx-subscribe', (m) => receivers?.handleMessage('rx-subscribe', m));
+  sig.on('rx-unsubscribe', (m) => receivers?.handleMessage('rx-unsubscribe', m));
+  sig.on('rx-stats', (m) => receivers?.handleMessage('rx-stats', m));
+  sig.on('rx-ifb-talk', (m) => receivers?.handleMessage('rx-ifb-talk', m));
+  sig.on('rx-ifb-audio', (m) => receivers?.handleMessage('rx-ifb-audio', m));
   sig.on('guest-joined', (m) => {
     removeGuest(m.guest.id, true);
     addGuest(m.guest);
@@ -8235,6 +8274,7 @@ function connectSignaling() {
   });
   sig.on('signal', (m) => {
     if (outputs.handleSignal(m)) return; // página de saída (OBS/vMix)
+    if (receivers?.handleSignal(m)) return; // CastLink Receiver
     if (remote?.handleSignal(m)) return; // controle remoto (áudio do PGM)
     const g = S.guests.get(m.from) || addGuest({ id: m.from, name: 'Convidado', state: {} });
     g.peer.handle(m.data);
@@ -8573,7 +8613,7 @@ function tabOpen(t) {
   return S.tab === t || !!floatWins?.has(t);
 }
 function renderTabContent(tab) {
-  ({ replay: renderReplayPanel, journal: () => journal.render(), sports: () => sports.render(), widgets: () => widgets.render(), raffle: () => raffle.render($('#panel-raffle')), messages: () => messages.render(), whatsapp: () => whatsapp?.renderPanel(), brand: renderBrandPanel, pip: renderPipPanel, banners: renderBannersPanel, chat: renderChatPanel, social: () => social.render($('#panel-social')), media: renderMediaPanel, playout: renderPlayoutPanel, audio: renderAudioPanel, music: renderMusicPanel, captions: () => captions?.render(), models: () => captions?.renderModels($('#panel-models')), director: () => (autoVoice?.mountPanel(), autoVoice?.paint(), remote?.mountPanel()), scenes: () => productionScenes?.render(), output: renderOutputPanel, display: renderDisplayPanel, devices: renderDevicesPanel, plugins: () => plugins?.render(), outputs: () => outputs.open(), ndi: renderNdiPanel, multirec: () => multiRec?.render?.(), intercom: renderIntercomPanel })[tab]?.();
+  ({ replay: renderReplayPanel, journal: () => journal.render(), sports: () => sports.render(), widgets: () => widgets.render(), raffle: () => raffle.render($('#panel-raffle')), messages: () => messages.render(), whatsapp: () => whatsapp?.renderPanel(), brand: renderBrandPanel, pip: renderPipPanel, banners: renderBannersPanel, chat: renderChatPanel, social: () => social.render($('#panel-social')), media: renderMediaPanel, playout: renderPlayoutPanel, audio: renderAudioPanel, music: renderMusicPanel, captions: () => captions?.render(), models: () => captions?.renderModels($('#panel-models')), director: () => (autoVoice?.mountPanel(), autoVoice?.paint(), remote?.mountPanel()), scenes: () => productionScenes?.render(), output: renderOutputPanel, display: renderDisplayPanel, devices: renderDevicesPanel, plugins: () => plugins?.render(), outputs: () => outputs.open(), receiver: () => receivers?.open(), ndi: renderNdiPanel, multirec: () => multiRec?.render?.(), intercom: renderIntercomPanel })[tab]?.();
 }
 
 // marca nas abas da lateral quais estão destacadas e cuida do botão ⧉
@@ -9258,11 +9298,14 @@ function renderDisplayPanel() {
       ${[['tight', 'Justo'], ['normal', 'Normal'], ['wide', 'Amplo']].map(([v, l]) => `<button data-v="${v}" class="${b.padding === v ? 'active' : ''}">${l}</button>`).join('')}
     </div>
     <div class="mixer-row"><span class="nm">Arredondamento</span><input type="range" id="b-corner" min="0" max="40" value="${b.corner}"></div>
+    <label class="check" style="justify-content:space-between;margin-top:10px"><span>Sombras (fontes, janelas e slots)</span><span class="switch"><input type="checkbox" id="b-shadows" ${b.shadows !== false ? 'checked' : ''}><span></span></span></label>
+    <p class="hint" style="margin:4px 0 0">Desliga globalmente as sombras de fontes, janelas, slots, GCs, banners e widgets (também ajustável por fonte/slot dentro de cada cena).</p>
   `;
   $('#b-names', p).onchange = (e) => setBrand({ showNames: e.target.checked });
   $$('#b-namestyle button', p).forEach((el) => (el.onclick = () => (setBrand({ nameStyle: el.dataset.v }), renderDisplayPanel())));
   $$('#b-padding button', p).forEach((el) => (el.onclick = () => (setBrand({ padding: el.dataset.v }), renderDisplayPanel())));
   $('#b-corner', p).oninput = (e) => setBrand({ corner: +e.target.value });
+  $('#b-shadows', p).onchange = (e) => setBrand({ shadows: e.target.checked });
 }
 
 // ---------- PIP (picture-in-picture): intérprete de Libras num canto, sobre tudo ----------
@@ -9680,6 +9723,7 @@ function renderBannersPanel() {
     if (b?.dataset.down) return move(id, 1);
     if (b?.dataset.dup) {
       const src = S.banners.find((x) => x.id === id);
+      if (!src) return;
       S.banners.splice(S.banners.indexOf(src) + 1, 0, { ...src, id: Math.random().toString(36).slice(2, 9), title: src.title + ' (cópia)' });
       saveStudio();
       return renderBannersPanel();

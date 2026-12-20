@@ -304,6 +304,7 @@ export class Compositor {
     this.sceneIds = []; // ids na ordem dos slots (fontes ou 'scene:<id>')
     this.sceneKeys = []; // chave única por instância (permite duplicar fontes na mesma cena)
     this.sceneBg = null; // fundo próprio da cena ({ type: 'image'|'color'|'gradient', value })
+    this.noShadowIds = new Set(); // fontes com sombra desligada na cena atual
     this.getNestedScene = null; // (sceneId) => payload de cena aninhada
     this.isNested = false;
     this._nestedCache = null;
@@ -534,6 +535,7 @@ export class Compositor {
       if (!this.sources.has(id) && !String(id).startsWith('scene:')) continue;
       const s = rawSlots[i] || { x: 0, y: 0, w: 1, h: 1 };
       const slotObj = { x: +s.x || 0, y: +s.y || 0, w: +s.w || 1, h: +s.h || 1 };
+      if (s.shadow === false) slotObj.shadow = false;
       if (s.crop && (s.crop.l || s.crop.r || s.crop.t || s.crop.b)) {
         slotObj.crop = { l: +s.crop.l || 0, r: +s.crop.r || 0, t: +s.crop.t || 0, b: +s.crop.b || 0 };
       }
@@ -545,12 +547,16 @@ export class Compositor {
     this.sceneIds = outIds;
     this.sceneKeys = outKeys;
   }
+  setNoShadowIds(list) {
+    this.noShadowIds = new Set(Array.isArray(list) ? list.filter(Boolean) : []);
+  }
   clearScene() {
     this.freeScene = false;
     this.sceneSlots = [];
     this.sceneIds = [];
     this.sceneKeys = [];
     this.sceneBg = null;
+    this.noShadowIds.clear();
   }
 
   hasRenderSource(id) {
@@ -600,6 +606,7 @@ export class Compositor {
       nc.sceneSlots = sc.freeScene ? (sc.sceneSlots || []) : [];
       nc.sceneIds = sc.freeScene ? (sc.sceneIds || []) : [];
       nc.sceneKeys = sc.freeScene ? (sc.sceneKeys || []) : [];
+      nc.noShadowIds = new Set(sc.noShadowIds || []);
       nc.snap = true;
       const nextAnc = new Set(ancestors || []);
       nextAnc.add(sceneId);
@@ -663,6 +670,7 @@ export class Compositor {
     fv.sceneIds = [...this.sceneIds];
     fv.sceneKeys = [...this.sceneKeys];
     fv.sceneBg = this.sceneBg ? { ...this.sceneBg } : null;
+    fv.noShadowIds = new Set(this.noShadowIds);
     fv.getNestedScene = this.getNestedScene;
     // mesmas posiÃ§Ãµes e Ã¡reas reservadas: o 1Âº quadro do dissolve Ã© idÃªntico ao programa (sem salto)
     fv.anim = new Map([...this.anim].map(([k, a]) => [k, { ...a }]));
@@ -816,9 +824,11 @@ export class Compositor {
     }
     ctx.save();
     ctx.globalAlpha = 1;
-    ctx.shadowColor = 'rgba(0,0,0,.55)';
-    ctx.shadowBlur = H * 0.03;
-    ctx.shadowOffsetY = H * 0.006;
+    if (this.brand.shadows !== false && p.shadow !== false && !this.lowPower && !this.liteRender) {
+      ctx.shadowColor = 'rgba(0,0,0,.55)';
+      ctx.shadowBlur = H * 0.03;
+      ctx.shadowOffsetY = H * 0.006;
+    }
     roundRectPath(ctx, x, y, w, h, r);
     ctx.fillStyle = '#000';
     ctx.fill();
@@ -917,6 +927,7 @@ export class Compositor {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.lineJoin = 'round';
+      const noGlobalShadow = brand.shadows === false || this.lowPower || this.liteRender;
       if (badge) {
         const bfs = Math.max(12, Math.round(uH * 0.023));
         ctx.font = `800 ${bfs}px Inter, sans-serif`;
@@ -927,10 +938,13 @@ export class Compositor {
         const bx = (W - bw) / 2;
         const by = titleY - Math.round(uH * 0.068) - bh;
         ctx.fillStyle = safe.accentColor || brand.color || '#7c5cff';
-        ctx.shadowColor = 'rgba(0,0,0,0.45)';
-        ctx.shadowBlur = Math.round(uH * 0.018);
+        if (!noGlobalShadow) {
+          ctx.shadowColor = 'rgba(0,0,0,0.45)';
+          ctx.shadowBlur = Math.round(uH * 0.018);
+        }
         roundRectPath(ctx, bx, by, bw, bh, bh / 2);
         ctx.fill();
+        ctx.shadowColor = 'transparent';
         ctx.shadowBlur = 0;
         const pulse = 0.6 + 0.4 * Math.abs(Math.sin(performance.now() / 420));
         ctx.fillStyle = `rgba(255,255,255,${pulse})`;
@@ -941,8 +955,10 @@ export class Compositor {
         ctx.fillText(badge.toUpperCase(), W / 2 + dotR * 0.85, by + bh / 2 + bfs * 0.04);
       }
       if (title) {
-        ctx.shadowColor = 'rgba(4,4,10,.72)';
-        ctx.shadowBlur = Math.round(uH * 0.024);
+        if (!noGlobalShadow) {
+          ctx.shadowColor = 'rgba(4,4,10,.72)';
+          ctx.shadowBlur = Math.round(uH * 0.024);
+        }
         ctx.fillStyle = textCol;
         ctx.font = `800 ${Math.round(uH * 0.052)}px Outfit, Inter, sans-serif`;
         ctx.lineWidth = Math.max(1, Math.round(uH * 0.006));
@@ -951,7 +967,10 @@ export class Compositor {
         ctx.fillText(title, W / 2, titleY);
       }
       if (subtitle) {
-        ctx.shadowBlur = Math.round(uH * 0.016);
+        if (!noGlobalShadow) {
+          ctx.shadowColor = 'rgba(4,4,10,.72)';
+          ctx.shadowBlur = Math.round(uH * 0.016);
+        }
         ctx.fillStyle = rgb(baseRgb, 0.85);
         ctx.font = `500 ${Math.round(uH * 0.025)}px Inter, sans-serif`;
         ctx.lineWidth = Math.max(1, Math.round(uH * 0.0035));
@@ -1101,15 +1120,16 @@ export class Compositor {
 
         if (valid.length === 1) {
           const it = valid[0];
+          const sh = it.s.shadow !== false;
           if (mode === 'vfit') {
             const h169 = Math.round((W * 9) / 16);
-            targets.set(it.key, { x: 0, y: Math.round(bandY + (bandH - h169) / 2), w: W, h: h169, full: false, pip: false, z: 0, srcId: it.id, slotIdx: it.i });
+            targets.set(it.key, { x: 0, y: Math.round(bandY + (bandH - h169) / 2), w: W, h: h169, full: false, pip: false, z: 0, srcId: it.id, slotIdx: it.i, shadow: sh });
           } else {
-            targets.set(it.key, { x: 0, y: 0, w: W, h: H, full: true, pip: false, z: 0, srcId: it.id, slotIdx: it.i });
+            targets.set(it.key, { x: 0, y: 0, w: W, h: H, full: true, pip: false, z: 0, srcId: it.id, slotIdx: it.i, shadow: sh });
           }
         } else if (mode === 'vfill') {
           // Cheia: item principal cobre o 9:16 inteiro e PiPs ficam proporcionais (16:9) no canto inferior.
-          targets.set(main.key, { x: 0, y: 0, w: W, h: H, full: true, pip: false, z: 0, srcId: main.id, slotIdx: main.i });
+          targets.set(main.key, { x: 0, y: 0, w: W, h: H, full: true, pip: false, z: 0, srcId: main.id, slotIdx: main.i, shadow: main.s.shadow !== false });
           const pw = Math.round(W * 0.44);
           const ph = Math.round((pw * 9) / 16);
           rest.slice(0, 3).forEach((it, idx) => {
@@ -1123,6 +1143,7 @@ export class Compositor {
               z: idx + 1,
               srcId: it.id,
               slotIdx: it.i,
+              shadow: it.s.shadow !== false,
             });
           });
         } else if (mode === 'vfit') {
@@ -1132,13 +1153,13 @@ export class Compositor {
           const gr = gridRects(vKeys, { x: pad, y: bandY, w: W - pad * 2, h: bandH }, g, 16 / 9);
           valid.forEach((it, idx) => {
             const r = gr.get(it.key) || { x: 0, y: bandY, w: W, h: Math.round((W * 9) / 16) };
-            targets.set(it.key, { x: r.x, y: r.y, w: r.w, h: r.h, full: false, pip: false, z: idx, srcId: it.id, slotIdx: it.i });
+            targets.set(it.key, { x: r.x, y: r.y, w: r.w, h: r.h, full: false, pip: false, z: idx, srcId: it.id, slotIdx: it.i, shadow: it.s.shadow !== false });
           });
         } else if (mode === 'vlead' || (mode === 'auto' && valid.length >= 3)) {
           // Destaque: item principal em cima (largura total), demais em faixa proporcional abaixo.
           const g = Math.round(W * 0.02);
           const mh = Math.round(bandH * 0.56);
-          targets.set(main.key, { x: 0, y: bandY, w: W, h: mh, full: true, pip: false, z: 0, srcId: main.id, slotIdx: main.i });
+          targets.set(main.key, { x: 0, y: bandY, w: W, h: mh, full: true, pip: false, z: 0, srcId: main.id, slotIdx: main.i, shadow: main.s.shadow !== false });
           const sub = rest.slice(0, 3);
           const tw = (W - g * (sub.length + 1)) / sub.length;
           const free = bandH - mh - g * 2;
@@ -1154,6 +1175,7 @@ export class Compositor {
               z: idx + 1,
               srcId: it.id,
               slotIdx: it.i,
+              shadow: it.s.shadow !== false,
             });
           });
         } else {
@@ -1172,6 +1194,7 @@ export class Compositor {
               z: idx,
               srcId: it.id,
               slotIdx: it.i,
+              shadow: it.s.shadow !== false,
             });
           });
         }
@@ -1182,7 +1205,7 @@ export class Compositor {
           const crop = s.crop && (s.crop.l || s.crop.r || s.crop.t || s.crop.b)
             ? { l: +s.crop.l || 0, r: +s.crop.r || 0, t: +s.crop.t || 0, b: +s.crop.b || 0 }
             : null;
-          targets.set(it.key, { x: s.x * W, y: s.y * H2, w: s.w * W, h: s.h * H2, full: covers, pip: s.w * s.h < 0.2 && s.w < 0.5, z: it.i, srcId: it.id, slotIdx: it.i, crop });
+          targets.set(it.key, { x: s.x * W, y: s.y * H2, w: s.w * W, h: s.h * H2, full: covers, pip: s.w * s.h < 0.2 && s.w < 0.5, z: it.i, srcId: it.id, slotIdx: it.i, crop, shadow: s.shadow !== false });
         }
       }
     } else {
@@ -1221,6 +1244,7 @@ export class Compositor {
       a.srcId = t.srcId || id;
       a.slotIdx = t.slotIdx;
       a.crop = t.crop || null;
+      a.shadow = t.shadow !== false;
     }
     for (const [id, a] of this.anim) {
       if (!targets.has(id)) {
@@ -1708,8 +1732,10 @@ export class Compositor {
       }
       // sem fundo, a sombra/contorno garante a leitura sobre qualquer imagem
       if (bgA < 0.5 && !this.lowPower) {
-        ctx.shadowColor = 'rgba(0,0,0,.85)';
-        ctx.shadowBlur = fs * 0.18;
+        if (this.brand?.shadows !== false && !this.liteRender) {
+          ctx.shadowColor = 'rgba(0,0,0,.85)';
+          ctx.shadowBlur = fs * 0.18;
+        }
         ctx.lineWidth = Math.max(2, fs * 0.08);
         ctx.strokeStyle = 'rgba(0,0,0,.8)';
         ctx.strokeText(ln.l, lx + padX, ly + lh / 2);
@@ -1804,7 +1830,7 @@ export class Compositor {
           ctx.globalAlpha = alpha * (0.35 + 0.65 * easeOut(wordEnter));
         }
         if (anim === 'bounce') ctx.translate(0, Math.sin(age * 0.008 + wi * 0.7) * fs * 0.025 * (1 - enter));
-        if (anim === 'neon') {
+        if (anim === 'neon' && this.brand?.shadows !== false && !this.lowPower && !this.liteRender) {
           ctx.shadowColor = accent;
           ctx.shadowBlur = fs * (0.25 + 0.12 * Math.sin(now / 220));
         }
@@ -2024,7 +2050,8 @@ export class Compositor {
       ctx.translate(-cx, -cy);
     }
     const isNested = s.kind === 'scene';
-    if (!a.full && !isNested && !this.lowPower && !this.liteRender) {
+    const shadowOff = brand.shadows === false || (this.freeScene ? a.shadow === false : (a.shadow === false || this.noShadowIds?.has(a.srcId || s.id)));
+    if (!shadowOff && !a.full && !isNested && !this.lowPower && !this.liteRender) {
       ctx.shadowColor = 'rgba(0,0,0,.45)';
       ctx.shadowBlur = H * 0.03;
       ctx.shadowOffsetY = H * 0.008;
@@ -2035,6 +2062,8 @@ export class Compositor {
       ctx.fill();
     }
     ctx.shadowColor = 'transparent';
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetY = 0;
     ctx.clip();
 
     const el = s.el;
@@ -2214,7 +2243,7 @@ export class Compositor {
       const cands = bz.top ? [bz.y1 + off, a.y + a.h - off - bh] : [bz.y0 - off - bh, a.y + off];
       y = cands.find((yy) => yy >= a.y && yy + bh <= a.y + a.h && !hitsBanner(yy)) ?? y;
     }
-    const sprite = this.nameTagSprite(text, fs, style, color, this.lowPower || this.liteRender);
+    const sprite = this.nameTagSprite(text, fs, style, color, this.lowPower || this.liteRender || this.brand?.shadows === false);
     ctx.drawImage(sprite.canvas, x, y, sprite.bw, sprite.bh);
     ctx.restore();
   }
@@ -2236,9 +2265,11 @@ export class Compositor {
     const y = vertical ? 24 : 14;
 
     // Selo vermelho de replay, grande o bastante para ser lido no PGM/stream.
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
-    ctx.shadowBlur = 10;
-    ctx.shadowOffsetY = 3;
+    if (this.brand?.shadows !== false && !this.lowPower && !this.liteRender) {
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+      ctx.shadowBlur = 10;
+      ctx.shadowOffsetY = 3;
+    }
     const bgGrad = ctx.createLinearGradient(x, y, x + totalW, y + totalH);
     bgGrad.addColorStop(0, '#ef4444');
     bgGrad.addColorStop(1, '#b91c1c');
@@ -2333,8 +2364,10 @@ export class Compositor {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = '#ffffff';
-      ctx.shadowColor = 'rgba(239, 68, 68, 0.65)';
-      ctx.shadowBlur = size * 0.35;
+      if (this.brand?.shadows !== false && !this.lowPower && !this.liteRender) {
+        ctx.shadowColor = 'rgba(239, 68, 68, 0.65)';
+        ctx.shadowBlur = size * 0.35;
+      }
       ctx.fillText(text, W / 2, H / 2);
       ctx.shadowColor = 'transparent';
       ctx.shadowBlur = 0;
@@ -2624,6 +2657,7 @@ export class VerticalView {
     v.sceneIds = m.freeScene ? (m.sceneIds || []) : [];
     v.sceneKeys = m.freeScene ? (m.sceneKeys || []) : [];
     v.sceneBg = m.sceneBg ? { ...m.sceneBg } : null;
+    v.noShadowIds = new Set(m.noShadowIds || []);
     v.getNestedScene = m.getNestedScene;
     v.ftb = m.ftb; // FTB vale para as duas saÃ­das (horizontal e vertical)
     v.safe = m.safe; // cena segura tambÃ©m cobre a saÃ­da vertical
@@ -2692,6 +2726,7 @@ export class PreviewView {
     v.sceneIds = v.freeScene ? (scene.sceneIds || []) : [];
     v.sceneKeys = v.freeScene ? (scene.sceneKeys || []) : [];
     v.sceneBg = hasTake ? null : (scene.sceneBg !== undefined ? scene.sceneBg : m.sceneBg);
+    v.noShadowIds = new Set(hasTake ? [] : (scene.noShadowIds !== undefined ? scene.noShadowIds : (m.noShadowIds || [])));
     v.stage = scene.stage || m.stage;
     v.dsk = m.dsk; // como no ATEM: DSK no ar aparece tambÃ©m na prÃ©via
     v.cc = m.cc; // legenda ao vivo: mesma camada no retorno, no vertical e na prÃ©via

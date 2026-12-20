@@ -1,0 +1,480 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>CastLink Receiver</title>
+  <link rel="icon" type="image/svg+xml" href="/icons/castlink-receiver.svg">
+  <link rel="apple-touch-icon" href="/icons/castlink-receiver-256.png">
+  <meta name="theme-color" content="#0a0e14">
+  <link rel="stylesheet" href="/css/rx.css">
+</head>
+<body class="rx-body">
+  <!-- Animação de abertura broadcast (1.8s, clique para pular, respeita prefers-reduced-motion) -->
+  <div id="rx-splash" class="rx-splash" role="presentation" title="Clique para pular">
+    <div class="rx-splash-grid"></div>
+    <div class="rx-splash-vignette"></div>
+    <div class="rx-splash-scan"></div>
+    <div class="rx-splash-core">
+      <svg class="rx-emblem-svg" viewBox="0 0 240 240" width="144" height="144" aria-hidden="true">
+        <defs>
+          <linearGradient id="sp-accent" x1="24" y1="24" x2="216" y2="216" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#38f2ff"/>
+            <stop offset="55%" stop-color="#38bdf8"/>
+            <stop offset="100%" stop-color="#818cf8"/>
+          </linearGradient>
+          <linearGradient id="sp-core" x1="90" y1="90" x2="150" y2="150" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#e0faff"/>
+            <stop offset="48%" stop-color="#22d3ee"/>
+            <stop offset="100%" stop-color="#2563eb"/>
+          </linearGradient>
+        </defs>
+        <circle cx="120" cy="120" r="98" fill="none" stroke="#1e293b" stroke-width="2.5"/>
+        <circle class="sp-ring" cx="120" cy="120" r="98" fill="none" stroke="url(#sp-accent)" stroke-width="3"
+                stroke-linecap="round" stroke-dasharray="616" stroke-dashoffset="616"/>
+        <g stroke="#67e8f9" stroke-opacity="0.55" stroke-width="2" stroke-linecap="round">
+          <line x1="120" y1="10" x2="120" y2="24"/>
+          <line x1="120" y1="216" x2="120" y2="230"/>
+          <line x1="10" y1="120" x2="24" y2="120"/>
+          <line x1="216" y1="120" x2="230" y2="120"/>
+        </g>
+        <g class="sp-arcs-l" fill="none" stroke-linecap="round">
+          <path d="M52 74 A84 84 0 0 0 52 166" stroke="#38bdf8" stroke-opacity="0.4" stroke-width="9"/>
+          <path d="M74 88 A58 58 0 0 0 74 152" stroke="#22d3ee" stroke-width="10"/>
+        </g>
+        <g class="sp-arcs-r" fill="none" stroke-linecap="round">
+          <path d="M188 74 A84 84 0 0 1 188 166" stroke="#818cf8" stroke-opacity="0.4" stroke-width="9"/>
+          <path d="M166 88 A58 58 0 0 1 166 152" stroke="#60a5fa" stroke-width="10"/>
+        </g>
+        <g class="sp-prism">
+          <rect x="88" y="88" width="64" height="64" rx="18" transform="rotate(45 120 120)" fill="#0a0e14" stroke="url(#sp-accent)" stroke-width="5"/>
+          <circle cx="120" cy="120" r="16" fill="url(#sp-core)"/>
+          <circle cx="120" cy="120" r="6.5" fill="#070a0f"/>
+          <circle cx="116.5" cy="116.5" r="2.2" fill="#ffffff"/>
+        </g>
+        <circle class="sp-pip-r" cx="108" cy="40" r="4.5" fill="#ef4444"/>
+        <circle class="sp-pip-g" cx="132" cy="40" r="4.5" fill="#22c55e"/>
+        <path class="sp-chevron" d="M105 186 L120 201 L135 186" fill="none" stroke="#38f2ff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <div class="rx-splash-wordmark">
+        <span class="wm-main">CASTLINK</span>
+        <span class="wm-sub">RECEIVER</span>
+      </div>
+      <div class="rx-splash-status">
+        <div class="rx-eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <span id="rx-splash-phase" class="mono">SYNC</span>
+      </div>
+      <div class="rx-splash-bar"><i></i></div>
+    </div>
+  </div>
+
+  <!-- Saída limpa borderless (HDMI / TV / Capture) — HUD só aparece ao mover o mouse ou travar -->
+  <div id="rx-clean-root" class="rx-clean-root" hidden>
+    <video id="rx-clean-video" autoplay playsinline></video>
+    <div id="rx-clean-hud" class="rx-clean-hud" role="toolbar" aria-label="Controles da saída">
+      <div class="rx-ch-left">
+        <span class="rx-ch-dot" id="rx-ch-dot"></span>
+        <strong id="rx-ch-name" class="mono">PGM</strong>
+        <span id="rx-ch-stats" class="rx-ch-stats mono">—</span>
+        <select id="rx-ch-src" class="rx-ch-sel" title="Trocar sinal" data-i18n-title="Trocar sinal" aria-label="Trocar sinal"></select>
+      </div>
+      <div class="rx-ch-audio">
+        <button type="button" id="rx-ch-mute" class="rx-ch-btn" title="Mute (M)" aria-label="Mute">
+          <svg id="rx-ch-ico-vol" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+        </button>
+        <input id="rx-ch-vol" type="range" min="0" max="1" step="0.01" value="1" aria-label="Volume">
+        <span id="rx-ch-vol-val" class="mono">100%</span>
+        <select id="rx-ch-sink" class="rx-ch-sel sink" title="Saída de áudio" data-i18n-title="Saída de áudio" aria-label="Saída de áudio"></select>
+      </div>
+      <div class="rx-ch-right">
+        <button type="button" id="rx-ch-fit" class="rx-ch-btn" title="Fit / Fill"><span id="rx-ch-fit-lbl" data-i18n="Fit">Fit</span></button>
+        <button type="button" id="rx-ch-pin" class="rx-ch-btn" data-i18n-title="Fixar barra" title="Fixar barra (L)" aria-label="Fixar barra">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16h14v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v3.76z"/></svg>
+        </button>
+        <button type="button" id="rx-ch-recon" class="rx-ch-btn" data-i18n-title="Reconectar" title="Reconectar" aria-label="Reconectar">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+        </button>
+        <button type="button" id="rx-ch-fs" class="rx-ch-btn" data-i18n-title="Tela cheia (F)" title="Tela cheia (F)" aria-label="Tela cheia">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+        </button>
+      </div>
+    </div>
+    <button type="button" id="rx-ch-unmute" class="rx-ch-unmute" hidden>
+      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5L6 9H2v6h4l5 4V5z"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
+      <span data-i18n="Ativar áudio">Ativar áudio</span>
+    </button>
+  </div>
+
+  <!-- Entrada / Launcher (/receiver sem token) -->
+  <main id="rx-entry" class="rx-entry" hidden>
+    <div class="rx-entry-card">
+      <div class="rx-entry-head">
+        <img src="/icons/castlink-receiver.svg" width="52" height="52" alt="CastLink Receiver">
+        <div>
+          <h1>CASTLINK <span>RECEIVER</span></h1>
+          <p data-i18n="Monitor de referência multi-sinal, saída HDMI/SDI limpa e IFB isolado.">Monitor de referência multi-sinal, saída HDMI/SDI limpa e IFB isolado.</p>
+        </div>
+      </div>
+      <form id="rx-entry-form" class="rx-entry-form">
+        <label>
+          <span data-i18n="Link ou código do receptor">Link ou código do receptor</span>
+          <input id="rx-entry-input" type="text" placeholder="http://192.168.0.10:3000/rx/... ou cole o token" autocomplete="off" required>
+        </label>
+        <button type="submit" class="rx-btn primary lg" data-i18n="Conectar ao Estúdio">Conectar ao Estúdio</button>
+      </form>
+      <div id="rx-entry-recent" class="rx-entry-recent" hidden>
+        <h3 data-i18n="Recentes">Recentes</h3>
+        <div id="rx-entry-recent-list" class="rx-recent-list"></div>
+      </div>
+      <div id="rx-entry-hw" class="rx-entry-hw mono"></div>
+    </div>
+  </main>
+
+  <!-- Gate de PIN opcional -->
+  <div id="rx-pin-gate" class="rx-overlay" hidden>
+    <form id="rx-pin-form" class="rx-modal-card">
+      <img src="/icons/castlink-receiver.svg" width="44" height="44" alt="">
+      <h2 data-i18n="Acesso protegido">Acesso protegido</h2>
+      <p id="rx-pin-desc" data-i18n="Digite o PIN fornecido pelo estúdio para liberar o sinal.">Digite o PIN fornecido pelo estúdio para liberar o sinal.</p>
+      <input id="rx-pin-input" type="password" inputmode="numeric" minlength="4" maxlength="16" placeholder="PIN" autocomplete="off" required>
+      <div id="rx-pin-error" class="rx-form-err" hidden></div>
+      <button type="submit" class="rx-btn primary lg" data-i18n="Desbloquear receptor">Desbloquear receptor</button>
+    </form>
+  </div>
+
+  <!-- Estado revogado / erro fatal -->
+  <div id="rx-fatal" class="rx-overlay" hidden>
+    <div class="rx-modal-card">
+      <img src="/icons/castlink-receiver.svg" width="44" height="44" alt="">
+      <h2 id="rx-fatal-title" data-i18n="Receptor desconectado">Receptor desconectado</h2>
+      <p id="rx-fatal-msg">O link não está mais disponível.</p>
+      <div class="rx-modal-actions">
+        <button id="rx-fatal-retry" class="rx-btn primary" type="button" data-i18n="Tentar novamente">Tentar novamente</button>
+        <a href="/receiver" class="rx-btn" data-i18n="Abrir outro link">Abrir outro link</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- Console Broadcast de Referência -->
+  <div id="rx-app" class="rx-app" hidden>
+    <header class="rx-topbar">
+      <div class="rx-top-left">
+        <img src="/icons/castlink-receiver.svg" width="24" height="24" alt="CastLink">
+        <div class="rx-top-titles">
+          <strong id="rx-top-name">CastLink Receiver</strong>
+          <span id="rx-top-studio">Aguardando estúdio</span>
+        </div>
+        <div class="rx-vsep"></div>
+        <div id="rx-lock-pill" class="rx-lock-pill">
+          <span class="dot"></span>
+          <span id="rx-sig-bars" class="rx-sig-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+          <span id="rx-lock-label" class="mono">CONECTANDO</span>
+        </div>
+        <span id="rx-codec-badge" class="rx-chip-mono mono" hidden>—</span>
+        <span id="rx-res-badge" class="rx-chip-mono mono" hidden>—</span>
+      </div>
+
+      <nav class="rx-nav" role="tablist" aria-label="Painéis do receptor">
+        <button type="button" class="rx-nav-btn active" data-rx-tab="multiview" data-i18n="Multiview">Multiview</button>
+        <button type="button" class="rx-nav-btn" data-rx-tab="routing" data-i18n="Roteamento">Roteamento</button>
+        <button type="button" class="rx-nav-btn" data-rx-tab="ifb"><span data-i18n="IFB">IFB</span> <span id="rx-ifb-nav-dot" class="rx-nav-dot" hidden></span></button>
+        <button type="button" class="rx-nav-btn" data-rx-tab="audio" data-i18n="Áudio">Áudio</button>
+        <button type="button" class="rx-nav-btn" data-rx-tab="diag" data-i18n="Gráficos">Gráficos</button>
+      </nav>
+
+      <div class="rx-top-right">
+        <button type="button" id="rx-btn-unlock-audio" class="rx-btn sm warn" hidden>
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H2v6h4l5 4V5z"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
+          <span data-i18n="Ativar áudio">Ativar áudio</span>
+        </button>
+        <select id="rx-lang-sel" class="rx-lang-sel mono" aria-label="Language">
+          <option value="pt-BR">PT</option>
+          <option value="en">EN</option>
+          <option value="es">ES</option>
+          <option value="fr">FR</option>
+          <option value="de">DE</option>
+        </select>
+        <span id="rx-onair-pill" class="rx-onair-pill" hidden data-i18n="NO AR">NO AR</span>
+        <span id="rx-rec-pill" class="rx-rec-pill" hidden>REC</span>
+        <span id="rx-tc" class="rx-tc mono">00:00:00:00</span>
+        <button type="button" id="rx-btn-hide-ui" class="rx-icon-btn" data-i18n-title="Ocultar interface" title="Ocultar interface (H)" aria-label="Ocultar interface">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+        </button>
+        <button type="button" id="rx-btn-fs" class="rx-icon-btn" data-i18n-title="Tela cheia (F)" title="Tela cheia (F)" aria-label="Tela cheia">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Banner de deixa/mensagem do estúdio (NUNCA exibido em ?clean=1 / SDI) -->
+    <div id="rx-cue-banner" class="rx-cue-banner" hidden>
+      <span class="rx-cue-tag" id="rx-cue-tag">NO AR</span>
+      <span id="rx-cue-text"></span>
+      <button type="button" id="rx-cue-close" aria-label="Fechar">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+
+    <div class="rx-workspace">
+      <!-- Área principal de vídeo + VU master vertical calibrado -->
+      <section class="rx-stage-col">
+        <div class="rx-stage-main">
+          <div id="rx-grid-wrap" class="rx-grid-wrap">
+            <div id="rx-grid" class="rx-grid cols-1"></div>
+
+            <!-- HUD compacto de gráficos/telemetria ao vivo (atalho G) -->
+            <div id="rx-hud" class="rx-hud" hidden>
+              <div class="rx-hud-head">
+                <span class="mono">TELEMETRIA AO VIVO · 60s</span>
+                <button type="button" id="rx-hud-close" class="rx-hud-x" aria-label="Fechar HUD">
+                  <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.4"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                </button>
+              </div>
+              <div class="rx-hud-charts">
+                <div class="rx-hud-chart">
+                  <div class="rx-hud-label"><span>Bitrate</span><strong id="rx-hud-mbps" class="mono">0.0 Mbps</strong></div>
+                  <canvas id="rx-cv-mbps-hud" width="180" height="44"></canvas>
+                </div>
+                <div class="rx-hud-chart">
+                  <div class="rx-hud-label"><span>FPS</span><strong id="rx-hud-fps" class="mono">0 fps</strong></div>
+                  <canvas id="rx-cv-fps-hud" width="180" height="44"></canvas>
+                </div>
+              </div>
+              <div class="rx-hud-foot mono">
+                <span id="rx-hud-rtt">RTT —</span>
+                <span id="rx-hud-loss">LOSS 0%</span>
+                <span id="rx-hud-drop">DROP 0</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Meter Bridge Broadcast Estéreo Vertical + Fader de Volume Mestre -->
+          <aside class="rx-master-vu" id="rx-master-vu" title="Medidor estéreo PGM (EBU dBFS) — role o mouse para ajustar volume">
+            <button type="button" id="rx-vu-clip" class="rx-vu-clip mono" title="Resetar pico CLIP">CLIP</button>
+            <div class="rx-vu-body">
+              <div class="rx-vu-scale mono" aria-hidden="true">
+                <span>0</span><span>-6</span><span>-12</span><span>-18</span><span>-24</span><span>-36</span><span>-48</span><span>-60</span>
+              </div>
+              <div class="rx-vu-tracks">
+                <div class="rx-vu-col">
+                  <div class="rx-vu-bar-v"><i id="rx-vu-l"></i><b id="rx-pk-l" class="rx-vu-pk"></b></div>
+                  <span class="mono">L</span>
+                </div>
+                <div class="rx-vu-col">
+                  <div class="rx-vu-bar-v"><i id="rx-vu-r"></i><b id="rx-pk-r" class="rx-vu-pk"></b></div>
+                  <span class="mono">R</span>
+                </div>
+              </div>
+            </div>
+            <div id="rx-vu-db" class="rx-vu-readout mono">-∞</div>
+            <div class="rx-vu-gain">
+              <input id="rx-vu-vol" type="range" min="0" max="1" step="0.01" value="0.85" aria-label="Volume PGM">
+              <span id="rx-vu-vol-pct" class="mono">85%</span>
+            </div>
+          </aside>
+        </div>
+
+        <button type="button" id="rx-restore-ui" class="rx-restore-ui" hidden>
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+          <span data-i18n="Mostrar interface">Mostrar interface</span>
+        </button>
+
+        <!-- Barra de Controle Broadcast inferior (40px, leve, sem reflow) -->
+        <footer class="rx-deck">
+          <div class="rx-deck-signals">
+            <span class="rx-deck-lbl mono">SRC</span>
+            <div id="rx-sigbar-chips" class="rx-sigbar-chips"></div>
+          </div>
+
+          <div class="rx-vsep"></div>
+
+          <div class="rx-deck-tools" role="toolbar" aria-label="Ferramentas de monitoração">
+            <button type="button" class="rx-tool-btn" id="rx-tool-safe" title="Safe Areas SMPTE 90/80% (S)">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="18" height="18" rx="1"/><rect x="6" y="6" width="12" height="12" stroke-dasharray="2 2"/></svg>
+              <span>Safe</span>
+            </button>
+            <button type="button" class="rx-tool-btn" id="rx-tool-grid" title="Grade 3×3">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="18" height="18" rx="1"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/></svg>
+              <span>3×3</span>
+            </button>
+            <button type="button" class="rx-tool-btn" id="rx-tool-hud" title="HUD Gráficos ao vivo (G)">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 20 9 4 6 12 2 12"/></svg>
+              <span data-i18n="Gráficos">Gráficos</span>
+            </button>
+            <button type="button" class="rx-tool-btn" id="rx-tool-fit" title="Alternar ajuste (Fit / Fill)">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4"/></svg>
+              <span id="rx-tool-fit-lbl">Fit</span>
+            </button>
+            <button type="button" class="rx-tool-btn active" id="rx-tool-umd" title="Mostrar/ocultar legendas UMD (I)">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="5" width="18" height="14" rx="2"/><line x1="7" y1="15" x2="17" y2="15"/></svg>
+              <span data-i18n="UMD">UMD</span>
+            </button>
+            <button type="button" class="rx-tool-btn" id="rx-tool-snap" data-i18n-title="Snapshot QC" title="Snapshot QC (P)">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+              <span>QC</span>
+            </button>
+          </div>
+
+          <div class="rx-vsep"></div>
+
+          <div class="rx-deck-audio">
+            <button type="button" id="rx-deck-mute" class="rx-icon-btn sm" title="Silenciar monitor (M)" aria-label="Silenciar monitor">
+              <svg id="rx-ico-vol" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+            </button>
+            <input id="rx-deck-vol" class="rx-vol-slider" type="range" min="0" max="1" step="0.01" value="0.85" aria-label="Volume monitor PGM">
+            <span id="rx-deck-vol-val" class="rx-vol-readout mono">85%</span>
+            <button type="button" id="rx-btn-reconnect" class="rx-btn sm" data-i18n-title="Reconectar" title="Reconectar sinal">
+              <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+              <span data-i18n="Reconectar">Reconectar</span>
+            </button>
+          </div>
+        </footer>
+      </section>
+
+      <!-- Rail lateral de engenharia (Roteamento, IFB, Áudio, Gráficos) -->
+      <aside id="rx-rail" class="rx-rail" hidden>
+        <!-- Roteamento -->
+        <div class="rx-pane" data-rx-pane="routing" hidden>
+          <div class="rx-pane-head">
+            <h3 data-i18n="Roteamento de Saídas">Roteamento de Saídas</h3>
+            <p data-i18n="Envie qualquer sinal limpo para HDMI/TV ou placa Blackmagic DeckLink / SDI.">Envie qualquer sinal limpo para HDMI/TV ou placa Blackmagic DeckLink / SDI.</p>
+          </div>
+          <div class="rx-section">
+            <div class="rx-sec-title" data-i18n="HDMI / Telas (Saída Limpa)">HDMI / Telas (Saída Limpa)</div>
+            <p class="rx-hint" data-i18n="Janela sem moldura, sem tally, sem HUD e sem áudio IFB.">Janela sem moldura, sem tally, sem HUD e sem áudio IFB.</p>
+            <div id="rx-route-hdmi-list" class="rx-route-list"></div>
+          </div>
+          <div class="rx-section">
+            <div class="rx-sec-title">
+              <span>Blackmagic DeckLink / SDI</span>
+              <button type="button" id="rx-btn-probe" class="rx-btn xs" data-i18n="Atualizar">Atualizar</button>
+            </div>
+            <div id="rx-route-sdi-list" class="rx-route-list"></div>
+          </div>
+        </div>
+
+        <!-- IFB & Talkback -->
+        <div class="rx-pane" data-rx-pane="ifb" hidden>
+          <div class="rx-pane-head">
+            <h3 data-i18n="IFB & Comunicação">IFB & Comunicação</h3>
+            <p data-i18n="Canal isolado do programa. Nunca vaza para HDMI limpo ou SDI.">Canal isolado do programa. Nunca vaza para HDMI limpo ou SDI.</p>
+          </div>
+          <div id="rx-ifb-incoming" class="rx-ifb-status">
+            <span class="dot"></span>
+            <span id="rx-ifb-status-txt" data-i18n="Estúdio em silêncio">Estúdio em silêncio</span>
+          </div>
+          <div class="rx-section">
+            <label class="rx-field">
+              <span data-i18n="Saída do fone IFB (isolada do PGM)">Saída do fone IFB (isolada do PGM)</span>
+              <select id="rx-ifb-sink"></select>
+            </label>
+            <label class="rx-field">
+              <span class="rx-field-row"><span data-i18n="Volume do retorno IFB">Volume do retorno IFB</span><strong id="rx-ifb-vol-pct" class="mono">100%</strong></span>
+              <input id="rx-ifb-vol" type="range" min="0" max="1" step="0.01" value="1">
+            </label>
+          </div>
+          <div id="rx-talkback-box" class="rx-section">
+            <label class="rx-field">
+              <span data-i18n="Microfone Talkback">Microfone Talkback</span>
+              <select id="rx-tb-mic"></select>
+            </label>
+            <div class="rx-vu-bar-h"><i id="rx-tb-vu"></i></div>
+            <button type="button" id="rx-btn-ptt" class="rx-ptt-btn">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+              <span data-i18n="FALAR COM O ESTÚDIO">FALAR COM O ESTÚDIO</span>
+              <small data-i18n="Segure Espaço ou clique para travar">Segure Espaço ou clique para travar</small>
+            </button>
+          </div>
+          <div class="rx-section">
+            <div class="rx-sec-title" data-i18n="Histórico de Deixas">Histórico de Deixas</div>
+            <div id="rx-cue-history" class="rx-cue-history">
+              <span class="rx-hint" data-i18n="Nenhuma deixa recebida ainda.">Nenhuma deixa recebida ainda.</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Áudio -->
+        <div class="rx-pane" data-rx-pane="audio" hidden>
+          <div class="rx-pane-head">
+            <h3 data-i18n="Monitoração de Áudio">Monitoração de Áudio</h3>
+            <p data-i18n="Separe fisicamente a saída do programa (PGM) da saída do fone IFB.">Separe fisicamente a saída do programa (PGM) da saída do fone IFB.</p>
+          </div>
+          <div id="rx-audio-warn" class="rx-warn-box" hidden data-i18n="IFB e PGM estão na mesma saída de áudio. Escolha dispositivos distintos para isolamento total.">
+            IFB e PGM estão na mesma saída de áudio. Escolha dispositivos distintos para isolamento total.
+          </div>
+          <div class="rx-section">
+            <label class="rx-field">
+              <span data-i18n="Saída de áudio do Programa (PGM)">Saída de áudio do Programa (PGM)</span>
+              <select id="rx-pgm-sink"></select>
+            </label>
+            <label class="rx-field">
+              <span class="rx-field-row"><span data-i18n="Volume mestre (PGM)">Volume mestre (PGM)</span><strong id="rx-pgm-vol-pct" class="mono">85% · -1.4 dB</strong></span>
+              <input id="rx-pgm-vol" type="range" min="0" max="1" step="0.01" value="0.85">
+            </label>
+            <label class="rx-toggle">
+              <input id="rx-pgm-mute" type="checkbox">
+              <span data-i18n="Silenciar monitor local (PGM)">Silenciar monitor local (PGM)</span>
+            </label>
+            <button type="button" id="rx-btn-tone" class="rx-btn sm" data-i18n="Tom de calibração 1 kHz (-18 dBFS)">Tom de calibração 1 kHz (-18 dBFS)</button>
+          </div>
+          <div class="rx-section">
+            <div class="rx-sec-title" data-i18n="Volume por sinal">Volume por sinal</div>
+            <div id="rx-audio-solo-list" class="rx-route-list"></div>
+          </div>
+        </div>
+
+        <!-- Gráficos & Diagnóstico de Engenharia -->
+        <div class="rx-pane" data-rx-pane="diag" hidden>
+          <div class="rx-pane-head">
+            <h3 data-i18n="Gráficos & Telemetria">Gráficos & Telemetria</h3>
+            <p data-i18n="Histórico leve dos últimos 60 s (Canvas 2D a 1 Hz, zero impacto no vídeo).">Histórico leve dos últimos 60 s (Canvas 2D a 1 Hz, zero impacto no vídeo).</p>
+          </div>
+
+          <div class="rx-kpis mono">
+            <div class="rx-kpi"><span data-i18n="BITRATE">BITRATE</span><strong id="rx-kpi-mbps">0.0</strong><small>Mbps</small></div>
+            <div class="rx-kpi"><span>FPS</span><strong id="rx-kpi-fps">0</strong><small data-i18n="quadros/s">quadros/s</small></div>
+            <div class="rx-kpi"><span>RTT</span><strong id="rx-kpi-rtt">—</strong><small>ms</small></div>
+            <div class="rx-kpi"><span data-i18n="PERDA">PERDA</span><strong id="rx-kpi-loss">0.0</strong><small>%</small></div>
+          </div>
+
+          <div class="rx-chart-block">
+            <div class="rx-chart-head"><span data-i18n="Bitrate (Mbps)">Bitrate (Mbps)</span><span id="rx-peak-mbps" class="mono">pico 0.0</span></div>
+            <canvas id="rx-cv-mbps" width="296" height="72"></canvas>
+          </div>
+          <div class="rx-chart-block">
+            <div class="rx-chart-head"><span data-i18n="Cadência (FPS)">Cadência (FPS)</span><span id="rx-peak-fps" class="mono">alvo 60</span></div>
+            <canvas id="rx-cv-fps" width="296" height="72"></canvas>
+          </div>
+          <div class="rx-chart-block">
+            <div class="rx-chart-head"><span data-i18n="Latência / Jitter (ms)">Latência / Jitter (ms)</span><span id="rx-peak-rtt" class="mono">jitter —</span></div>
+            <canvas id="rx-cv-rtt" width="296" height="60"></canvas>
+          </div>
+
+          <div class="rx-section">
+            <div class="rx-sec-title" data-i18n="Cadeia de Transporte">Cadeia de Transporte</div>
+            <div id="rx-diag-grid" class="rx-diag-grid mono"></div>
+          </div>
+
+          <div class="rx-shortcuts mono">
+            <span><kbd>F</kbd> Full</span>
+            <span><kbd>S</kbd> Safe</span>
+            <span><kbd>G</kbd> HUD</span>
+            <span><kbd>I</kbd> UMD</span>
+            <span><kbd>M</kbd> Mute</span>
+            <span><kbd>P</kbd> QC</span>
+            <span><kbd>H</kbd> UI</span>
+            <span><kbd>Space</kbd> IFB</span>
+          </div>
+
+          <div class="rx-modal-actions">
+            <button type="button" id="rx-btn-copy-diag" class="rx-btn sm" data-i18n="Copiar JSON">Copiar JSON</button>
+            <button type="button" id="rx-btn-force-ice" class="rx-btn sm" data-i18n="Reconectar ICE">Reconectar ICE</button>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <script type="module" src="/js/rx.js"></script>
+</body>
+</html>

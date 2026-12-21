@@ -149,6 +149,8 @@ await build({
   platform: 'node',
   format: 'cjs',
   target: 'node22',
+  // peerDeps opcionais do Baileys 7.2+ (o app usa useMultiFileAuthState, nunca better-sqlite3)
+  external: ['better-sqlite3', 'sharp', 'jimp', 'audio-decode', 'link-preview-js'],
   // import.meta.url não existe em CJS: recria a partir do __filename (dentro do executável = /snapshot/...)
   banner: { js: "const __importMetaUrl = require('url').pathToFileURL(__filename).href;" },
   // a versão do package.json vai embutida no executável (mesma da release na landing page)

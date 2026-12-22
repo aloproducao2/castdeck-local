@@ -1158,7 +1158,7 @@ export class SocialHub extends EventEmitter {
     if (type === 'link' || type === '' || type === 'auto') {
       const det = detectChatLink(target);
       if (!det.ok) throw new Error(UNSUPPORTED_HINT[det.reason] || UNSUPPORTED_HINT.unknown);
-      if (det.kind === 'ssn') throw new Error('Link do Social Stream Ninja: use a opção “Social Stream Ninja” na tela de conectar.');
+      if (det.kind === 'ssn') throw new Error('Link do Social Stream Ninja: cole diretamente no painel Redes do estúdio (a conexão é feita no navegador via WebSocket).');
       if (det.kind === 'kick' || det.kind === 'tiktok') return this.addDomSource(det);
       if (det.kind === 'youtube') {
         const vid = det.videoId || (await resolveYoutubeChannelLive(target));

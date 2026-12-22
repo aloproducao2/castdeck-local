@@ -79,7 +79,7 @@ dependencies = [
 
 [[package]]
 name = "castdeck-launcher"
-version = "2.1.90"
+version = "2.1.91"
 dependencies = [
  "muda",
  "open",

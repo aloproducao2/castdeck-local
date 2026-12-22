@@ -6327,7 +6327,7 @@ body:has(.studio.sw-on) #toasts .toast:not(.undo){pointer-events:none}
 .studio.sw-on.sw-dock-scenes .stage-wrap #backstage{display:none !important}
 .studio.sw-on.sw-dock-cams .stage-wrap #sw-obs-dock{display:none !important}
 
-.sw-obs-dock{display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,340px);gap:10px;padding:8px 10px 10px;min-height:0;height:clamp(215px,29vh,290px);box-sizing:border-box}
+.sw-obs-dock{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(210px,260px) minmax(285px,365px);gap:10px;padding:8px 10px 10px;min-height:0;height:clamp(220px,30vh,300px);box-sizing:border-box}
 .sw-obs-dock[hidden]{display:none !important}
 .sw-obs-pane{display:flex;flex-direction:column;min-width:0;min-height:0;border:1px solid var(--line,#2a2d3a);border-radius:10px;background:rgba(10,12,18,.78);overflow:hidden}
 .sw-obs-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;border-bottom:1px solid var(--line,#2a2d3a);background:rgba(255,255,255,.025);flex:0 0 auto}
@@ -6356,6 +6356,45 @@ body:has(.studio.sw-on) #toasts .toast:not(.undo){pointer-events:none}
 
 .sw-obs-src-list{display:flex;flex-direction:column;gap:2px;padding:6px;overflow:auto;flex:1 1 auto;min-height:0}
 
+/* Painel GCs & Gráficos no Modo Cenas (3ª coluna do dock OBS) */
+.sw-sc-gc-chip{position:absolute;left:5px;right:5px;bottom:5px;display:inline-flex;align-items:center;gap:4px;max-width:calc(100% - 10px);width:fit-content;padding:2px 6px;border-radius:4px;background:rgba(9,10,16,.84);border:1px solid rgba(255,255,255,.16);color:#f3f4f6;font-size:9px;font-weight:700;line-height:1.15;pointer-events:none;overflow:hidden}
+.sw-sc-gc-chip i{width:6px;height:6px;border-radius:50%;flex:0 0 auto}
+.sw-sc-gc-chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sw-sc-gc-chip.is-clear{color:#fca5a5;border-color:rgba(248,113,113,.35)}
+
+.sw-gc-list{display:flex;flex-direction:column;gap:5px;padding:6px;overflow:auto;flex:1 1 auto;min-height:0}
+.sw-gc-card{position:relative;display:flex;align-items:center;gap:7px;padding:6px 6px 6px 0;border-radius:8px;border:1px solid rgba(255,255,255,.09);background:rgba(255,255,255,.03);cursor:pointer;overflow:hidden;transition:border-color .12s,background .12s,transform .1s;flex:0 0 auto}
+.sw-gc-card:hover{border-color:rgba(167,139,250,.45);background:rgba(255,255,255,.06)}
+.sw-gc-card.pinned{border-color:rgba(167,139,250,.48);background:rgba(124,92,255,.09)}
+.sw-gc-card.on{border-color:#e5484d;background:rgba(229,72,77,.14);box-shadow:0 0 0 1px rgba(229,72,77,.35)}
+.sw-gc-bar{width:4px;align-self:stretch;min-height:28px;border-radius:0 3px 3px 0;flex:0 0 auto}
+.sw-gc-txt{display:flex;flex-direction:column;min-width:0;flex:1 1 auto;gap:1px}
+.sw-gc-txt strong{font-size:11.5px;font-weight:700;color:#f3f4f6;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sw-gc-txt small{font-size:9.5px;color:#9aa0b0;line-height:1.15;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sw-gc-badges{display:flex;align-items:center;gap:3px;flex:0 0 auto}
+.sw-gc-live{font-size:8.5px;font-weight:800;letter-spacing:.05em;padding:2px 5px;border-radius:4px;background:#e5484d;color:#fff;animation:sw-gc-pulse 1.4s ease-in-out infinite}
+.sw-gc-pin-tag{font-size:8.5px;font-weight:800;letter-spacing:.04em;padding:2px 5px;border-radius:4px;background:rgba(124,92,255,.28);color:#ddd6fe;border:1px solid rgba(167,139,250,.4)}
+@keyframes sw-gc-pulse{0%,100%{opacity:1}50%{opacity:.65}}
+.sw-gc-acts{display:flex;align-items:center;gap:2px;flex:0 0 auto}
+.sw-gc-btn{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:6px;border:1px solid transparent;background:transparent;color:#9aa0b0;cursor:pointer;padding:0;transition:background .12s,color .12s,border-color .12s}
+.sw-gc-btn:hover{background:rgba(255,255,255,.1);color:#fff}
+.sw-gc-btn.active{background:rgba(124,92,255,.32);border-color:rgba(167,139,250,.55);color:#fff}
+
+.sw-gc-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:14px 10px;text-align:center;color:#9aa0b0;font-size:11.5px;flex:1 1 auto}
+.sw-gc-empty-btns{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}
+
+.sw-ov-strip{display:flex;flex-wrap:wrap;gap:3px;padding:5px 6px;border-top:1px solid var(--line,#2a2d3a);background:rgba(0,0,0,.22);flex:0 0 auto;align-items:center}
+.sw-ov-chip{border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.04);color:#cbd5e1;font-size:9.5px;font-weight:700;padding:3px 6px;border-radius:6px;cursor:pointer;line-height:1.15;transition:background .12s,border-color .12s,color .12s;white-space:nowrap}
+.sw-ov-chip:hover{background:rgba(255,255,255,.1);color:#fff}
+.sw-ov-chip.on{background:rgba(16,185,129,.24);border-color:rgba(52,211,153,.65);color:#ecfdf5}
+.sw-ov-chip.on-dsk{background:rgba(229,72,77,.28);border-color:rgba(248,113,113,.75);color:#fee2e2}
+.sw-ov-chip.is-clear{margin-left:auto;color:#fca5a5;border-color:rgba(248,113,113,.28)}
+.sw-ov-chip.is-clear:hover{background:rgba(239,68,68,.24);color:#fff}
+
+@media (max-width: 1180px) and (min-width: 961px){
+  .sw-obs-dock{grid-template-columns:minmax(0,1fr) minmax(190px,240px) minmax(220px,270px);gap:8px}
+}
+
 @media (max-width: 960px){
   .studio.sw-on.sw-dock-scenes .stage-wrap{overflow-y:auto !important;overflow-x:hidden !important;gap:6px !important;padding:6px 8px 64px !important}
   .studio.sw-on.sw-dock-scenes .stage-row > .program-box > .program{max-height:28vh !important;width:min(100%,calc(28vh * 16 / 9)) !important;margin:0 auto}
@@ -6364,6 +6403,9 @@ body:has(.studio.sw-on) #toasts .toast:not(.undo){pointer-events:none}
   .sw-obs-dock{display:flex;flex-direction:column;gap:8px;height:auto;flex:0 0 auto;min-height:0;padding:4px 0 8px;overflow:visible}
   .sw-obs-scenes{flex:0 0 auto}
   .sw-obs-sources{flex:0 0 auto;min-height:110px;max-height:200px}
+  .sw-obs-gfx{flex:0 0 auto;min-height:130px;max-height:240px}
+  .sw-gc-list{flex-direction:row;overflow-x:auto;overflow-y:hidden;padding:6px;-webkit-overflow-scrolling:touch}
+  .sw-gc-card{flex:0 0 185px;width:185px}
   .sw-sc-grid{display:flex;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;gap:8px;padding:8px;-webkit-overflow-scrolling:touch}
   .sw-sc-card{flex:0 0 144px;width:144px}
   .sw-sc-add{flex:0 0 98px;width:98px;min-height:108px}

@@ -650,7 +650,13 @@ export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, s
       const font = ccFontCss(st.font || c.font);
       return '<button type="button" class="cc-style ' + (c.style === id ? 'on' : '') + '" data-ccstyle="' + id + '" style="--sf:' + esc(font) + ';--sc:' + (st.color || c.color) + ';--sa:' + (st.accent || c.accent) + ';--sbg:rgba(' + rgb.join(',') + ',' + sampleA + ');"><span>Aa</span><b>' + esc(st.label) + '</b><small>' + esc(st.hint || '') + '</small></button>';
     }).join('');
-    const models = status.models && Object.keys(status.models).length ? status.models : { equilibrado: { label: 'Equilibrado (recomendado)' }, preciso: { label: 'Preciso' }, leve: { label: 'Básico' } };
+    const models = status.models && Object.keys(status.models).length ? status.models : {
+      nemotron: { label: 'Nemotron 3.5 ASR (NVIDIA · CPU)' },
+      parakeet: { label: 'Parakeet pt-BR (alta precisão)' },
+      equilibrado: { label: 'Equilibrado (leve/rápido)' },
+      preciso: { label: 'Preciso (modelo médio, mais lento)' },
+      leve: { label: 'Básico (PC fraco, menos preciso)' },
+    };
     p.innerHTML = `
       <div class="cc-panel">
         <section class="cc-card cc-main">
@@ -698,7 +704,7 @@ export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, s
           <label class="field"><span>Traduzir para</span><select class="input" id="cc-target">${opt(TARGETS, c.target)}</select></label>
           <label class="field"><span>Modo da tradução</span><select class="input" id="cc-mode" ${c.target ? '' : 'disabled'}>${opt(MODES, c.mode)}</select></label>
           <label class="field cc-delay-row"><span>Delay da tradução</span><input type="range" id="cc-trdelay" min="0" max="1.5" step="0.05" value="${c.translationDelay}"><b id="cc-trdelay-v">${Number(c.translationDelay).toFixed(1)}s</b></label>
-          <p class="hint">Tradução online (Google Translate): o texto final é enviado para o serviço de tradução. Sem internet, a legenda original continua funcionando.</p>
+          <p class="hint">Tradução desligada por padrão. Quando ativada (Google Translate), o texto final é enviado para o serviço de tradução. Sem internet, a legenda original continua funcionando.</p>
           <label class="field"><span>Palavras do programa <small>(nomes, marcas, termos — ajuda a acertar a grafia)</small></span><input class="input" id="cc-prompt" maxlength="300" placeholder="Ex.: CastDeck, Miguel Kallemback, Flamengo" value="${esc(c.prompt)}"></label>`)}
 
         ${sec('rec', 'Reconhecimento', `
@@ -903,5 +909,5 @@ export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, s
     return true;
   }
 
-  return { init, render, renderModels, toggleShow, setEngine, setShow, isOn: () => cfg().engine };
+  return { init, render, renderModels, toggleShow, setEngine, setShow, isOn: () => cfg().engine, isShow: () => !!(cfg().engine && cfg().show) };
 }

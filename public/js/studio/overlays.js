@@ -17,6 +17,7 @@ export const PLATFORMS = {
   discord: { c: '#5865f2', l: 'Discord' },
   trovo: { c: '#19d66b', l: 'Trovo' },
   rumble: { c: '#85c742', l: 'Rumble' },
+  ssn: { c: '#7c5cff', l: 'Social Ninja' },
   castdeck: { c: '#7c5cff', l: 'CastDeck' },
 };
 export const platformOf = (type) => {

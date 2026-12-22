@@ -100,6 +100,9 @@ class Output extends EventEmitter {
         '-f', 'mp4', '-y', this.file,
       ];
     }
+    if (/^srt:\/\//i.test(this.url || '')) {
+      return [...base, '-map', '0', '-c', 'copy', '-f', 'mpegts', this.url];
+    }
     return [...base, '-map', '0', '-c', 'copy', '-flvflags', 'no_duration_filesize', '-f', 'flv', this.url];
   }
 

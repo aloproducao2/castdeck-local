@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Aba "Redes": agrega chat simultâneo de YouTube, Twitch e outras plataformas,
 // com moderação detalhada, rolagem estável sem pular, duplo clique e popout destacável.
-import { SSNClient, normalizeMessage, cleanSession, normalizeServer, SSN_DEFAULT_SERVER, renderMessageHtml } from './social.js';
+import { SSNClient, normalizeMessage, parseSsnLink, normalizeServer, SSN_DEFAULT_SERVER, renderMessageHtml } from './social.js';
 import { platformOf } from './overlays.js';
 import { api, confirmDialog } from '../ui.js';
 
@@ -12,6 +12,7 @@ const KEY = 'castdeck.social';
 const DEFAULTS = {
   session: '',
   server: SSN_DEFAULT_SERVER,
+  ssnSessions: [],
   followDock: true,
   listenChat: true,
   connected: false,
@@ -55,15 +56,9 @@ const load = () => {
 function detectSocialTarget(raw) {
   const s = String(raw || '').trim();
   if (!s) return null;
-  if (/socialstream\.ninja|[?&]session=/i.test(s)) {
-    try {
-      const u = new URL(/^https?:\/\//i.test(s) ? s : `https://io.socialstream.ninja/${s.replace(/^\?/, '?')}`);
-      const sess = cleanSession(u.searchParams.get('session') || u.searchParams.get('id') || '');
-      if (sess) return { type: 'ssn', target: sess };
-    } catch {}
-    const m = s.match(/[?&](?:session|id)=([A-Za-z0-9_-]+)/i);
-    if (m) return { type: 'ssn', target: cleanSession(m[1]) };
-    return { type: 'ssn', target: s };
+  if (/socialstream\.ninja|[?&](?:session|id|room|s)=|^wss?:\/\/[^/]+\/join\//i.test(s)) {
+    const parsed = parseSsnLink(s, SSN_DEFAULT_SERVER);
+    return parsed ? { type: 'ssn', target: s } : null;
   }
   // Qualquer link de live vai como "link": o servidor descobre a rede (YouTube, Twitch, Kick, TikTok)
   // e escolhe o leitor certo — ou explica por que aquela rede precisa do Social Stream Ninja.
@@ -71,7 +66,7 @@ function detectSocialTarget(raw) {
     return { type: 'link', target: s };
   }
   // sessão do Social Stream Ninja colada sozinha (só letras/números): ex. "abc123def"
-  if (/^[A-Za-z0-9_-]{4,64}$/.test(s)) return { type: 'ssn', target: cleanSession(s) };
+  if (/^[A-Za-z0-9_-]{4,64}$/.test(s)) return { type: 'ssn', target: s };
   return null;
 }
 
@@ -578,23 +573,33 @@ export function createSocial({ getComp, toast, h, esc, $, $$, onVote }) {
   }
 
   // ---------- Gerenciamento de Fontes ----------
-  function parseSsnSession(input) {
-    const raw = String(input || '').trim();
-    if (!raw) return '';
-    try {
-      const u = new URL(/^https?:\/\//i.test(raw) ? raw : `https://io.socialstream.ninja/${raw.replace(/^\?/, '?')}`);
-      const s = u.searchParams.get('session') || u.searchParams.get('id');
-      if (s) return cleanSession(s);
-    } catch {}
-    const m = raw.match(/[?&](?:session|id)=([A-Za-z0-9_-]+)/i);
-    if (m) return cleanSession(m[1]);
-    return cleanSession(raw);
+  function ssnSourceId(session, server) {
+    const norm = normalizeServer(server || SSN_DEFAULT_SERVER);
+    return norm === SSN_DEFAULT_SERVER ? `ssn:${session}` : `ssn:${session}@${norm.replace(/^wss?:\/\//i, '')}`;
   }
 
-  function addSsnSource(input) {
-    const session = parseSsnSession(input);
-    if (!session) throw new Error('Sessão do Social Stream Ninja inválida.');
-    const id = `ssn:${session}`;
+  function persistSsnSessions() {
+    st.ssnSessions = ssnSources.map((s) => ({ session: s.target, server: s.server || SSN_DEFAULT_SERVER }));
+    save();
+  }
+
+  function formatSsnLabel(session, server, isLocal) {
+    const norm = normalizeServer(server || SSN_DEFAULT_SERVER);
+    if (norm === SSN_DEFAULT_SERVER) return `Social Ninja (${session})`;
+    try {
+      const u = new URL(norm);
+      return `Social Ninja (${session} · ${isLocal ? 'local:' + (u.port || '3000') : u.host})`;
+    } catch {
+      return `Social Ninja (${session})`;
+    }
+  }
+
+  function addSsnSource(input, opts = {}) {
+    const fallbackServer = opts.server || st.server || SSN_DEFAULT_SERVER;
+    const parsed = parseSsnLink(input, fallbackServer);
+    if (!parsed || !parsed.session) throw new Error('Sessão ou link do Social Stream Ninja inválido.');
+    const { session, server, isLocal } = parsed;
+    const id = ssnSourceId(session, server);
     const existing = ssnSources.find((x) => x.id === id);
     if (existing) return existing;
 
@@ -602,7 +607,9 @@ export function createSocial({ getComp, toast, h, esc, $, $$, onVote }) {
       id,
       type: 'ssn',
       target: session,
-      label: `Social Ninja (${session})`,
+      server,
+      isLocal,
+      label: formatSsnLabel(session, server, isLocal),
       status: 'connecting',
       error: null,
       count: 0,
@@ -618,9 +625,11 @@ export function createSocial({ getComp, toast, h, esc, $, $$, onVote }) {
       if (a === 'online' || b === 'online') {
         src.status = 'connected';
         src.error = null;
-      } else if (a === 'error' && b === 'error') {
+      } else if (a === 'error' || b === 'error') {
         src.status = 'error';
-        src.error = 'Falha ao conectar ao Social Stream Ninja.';
+        src.error = isLocal
+          ? `Relay local do Social Stream Ninja inacessível (${server}). Confirme se o app SSApp está aberto nessa porta.`
+          : `Falha ao conectar ao relay do Social Stream Ninja (${server}). Verifique internet/firewall ou se o link está correto.`;
       } else if (a === 'connecting' || a === 'reconnecting' || b === 'connecting' || b === 'reconnecting') {
         src.status = 'connecting';
       } else {
@@ -633,7 +642,7 @@ export function createSocial({ getComp, toast, h, esc, $, $$, onVote }) {
     };
 
     src.chatClient = new SSNClient({
-      server: st.server || SSN_DEFAULT_SERVER,
+      server,
       session,
       channel: 4,
       onStatus: (s) => {
@@ -656,7 +665,7 @@ export function createSocial({ getComp, toast, h, esc, $, $$, onVote }) {
     });
 
     src.dockClient = new SSNClient({
-      server: st.server || SSN_DEFAULT_SERVER,
+      server,
       session,
       channel: 2,
       onStatus: (s) => {
@@ -665,7 +674,7 @@ export function createSocial({ getComp, toast, h, esc, $, $$, onVote }) {
       },
       onMessage: (raw) => {
         if (!st.followDock) return;
-        const m = normalizeMessage(raw);
+        const m = normalizeMessage(raw, { checkTarget: true });
         if (!m) return;
         if (m.clear) return hide();
         m.sourceId = src.id;
@@ -674,6 +683,7 @@ export function createSocial({ getComp, toast, h, esc, $, $$, onVote }) {
     });
 
     ssnSources.push(src);
+    if (opts.persist !== false) persistSsnSessions();
     src.chatClient.connect();
     src.dockClient.connect();
     refreshSourcesUI();
@@ -711,7 +721,7 @@ export function createSocial({ getComp, toast, h, esc, $, $$, onVote }) {
       s.chatClient?.close();
       s.dockClient?.close();
       ssnSources.splice(ssnIdx, 1);
-      addSsnSource(s.target);
+      addSsnSource(s.target, { server: s.server });
       toast('Reconectando ao Social Stream Ninja…', 'ok');
       return;
     }
@@ -732,6 +742,7 @@ export function createSocial({ getComp, toast, h, esc, $, $$, onVote }) {
       s.chatClient?.close();
       s.dockClient?.close();
       ssnSources.splice(ssnIdx, 1);
+      persistSsnSessions();
       deleteMessagesForSource(id, 'ssn', true);
       refreshSourcesUI();
       toast('Rede desconectada', 'ok');
@@ -1417,7 +1428,7 @@ export function createSocial({ getComp, toast, h, esc, $, $$, onVote }) {
       if (/instagram\.com/i.test(s)) return 'instagram';
       if (/(^|\/\/)(x|twitter)\.com/i.test(s)) return 'x';
       if (/linkedin\.com/i.test(s)) return 'linkedin';
-      if (/socialstream\.ninja|[?&]session=/i.test(s)) return 'ssn';
+      if (/socialstream\.ninja|[?&](?:session|id|room|s)=|^wss?:\/\/[^/]+\/join\//i.test(s)) return 'ssn';
       return '';
     };
     const syncNewTargetHint = () => {
@@ -1633,6 +1644,18 @@ export function createSocial({ getComp, toast, h, esc, $, $$, onVote }) {
     applyOpts();
     connectLocalStream();
     loadSources();
+    // Restaura sessões do Social Stream Ninja salvas anteriormente (e migra formato legado st.session/st.connected)
+    const saved = Array.isArray(st.ssnSessions) ? [...st.ssnSessions] : [];
+    if (!saved.length && st.session && st.connected) {
+      saved.push({ session: st.session, server: st.server || SSN_DEFAULT_SERVER });
+    }
+    for (const item of saved) {
+      try {
+        const sess = typeof item === 'string' ? item : item?.session;
+        const srv = typeof item === 'object' ? item?.server : st.server;
+        if (sess) addSsnSource(sess, { server: srv, persist: false });
+      } catch {}
+    }
   }
 
   return {

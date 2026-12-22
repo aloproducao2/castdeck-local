@@ -54,8 +54,11 @@ const ICO_REM_SM = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" 
 const ICO_BG = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>';
 const ICO_LOCK_OPEN = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.6-1.7"/></svg>';
 const ICO_LOCK_CLOSED = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
+const ICO_PIN = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>';
+const ICO_PALETTE = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>';
+const ICO_STOP = '<svg viewBox="0 0 24 24" width="11" height="11" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>';
 
-export function createProductionScenes({ S, comp, $, toast, modal, promptDialog, confirmDialog, saveStudio, setStage, setLayout, setSolo, toggleBanner, setTakeNull, renderTiles, renderStagebar, renderLayouts, syncTally, getSwitcher, getMixer, openAddSourcePanel, getBackgroundOptions, uploadSceneBg, onChange, onSelectChange }) {
+export function createProductionScenes({ S, comp, $, toast, modal, promptDialog, confirmDialog, saveStudio, setStage, setLayout, setSolo, toggleBanner, setTakeNull, renderTiles, renderStagebar, renderLayouts, syncTally, getSwitcher, getMixer, openAddSourcePanel, getBackgroundOptions, uploadSceneBg, gfx, onChange, onSelectChange }) {
   const list = () => (S.brand.scenes ||= []);
   let renderTimer = 0;
   let applying = false; // evita que syncActive() sobrescreva a cena durante troca/edição
@@ -272,7 +275,8 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
       slots: free ? (custom ? custom.slots.slice(0, stage.length).map((s) => ({ x: s.x, y: s.y, w: s.w, h: s.h })) : defaultSlots(stage.length)) : [],
       stage,
       solo: S.solo || null,
-      banner: S.activeBanner || null,
+      banner: null,
+      bannerMode: 'keep',
     };
   }
 
@@ -580,11 +584,44 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
     toast?.(sc.muted ? `${sc.name}: áudio mutado` : `${sc.name}: áudio liberado`, 'info');
   }
 
+  function sceneBannerMode(scene) {
+    if (!scene) return 'keep';
+    if (scene.bannerMode === 'clear') return 'clear';
+    if (scene.bannerMode === 'set') {
+      return scene.banner && (S.banners || []).some((b) => b.id === scene.banner) ? 'set' : 'keep';
+    }
+    if (scene.bannerMode === 'keep') return 'keep';
+    // Compatibilidade: cenas antigas sem bannerMode só trocam GC se o banner salvo ainda existir.
+    return scene.banner && (S.banners || []).some((b) => b.id === scene.banner) ? 'set' : 'keep';
+  }
+
+  function setSceneBanner(scene, mode, bannerId = null) {
+    if (!scene) return;
+    scene.bannerMode = mode === 'clear' ? 'clear' : mode === 'set' && bannerId ? 'set' : 'keep';
+    scene.banner = scene.bannerMode === 'set' ? bannerId : null;
+    saveStudio();
+    render();
+    if (scene.bannerMode === 'set') {
+      const bn = (S.banners || []).find((b) => b.id === bannerId);
+      toast?.(`${t('GC vinculado à cena')} ${scene.name}: ${bn?.title || ''}`, 'ok');
+    } else if (scene.bannerMode === 'clear') {
+      toast?.(`${scene.name}: ${t('tirará o GC ao entrar no ar')}`, 'info');
+    } else {
+      toast?.(`${scene.name}: ${t('manterá o GC atual ao entrar no ar')}`, 'info');
+    }
+  }
+
   function syncBanner(scene) {
+    const mode = sceneBannerMode(scene);
+    if (mode === 'keep') return;
+    if (mode === 'clear') {
+      if (S.activeBanner) toggleBanner(S.activeBanner);
+      return;
+    }
     const want = scene?.banner || null;
-    if ((S.activeBanner || null) === want) return;
+    if (!want || (S.activeBanner || null) === want) return;
     if (S.activeBanner) toggleBanner(S.activeBanner);
-    if (want && (S.banners || []).some((b) => b.id === want)) toggleBanner(want);
+    if ((S.banners || []).some((b) => b.id === want)) toggleBanner(want);
   }
 
   function applyScene(scene, { preview = false, cut = false, kind, ms = 500, keepTake = false, animate = false } = {}) {
@@ -805,6 +842,7 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
       stage: [],
       solo: null,
       banner: null,
+      bannerMode: 'keep',
     };
     list().push(sc);
     S.previewSceneId = sc.id;
@@ -1674,12 +1712,22 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
     const arr = list();
     const i = arr.indexOf(sc);
     const hasUndo = (undoStacks.get(sc.id) || []).length > 0;
+    const banners = S.banners || [];
+    const gcSubmenu = [
+      { label: sceneBannerMode(sc) === 'keep' ? `✓ ${t('Manter GC atual')}` : t('Manter GC atual'), run: () => setSceneBanner(sc, 'keep') },
+      { label: sceneBannerMode(sc) === 'clear' ? `✓ ${t('Tirar GC ao entrar')}` : t('Tirar GC ao entrar'), run: () => setSceneBanner(sc, 'clear') },
+      ...(banners.length ? [{ sep: true }, ...banners.map((bn) => {
+        const linked = sceneBannerMode(sc) === 'set' && sc.banner === bn.id;
+        return { label: `${linked ? '✓ ' : ''}${bn.title}`, run: () => setSceneBanner(sc, 'set', bn.id) };
+      })] : []),
+    ];
     showCtxMenu(e.clientX, e.clientY, [
       { label: t('Enviar para Prévia'), run: () => applyScene(sc, { preview: true }) },
       { label: t('Cortar agora (PGM)'), kbd: 'Espaço', run: () => cutScene(sc) },
       { label: t('Dissolver para o ar (AUTO)'), kbd: 'T', run: () => autoScene(sc) },
       { label: sc.muted ? t('Desmutar áudio desta cena') : t('Mutar áudio desta cena'), run: () => toggleSceneMute(sc) },
       { sep: true },
+      { label: t('GC da cena'), submenu: gcSubmenu },
       { label: t('Adicionar fonte ou cena…'), run: () => addSource(sc) },
       { label: t('Fundo da cena…'), run: () => openSceneBgPicker(sc) },
       { label: t('Construtor de layout…'), run: () => editComposition(sc) },
@@ -2047,9 +2095,16 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
           : sc.isStage
             ? '<span class="sw-sc-badge stage">PALCO</span>'
             : '';
+      const bm = sceneBannerMode(sc);
+      const linkedBn = bm === 'set' ? (S.banners || []).find((b) => b.id === sc.banner) : null;
+      const gcChip = linkedBn
+        ? `<span class="sw-sc-gc-chip" title="${esc(t('GC vinculado'))}: ${esc(linkedBn.title)}"><i style="background:${esc(linkedBn.color || S.brand.color || '#7c5cff')}"></i><span>${esc(linkedBn.title)}</span></span>`
+        : bm === 'clear'
+          ? `<span class="sw-sc-gc-chip is-clear" title="${esc(t('Tirar GC ao entrar'))}">${t('GC OFF')}</span>`
+          : '';
       return `
         <div class="sw-sc-card osc-scene ${sc.isStage ? 'is-stage' : ''} ${isPgm ? 'on' : ''} ${isPvw ? 'pvw' : ''} ${sc.muted ? 'is-muted' : ''} ${previewDirtySceneId === sc.id ? 'dirty' : ''}" data-i="${i}" data-id="${esc(sc.id)}" title="${sc.isStage ? t('Cena Palco (espelho do Estúdio) · clique = Prévia · duplo clique = no ar · botão direito = menu') : t('Clique = Prévia · duplo clique = no ar · botão direito = menu')}">
-          <div class="sw-sc-cv-wrap" data-thumb-id="${esc(sc.id)}">${badge}</div>
+          <div class="sw-sc-cv-wrap" data-thumb-id="${esc(sc.id)}">${badge}${gcChip}</div>
           <div class="sw-sc-cap">
             <div class="sw-sc-info">
               <span class="sw-sc-nm">${esc(sc.name)}</span>
@@ -2093,7 +2148,8 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
           </div>
         </div>
         <div class="sw-obs-src-list">${sourcesHtml(sel)}</div>
-      </div>`;
+      </div>
+      <div class="sw-obs-pane sw-obs-gfx" id="sw-obs-gfx">${gfxPaneInnerHtml(sel)}</div>`;
 
     // Reanexa os canvas existentes (sem flicker ao trocar seleção ou fonte)
     for (const sc of arr) {
@@ -2125,6 +2181,106 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
     }
   }
 
+  function gfxPaneInnerHtml(sel) {
+    const banners = S.banners || [];
+    const onId = S.activeBanner || null;
+    const selMode = sceneBannerMode(sel);
+    const wgMod = gfx?.getWidgets?.();
+    const dskMod = gfx?.getDsk?.();
+    const ccMod = gfx?.getCaptions?.();
+    const wgItems = (wgMod?.deckItems?.() || []).filter((x) => /^(clock|weather|forecast)$/.test(x.id));
+    const wgNames = { clock: t('Relógio'), weather: t('Clima'), forecast: t('3 dias') };
+    const listHtml = banners.length
+      ? banners.map((bn) => {
+        const isOn = onId === bn.id;
+        const isPinned = !!sel && selMode === 'set' && sel.banner === bn.id;
+        return `
+          <div class="sw-gc-card ${isOn ? 'on' : ''} ${isPinned ? 'pinned' : ''}" data-gc-id="${esc(bn.id)}" role="button" tabindex="0" title="${esc(bn.title)}${bn.subtitle ? ' — ' + esc(bn.subtitle) : ''} · ${isOn ? t('Clique para tirar do ar') : t('Clique para pôr no ar')}">
+            <i class="sw-gc-bar" style="background:${esc(bn.color || S.brand.color || '#7c5cff')}"></i>
+            <div class="sw-gc-txt">
+              <strong translate="no">${esc(bn.title)}</strong>
+              ${bn.subtitle ? `<small translate="no">${esc(bn.subtitle)}</small>` : ''}
+            </div>
+            <div class="sw-gc-badges">
+              ${isOn ? `<span class="sw-gc-live">NO AR</span>` : ''}
+              ${isPinned ? `<span class="sw-gc-pin-tag">${t('VINC.')}</span>` : ''}
+            </div>
+            <div class="sw-gc-acts">
+              <button type="button" class="sw-gc-btn ${isPinned ? 'active' : ''}" data-act="gc-pin" data-gc-id="${esc(bn.id)}" title="${isPinned ? t('Desvincular da cena') : t('Vincular à cena selecionada')}" aria-label="${isPinned ? t('Desvincular da cena') : t('Vincular à cena selecionada')}">${ICO_PIN}</button>
+              <button type="button" class="sw-gc-btn" data-act="gc-edit" data-gc-id="${esc(bn.id)}" title="${t('Editar GC')}" aria-label="${t('Editar GC')}">${ICO_EDIT}</button>
+            </div>
+          </div>`;
+      }).join('')
+      : `<div class="sw-gc-empty">
+          <span>${t('Sem GCs cadastrados')}</span>
+          <div class="sw-gc-empty-btns">
+            <button type="button" class="btn sm primary" data-act="gc-new">+ ${t('Criar GC')}</button>
+            <button type="button" class="btn sm" data-act="gc-open">${ICO_PALETTE} ${t('Grafismo')}</button>
+          </div>
+        </div>`;
+    const wgChips = wgItems.map((x) => `<button type="button" class="sw-ov-chip ${x.on ? 'on' : ''}" data-act="ov-wg" data-wg-id="${esc(x.id)}" title="${x.on ? t('Tirar do PGM') : t('Pôr no PGM')}">${esc(wgNames[x.id] || x.label)}</button>`).join('');
+    const dskChips = dskMod ? [0, 1].map((i) => `<button type="button" class="sw-ov-chip ${dskMod.isOn?.(i) ? 'on-dsk' : ''}" data-act="ov-dsk" data-dsk-i="${i}" title="${t('Alternar DSK')} ${i + 1} (${t('botão direito: configurar')})">DSK ${i + 1}</button>`).join('') : '';
+    const ccOn = !!ccMod?.isShow?.();
+    const ccChip = ccMod ? `<button type="button" class="sw-ov-chip ${ccOn ? 'on' : ''}" data-act="ov-cc" title="${t('Mostrar/esconder legenda na tela')}">${t('Legenda')}</button>` : '';
+    return `
+      <div class="sw-obs-head">
+        <div class="sw-obs-title"><b>${t('GCs & Gráficos')}</b><span class="sw-obs-cnt">${banners.length}</span></div>
+        <div class="osc-scene-tools">
+          <button data-act="gc-new" class="osc-add-btn" title="${t('Banner rápido')}" aria-label="${t('Banner rápido')}">+</button>
+          <button data-act="gc-open" title="${t('Abrir painel Grafismo')}" aria-label="${t('Abrir painel Grafismo')}">${ICO_PALETTE}</button>
+          <button data-act="gc-off" class="danger" ${onId ? '' : 'disabled'} title="${onId ? t('Tirar GC do ar') : t('Nada no ar agora')}" aria-label="${t('Tirar GC do ar')}">${ICO_STOP}</button>
+        </div>
+      </div>
+      <div class="sw-gc-list">${listHtml}</div>
+      <div class="sw-ov-strip">
+        ${wgChips}${dskChips}${ccChip}
+        <button type="button" class="sw-ov-chip is-clear" data-act="ov-clear" title="${t('Limpar GCs, widgets e mensagens do ar')}">${t('Limpar ar')}</button>
+      </div>`;
+  }
+
+  function refreshGfx() {
+    const dock = $('#sw-obs-dock');
+    if (!dock || dock.hidden) return;
+    const pane = $('#sw-obs-gfx', dock);
+    if (pane) pane.innerHTML = gfxPaneInnerHtml(selectedScene());
+    for (const sc of list()) {
+      const wrap = dock.querySelector(`.sw-sc-cv-wrap[data-thumb-id="${CSS.escape(sc.id)}"]`);
+      if (!wrap) continue;
+      wrap.querySelector('.sw-sc-gc-chip')?.remove();
+      const bm = sceneBannerMode(sc);
+      const linkedBn = bm === 'set' ? (S.banners || []).find((b) => b.id === sc.banner) : null;
+      if (linkedBn) {
+        const chip = document.createElement('span');
+        chip.className = 'sw-sc-gc-chip';
+        chip.title = `${t('GC vinculado')}: ${linkedBn.title}`;
+        chip.innerHTML = `<i style="background:${esc(linkedBn.color || S.brand.color || '#7c5cff')}"></i><span>${esc(linkedBn.title)}</span>`;
+        wrap.appendChild(chip);
+      } else if (bm === 'clear') {
+        const chip = document.createElement('span');
+        chip.className = 'sw-sc-gc-chip is-clear';
+        chip.title = t('Tirar GC ao entrar');
+        chip.textContent = t('GC OFF');
+        wrap.appendChild(chip);
+      }
+    }
+  }
+
+  function openGcContextMenu(e, bn) {
+    if (!bn) return;
+    const sel = selectedScene();
+    const isOn = S.activeBanner === bn.id;
+    const isPinned = !!sel && sceneBannerMode(sel) === 'set' && sel.banner === bn.id;
+    showCtxMenu(e.clientX, e.clientY, [
+      { label: isOn ? t('Tirar do ar') : t('Colocar no ar'), run: () => { toggleBanner(bn.id); refreshGfx(); } },
+      { label: isPinned ? t('Desvincular da cena') : `${t('Vincular à cena')}${sel ? ` (${sel.name})` : ''}`, disabled: !sel, run: () => setSceneBanner(sel, isPinned ? 'keep' : 'set', bn.id) },
+      { sep: true },
+      { label: t('Editar GC'), run: () => gfx?.editBanner?.(bn.id) },
+      { label: t('Duplicar'), run: () => { gfx?.duplicateBanner?.(bn.id); refreshGfx(); } },
+      { sep: true },
+      { label: t('Apagar'), danger: true, run: () => { gfx?.deleteBanner?.(bn.id); refreshGfx(); } },
+    ]);
+  }
+
   function bind(box) {
     box.onclick = (e) => {
       const b = e.target.closest('[data-act]');
@@ -2137,6 +2293,22 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
           if (scMute) toggleSceneMute(scMute);
           return;
         }
+        if (act === 'gc-new') { e.stopPropagation(); gfx?.quickBanner?.(); return; }
+        if (act === 'gc-open') { e.stopPropagation(); gfx?.openGraphicsTab?.(); return; }
+        if (act === 'gc-off') { e.stopPropagation(); if (S.activeBanner) toggleBanner(S.activeBanner); refreshGfx(); return; }
+        if (act === 'gc-pin') {
+          e.stopPropagation();
+          if (!sel) return;
+          const id = b.dataset.gcId;
+          const pinned = sceneBannerMode(sel) === 'set' && sel.banner === id;
+          setSceneBanner(sel, pinned ? 'keep' : 'set', id);
+          return;
+        }
+        if (act === 'gc-edit') { e.stopPropagation(); gfx?.editBanner?.(b.dataset.gcId); return; }
+        if (act === 'ov-wg') { e.stopPropagation(); gfx?.getWidgets?.()?.deckToggle?.(b.dataset.wgId); refreshGfx(); return; }
+        if (act === 'ov-dsk') { e.stopPropagation(); gfx?.getDsk?.()?.toggle?.(+b.dataset.dskI, { cut: e.shiftKey }); refreshGfx(); return; }
+        if (act === 'ov-cc') { e.stopPropagation(); gfx?.getCaptions?.()?.toggleShow?.(); refreshGfx(); return; }
+        if (act === 'ov-clear') { e.stopPropagation(); gfx?.clearOverlays?.(); refreshGfx(); return; }
         if (act === 'enable-sw') {
           const sw = getSwitcher?.();
           if (sw?.setMode) sw.setMode(true);
@@ -2180,6 +2352,18 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
         }
         return;
       }
+      const gcCard = e.target.closest('.sw-gc-card');
+      if (gcCard && !e.target.closest('[data-act]')) {
+        const id = gcCard.dataset.gcId;
+        if (!id) return;
+        if (S.activeBanner === id) toggleBanner(id);
+        else {
+          if (S.activeBanner) toggleBanner(S.activeBanner);
+          toggleBanner(id);
+        }
+        refreshGfx();
+        return;
+      }
       const srcRow = e.target.closest('.osc-src');
       if (srcRow && sel && +srcRow.dataset.idx >= 0) {
         const idx = +srcRow.dataset.idx;
@@ -2199,6 +2383,22 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
       cut(+scRow.dataset.i);
     };
     box.oncontextmenu = (e) => {
+      const dskBtn = e.target.closest('[data-act="ov-dsk"]');
+      if (dskBtn) {
+        e.preventDefault();
+        e.stopPropagation();
+        gfx?.getDsk?.()?.openConfig?.(+dskBtn.dataset.dskI);
+        return;
+      }
+      const gcCard = e.target.closest('.sw-gc-card');
+      if (gcCard) {
+        const bn = (S.banners || []).find((x) => x.id === gcCard.dataset.gcId);
+        if (!bn) return;
+        e.preventDefault();
+        e.stopPropagation();
+        openGcContextMenu(e, bn);
+        return;
+      }
       const srcRow = e.target.closest('.osc-src');
       if (srcRow && +srcRow.dataset.idx >= 0) {
         const sel = selectedScene();
@@ -2297,7 +2497,6 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
       palco.slots = [];
     }
     palco.solo = S.solo || null;
-    palco.banner = S.activeBanner || null;
     const tv = thumbViews.get(palco.id);
     if (tv) tv.sig = '';
     if (palco.id === S.previewSceneId && S.switcher && S.pvwMode === 'scene') {
@@ -2335,7 +2534,7 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
     if (sc.layout === 'free' || hasNestedOrDup) {
       // Cenas posicionadas manualmente (layout livre), com itens ocultos, duplicados ou aninhados
       // NÃO devem ter stage/slots sobrescritos por mudanças externas em S.stage/S.layout.
-      sc.banner = S.activeBanner || null;
+      // Também NÃO sobrescrevemos sc.banner aqui: a vinculação de GC é explícita (botão/menu GC da cena).
       const tv = thumbViews.get(sc.id);
       if (tv) tv.sig = '';
       saveStudio();
@@ -2362,7 +2561,6 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
       sc.layout = S.layout;
     }
     sc.solo = S.solo || null;
-    sc.banner = S.activeBanner || null;
     const tv = thumbViews.get(sc.id);
     if (tv) tv.sig = '';
     if (sc.id === S.previewSceneId && S.switcher && S.pvwMode === 'scene') {
@@ -2553,5 +2751,7 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
     itemLabel,
     takePreviewScene,
     revertScene,
+    refreshGfx,
+    setSceneBanner,
   };
 }

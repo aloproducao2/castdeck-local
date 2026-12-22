@@ -26,7 +26,7 @@ const bad = (type, reason) => ({ ok: false, type, kind: 'unsupported', reason, l
 export function detectChatLink(raw) {
   const s = String(raw || '').trim();
   if (!s) return { ok: false, kind: 'empty', reason: 'empty' };
-  if (/socialstream\.ninja|[?&]session=/i.test(s)) return { ok: true, kind: 'ssn', type: 'ssn', target: s, label: 'Social Stream Ninja' };
+  if (/socialstream\.ninja|[?&](?:session|id|room|s)=|^wss?:\/\/[^/]+\/join\//i.test(s)) return { ok: true, kind: 'ssn', type: 'ssn', target: s, label: 'Social Stream Ninja' };
 
   const youtube = s.match(/(?:youtube\.com\/(?:watch\?[^#]*v=|live\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{6,})/i);
   if (youtube) return { ok: true, kind: 'youtube', type: 'youtube', target: s, videoId: youtube[1], label: 'YouTube' };

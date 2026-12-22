@@ -2884,6 +2884,42 @@ async function buildStudio() {
         return null;
       }
     },
+    gfx: {
+      quickBanner: () => gcQuick(),
+      editBanner: (id) => editBanner(id),
+      duplicateBanner: (id) => {
+        const src = S.banners.find((x) => x.id === id);
+        if (!src) return;
+        S.banners.splice(S.banners.indexOf(src) + 1, 0, { ...src, id: Math.random().toString(36).slice(2, 9), title: src.title + ' (cópia)' });
+        saveStudio();
+        renderGcBar();
+        if (tabOpen('banners')) renderBannersPanel();
+      },
+      deleteBanner: (id) => {
+        S.banners = S.banners.filter((x) => x.id !== id);
+        if (S.activeBanner === id) {
+          S.activeBanner = null;
+          clearTimeout(bannerTimer);
+          comp.hideBanner();
+        }
+        saveStudio();
+        renderGcBar();
+        if (tabOpen('banners')) renderBannersPanel();
+      },
+      openGraphicsTab: () => openSideTab('banners'),
+      getWidgets: () => widgets,
+      getDsk: () => dsk,
+      getCaptions: () => captions,
+      clearOverlays: () => {
+        if (S.activeBanner) toggleBanner(S.activeBanner);
+        widgets?.clearAir?.();
+        raffle?.clearAir?.();
+        messages?.clearAir?.();
+        sports?.clearAir?.();
+        renderGcBar();
+        toast('GCs, placar e widgets fora do ar');
+      },
+    },
     onSelectChange: () => syncTransforms(),
     onChange: () => {
       shortcutCacheAt = 0;
@@ -3969,6 +4005,7 @@ function applyDskAir({ on, sourceId, prev, ms = 0 } = {}) {
   };
   if (prev && prev !== sourceId) idle(prev);
   if (!on && sourceId) setTimeout(() => idle(sourceId), ms + 60);
+  productionScenes?.refreshGfx?.();
   renderTiles();
 }
 
@@ -9961,6 +9998,7 @@ function renderGcBar() {
     };
   $('#gc-quick', bar).onclick = gcQuick;
   dsk?.renderDeck();
+  productionScenes?.refreshGfx?.();
   tickDeck();
 }
 
@@ -11278,10 +11316,14 @@ async function startVertical({ destinationIds, record, linked = false }) {
     // o servidor é a fonte da verdade (ex.: destino que falhou de vez). A janela de 3 s evita que um status
     // enviado antes do servidor processar o último comando desfaça o que o operador acabou de ligar.
     if (S.vlive && typeof st.isRecording === 'boolean' && Date.now() - (S.vlive.changedAt || S.vlive.startedAt) > 3000) {
-      const live = !!st.isStreaming;
-      if (S.vlive.record !== st.isRecording || (!live && S.vlive.destinationIds?.length)) {
-        S.vlive.record = st.isRecording;
-        if (!live) S.vlive.destinationIds = [];
+      const outs = Array.isArray(st.outputs) ? st.outputs : [];
+      const hasRecOut = outs.some((o) => o.kind === 'record' && o.state !== 'stopped' && o.state !== 'failed');
+      const hasRtmpOut = outs.some((o) => o.kind === 'rtmp' && o.state !== 'stopped' && o.state !== 'failed');
+      const recAlive = !!st.isRecording || hasRecOut;
+      const liveAlive = !!st.isStreaming || hasRtmpOut;
+      if (S.vlive.record !== recAlive || (!liveAlive && S.vlive.destinationIds?.length)) {
+        S.vlive.record = recAlive;
+        if (!liveAlive) S.vlive.destinationIds = [];
         S.vlive.recordOnly = !S.vlive.destinationIds?.length;
         renderLiveStats();
       }
@@ -11389,10 +11431,13 @@ function setupBroadcasterEvents() {
     // janela de 3 s: um status que já estava a caminho antes do comando start-record/start-destinations
     // chegar ao servidor não pode apagar o REC/LIVE que acabou de ser ligado
     const settled = (x) => Date.now() - x.startedAt > 3000;
-    if (st.isRecording === false && S.recording && settled(S.recording)) {
+    const outs = Array.isArray(st.outputs) ? st.outputs : [];
+    const hasRecOut = outs.some((o) => o.kind === 'record' && o.state !== 'stopped' && o.state !== 'failed');
+    const hasRtmpOut = outs.some((o) => o.kind === 'rtmp' && o.state !== 'stopped' && o.state !== 'failed');
+    if (st.isRecording === false && !hasRecOut && S.recording && settled(S.recording)) {
       S.recording = null;
     }
-    if (st.isStreaming === false && S.streaming && settled(S.streaming)) {
+    if (st.isStreaming === false && !hasRtmpOut && S.streaming && settled(S.streaming)) {
       S.streaming = null;
     }
     syncLiveCompat();

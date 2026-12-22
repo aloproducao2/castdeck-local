@@ -104,7 +104,7 @@ export class CaptionService {
   }
 
   modelPath(id) {
-    const m = CAPTION_MODELS[id] || CAPTION_MODELS.equilibrado;
+    const m = CAPTION_MODELS[id] || CAPTION_MODELS.nemotron;
     return path.join(this.dir, m.file);
   }
 

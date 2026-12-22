@@ -24,6 +24,98 @@ export function normalizeServer(s) {
   return s.replace(/\/+$/, '');
 }
 
+function parseSsnLocalPort(raw) {
+  const s = String(raw ?? '').trim();
+  if (!/^\d+$/.test(s)) return null;
+  const n = parseInt(s, 10);
+  return n >= 1024 && n <= 65535 ? n : null;
+}
+
+function looksLikeServerUrl(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return false;
+  return /^(?:wss?|https?):\/\//i.test(s) || /^(?:127\.0\.0\.1|localhost|[a-z0-9.-]+\.[a-z]{2,})(?::\d{2,5})?(?:\/|$)/i.test(s);
+}
+
+// Extrai { session, server, isLocal } de qualquer formato aceito pelo Social Stream Ninja:
+//   - sessão pura ("abc123") ou multi-sala ("abc123,xyz789" → usa a primeira, como o dock.html)
+//   - link do featured/dock ("https://socialstream.ninja/featured.html?session=abc123&server=wss://...")
+//   - link com relay local do app SSApp ("?session=abc123&localserver&localserverport=3003")
+//   - link WebSocket direto ("wss://io.socialstream.ninja/join/abc123/4/3")
+//   - link REST/SSE ("https://io.socialstream.ninja/abc123" ou "/sse/abc123")
+export function parseSsnLink(input, fallbackServer = SSN_DEFAULT_SERVER) {
+  const raw = String(input || '').trim();
+  if (!raw) return null;
+  const baseServer = normalizeServer(fallbackServer || SSN_DEFAULT_SERVER);
+  const pickFirstRoom = (v) => cleanSession(String(v || '').split(',')[0]);
+
+  const isUrlLike = /^wss?:\/\//i.test(raw) || /^https?:\/\//i.test(raw) || /socialstream\.ninja/i.test(raw) || /[?&](?:session|id|s|room)=/i.test(raw);
+  if (isUrlLike) {
+    let u = null;
+    try {
+      const candidate = /^(?:wss?|https?):\/\//i.test(raw)
+        ? raw
+        : raw.startsWith('?')
+          ? `https://socialstream.ninja/${raw}`
+          : `https://${raw.replace(/^\/+/, '')}`;
+      u = new URL(candidate);
+    } catch {}
+    if (u) {
+      const p = u.searchParams;
+      let server = baseServer;
+      let isLocal = false;
+
+      // URLs WebSocket diretas (ws://.../join/SESSAO[/in[/out]]) preservam o próprio servidor
+      const joinMatch = u.pathname.match(/^\/join\/([^/?#]+)/i);
+      const isDirectWs = /^wss?:$/i.test(u.protocol);
+      if (isDirectWs) {
+        server = normalizeServer(`${u.protocol}//${u.host}`);
+        isLocal = /^(127\.0\.0\.1|localhost|\[::1\])$/i.test(u.hostname);
+      } else if (u.hostname.toLowerCase() === 'io.socialstream.ninja' && joinMatch) {
+        server = SSN_DEFAULT_SERVER;
+      }
+
+      // Parâmetros de servidor explícitos têm precedência (mesma regra do local-server-url.js do SSN)
+      const explicitServer = ['server', 'server2', 'server3']
+        .map((k) => p.get(k))
+        .find((v) => looksLikeServerUrl(v));
+      if (explicitServer) {
+        server = normalizeServer(explicitServer);
+        try {
+          const su = new URL(server);
+          isLocal = /^(127\.0\.0\.1|localhost|\[::1\])$/i.test(su.hostname);
+        } catch {}
+      } else if (p.has('localserver')) {
+        const port = parseSsnLocalPort(p.get('localserverport')) || 3000;
+        server = `ws://127.0.0.1:${port}`;
+        isLocal = true;
+      }
+
+      let session = pickFirstRoom(p.get('session') || p.get('id') || p.get('room') || p.get('s') || '');
+      if (!session && joinMatch) {
+        session = pickFirstRoom(decodeURIComponent(joinMatch[1]));
+      }
+      if (!session && /io\.socialstream\.ninja$/i.test(u.hostname)) {
+        const restMatch = u.pathname.match(/^\/(?:sse\/)?([^/?#]+)/i);
+        if (restMatch && !/^(api|dock|extension|join|sse|favicon\.ico)$/i.test(restMatch[1])) {
+          session = pickFirstRoom(decodeURIComponent(restMatch[1]));
+        }
+      }
+      if (session) return { session, server, isLocal };
+    }
+    const m = raw.match(/[?&](?:session|id|room|s)=([A-Za-z0-9_,-]+)/i);
+    if (m) {
+      const session = pickFirstRoom(m[1]);
+      if (session) return { session, server: baseServer, isLocal: /127\.0\.0\.1|localhost/i.test(baseServer) };
+    }
+    return null;
+  }
+
+  const session = pickFirstRoom(raw);
+  if (!session) return null;
+  return { session, server: baseServer, isLocal: /127\.0\.0\.1|localhost/i.test(baseServer) };
+}
+
 // Mapeamento de emoticons clássicos em texto
 const EMOTICONS = {
   ':)': '1f60a',
@@ -273,10 +365,17 @@ let seq = 0;
 //   null            → ignorar
 //   { clear: true } → limpar o destaque
 //   { id, name, text, tokens, avatar, type, color, donation, membership, event, img, ts }
-export function normalizeMessage(raw) {
+export function normalizeMessage(raw, opts = {}) {
   let d = raw;
-  if (d && typeof d === 'object' && 'overlayNinja' in d) d = d.overlayNinja;
-  if (d && typeof d === 'object' && 'content' in d && !('chatmessage' in d) && !('chatname' in d)) d = d.content;
+  const parseIfJson = (v) => {
+    if (typeof v === 'string' && v.trim().startsWith('{')) {
+      try { return JSON.parse(v); } catch { return v; }
+    }
+    return v;
+  };
+  d = parseIfJson(d);
+  if (d && typeof d === 'object' && 'overlayNinja' in d) d = parseIfJson(d.overlayNinja);
+  if (d && typeof d === 'object' && 'content' in d && !('chatmessage' in d) && !('chatname' in d)) d = parseIfJson(d.content);
   if (d && typeof d === 'object' && d.action === 'content') {
     try {
       d = d.value ? (typeof d.value === 'string' ? JSON.parse(d.value) : d.value) : false;
@@ -284,13 +383,15 @@ export function normalizeMessage(raw) {
       return null;
     }
   }
-  if (d && typeof d === 'object' && d.contents) d = d.contents;
+  if (d && typeof d === 'object' && 'contents' in d) d = parseIfJson(d.contents);
   if (d === false || d === null || d === 'false') return { clear: true };
   if (typeof d !== 'object') return null;
+  // No canal 2 (dock/featured), pacotes direcionados a outros overlays (ex.: "alerts", "cohost-overlay") não devem ir pro PGM
+  if (opts.checkTarget && d.target && d.target !== 'null' && !/^(featured|overlay|chat|dock)$/i.test(String(d.target))) return null;
   if (Array.isArray(d.tokens) && typeof d.name === 'string' && typeof d.text === 'string' && d.ts) {
     return {
       ...d,
-      id: String(d.id ?? `${d.type || 'x'}:${d.name}:${Date.now()}:${seq++}`),
+      id: String(d.id ?? d.mid ?? `${d.type || 'x'}:${d.name}:${Date.now()}:${seq++}`),
       type: d.type ? String(d.type).toLowerCase() : 'youtube',
       sourceId: d.sourceId ? String(d.sourceId) : '',
     };
@@ -305,7 +406,7 @@ export function normalizeMessage(raw) {
   const avatarUrl = d.chatimg || d.avatar || '';
   const colorRaw = d.nameColor || d.color || '';
   return {
-    id: String(d.id ?? d.messageId ?? `${d.type || 'x'}:${name}:${text.slice(0, 40)}:${Date.now()}:${seq++}`),
+    id: String(d.id ?? d.mid ?? d.messageId ?? `${d.type || 'x'}:${name}:${text.slice(0, 40)}:${Date.now()}:${seq++}`),
     name: strip(name),
     text,
     tokens,
@@ -333,10 +434,12 @@ export class SSNClient {
     this.tries = 0;
     this.closed = false;
     this.lastAt = 0;
+    this._opened = false;
   }
   connect() {
     if (!this.session) return this.onStatus('idle');
     this.closed = false;
+    this._opened = false;
     this.onStatus(this.tries ? 'reconnecting' : 'connecting');
     let ws;
     try {
@@ -347,13 +450,18 @@ export class SSNClient {
     }
     this.ws = ws;
     ws.onopen = () => {
+      if (this.ws !== ws) return;
       this.tries = 0;
+      this._opened = true;
       ws.send(JSON.stringify({ join: this.session, out: 3, in: this.channel }));
       this.onStatus('online');
     };
-    ws.onmessage = (ev) => {
-      if (!ev.data) return;
+    ws.onmessage = async (ev) => {
+      if (this.ws !== ws || !ev.data) return;
       let data = ev.data;
+      if (typeof Blob !== 'undefined' && data instanceof Blob) {
+        try { data = await data.text(); } catch { return; }
+      }
       if (typeof data === 'string') {
         try {
           data = JSON.parse(data);
@@ -369,7 +477,8 @@ export class SSNClient {
       if (this.ws !== ws) return;
       this.ws = null;
       if (!this.closed) {
-        this.onStatus('reconnecting');
+        // Se nunca abriu (ex.: relay local fechado ou bloqueado), sinaliza erro para a UI explicar em vez de ficar só "conectando"
+        this.onStatus(this._opened ? 'reconnecting' : 'error');
         this._retry();
       }
     };

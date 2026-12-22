@@ -58,7 +58,7 @@ const ICO_PIN = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" str
 const ICO_PALETTE = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>';
 const ICO_STOP = '<svg viewBox="0 0 24 24" width="11" height="11" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>';
 
-export function createProductionScenes({ S, comp, $, toast, modal, promptDialog, confirmDialog, saveStudio, setStage, setLayout, setSolo, toggleBanner, setTakeNull, renderTiles, renderStagebar, renderLayouts, syncTally, getSwitcher, getMixer, openAddSourcePanel, getBackgroundOptions, uploadSceneBg, gfx, onChange, onSelectChange }) {
+export function createProductionScenes({ S, comp, $, toast, modal, promptDialog, confirmDialog, saveStudio, setStage, setLayout, setSolo, toggleBanner, setTakeNull, renderTiles, renderStagebar, renderLayouts, syncTally, getSwitcher, getMixer, openAddSourcePanel, getBackgroundOptions, uploadSceneBg, gfx, isRebound, onChange, onSelectChange }) {
   const list = () => (S.brand.scenes ||= []);
   let renderTimer = 0;
   let applying = false; // evita que syncActive() sobrescreva a cena durante troca/edição
@@ -2642,21 +2642,28 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
     window.addEventListener('scroll', closeCtxMenu, true);
     window.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && ctxMenuEl) { closeCtxMenu(); return; }
+      if (e.defaultPrevented) return;
       if (e.target.closest?.('input, textarea, select, [contenteditable]') || document.querySelector('.modal-back')) return;
-      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'z') {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && !e.repeat && e.key.toLowerCase() === 'z') {
+        if (isRebound?.('pscene.undo')) return;
         const sc = selectedScene();
         if (sc && (undoStacks.get(sc.id) || []).length) {
           e.preventDefault();
+          e.stopPropagation();
           undoScene(sc);
         }
         return;
       }
       if (e.altKey && !e.ctrlKey && !e.metaKey && !e.repeat) {
-        const n = +e.key;
+        const m = /^Digit([1-9])$/.exec(e.code || '') || /^Numpad([1-9])$/.exec(e.code || '');
+        const n = m ? +m[1] : (/^[1-9]$/.test(e.key) ? +e.key : 0);
         if (n >= 1 && n <= 9) {
           const sc = list()[n - 1];
           if (!sc) return;
+          const aid = e.shiftKey ? 'pscene.cut.' + sc.id : 'pscene.preview.' + sc.id;
+          if (isRebound?.(aid)) return;
           e.preventDefault();
+          e.stopPropagation();
           if (e.shiftKey) cut(n - 1);
           else preview(n - 1);
         }

@@ -71,6 +71,7 @@
         <div class="pad-view-btns">
           <button type="button" class="btn sm ghost active" id="pad-win-grouped" aria-pressed="true" title="Organizar em seções/grupos reordenáveis">🗂️ Em Grupos</button>
           <button type="button" class="btn sm ghost" id="pad-win-reorder" aria-pressed="false" title="Mostrar controles para reorganizar os botões (◀ / ▶ e trocar grupo)">⇄ Reorganizar</button>
+          <button type="button" class="btn sm ghost" id="pad-win-midi" aria-pressed="false" title="Mapear botões/pads MIDI direto nos áudios">MIDI</button>
           <button type="button" class="btn sm ghost" id="pad-win-new-group" title="Criar novo grupo de samples">+ Grupo</button>
         </div>
       </div>
@@ -95,6 +96,8 @@
           <span>Atalhos 1-0 / Q-P</span>
         </label>
       </div>
+
+      <div class="pad-midi-bar pad-win-midi-bar" id="pad-win-midi-bar" hidden></div>
 
       <div class="pad-win-vol-row">
         <div class="music-volume pad-win-vol">

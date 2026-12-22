@@ -960,6 +960,21 @@ export function createAudioPanel({
       if (box) setFaderUi(box, mixer.monitorVol ?? 1);
       return;
     }
+    if (String(id).startsWith('bus:')) {
+      const b = String(id).slice(4);
+      const bus = mixer.getBus?.(b);
+      if (!bus) return;
+      const row = p.querySelector(`[data-bus-row="${CSS.escape(b)}"]`);
+      if (!row) return;
+      row.classList.toggle('muted', !!bus.mute);
+      row.querySelector(`[data-bus-mute="${CSS.escape(b)}"]`)?.classList.toggle('on', !!bus.mute);
+      const pct = Math.round((bus.level ?? 1) * 100);
+      const inp = row.querySelector(`[data-bus-level="${CSS.escape(b)}"]`);
+      if (inp && document.activeElement !== inp) inp.value = String(pct);
+      const lbl = row.querySelector(`[data-bus-pct="${CSS.escape(b)}"]`);
+      if (lbl) lbl.textContent = `${pct}%`;
+      return;
+    }
     const ch = [...p.querySelectorAll('[data-ch]')].find((el) => el.dataset.ch === id);
     if (!ch) return;
     const s = mixer.sources.get(id);

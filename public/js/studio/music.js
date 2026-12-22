@@ -4,6 +4,7 @@
 // Faixas da trilha ficam em IndexedDB (`castdeck-music`); uploads do Pad ficam em `castdeck-pad`.
 import { $, esc, icons, toast } from '../ui.js';
 import { openPadQrModal } from '../pad-qr.js';
+import { createPadMidi } from './pad-midi.js';
 
 const DB_NAME = 'castdeck-music';
 const STORE = 'tracks';
@@ -163,7 +164,9 @@ function clamp01(v) {
   return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 0;
 }
 
-export function createMusic({ studioId = 'local', mixer = null, onChange, getStudioName } = {}) {
+export function createMusic({ studioId = 'local', mixer = null, onChange, getStudioName, enableMidi = true } = {}) {
+  const tr = (s) => window.CDi18n?.t(s) ?? s;
+  const isPlayInterrupted = (err) => err?.name === 'AbortError' || /interrupted by a call to pause|removed from the document/i.test(String(err?.message || ''));
   const prefix = `${studioId}|`;
   const ls = (name) => `castdeck.music.${name}.${studioId}`;
   const tracks = [];
@@ -209,6 +212,22 @@ export function createMusic({ studioId = 'local', mixer = null, onChange, getStu
   let padRestorePromise = null;
   let padWin = null;
   let padSearch = '';
+  let padMidiMode = false;
+  let padMidiOverwrite = false;
+  const padMidi = enableMidi
+    ? createPadMidi({
+        onTrigger: (id) => { void playPad(id); },
+        toast,
+        shouldTrigger: () => true,
+        getSampleName: (id) => padSamples.find((x) => x.id === id)?.name || id,
+      })
+    : null;
+  padMidi?.autoStart?.();
+  padMidi?.subscribe?.(() => {
+    if (!panel || viewMode !== 'pad') return;
+    renderPadMidiBar(panel);
+    renderPadGrid(panel);
+  });
   let padCategory = localStorage.getItem(ls('pad.cat')) || 'all';
   let padVolume = (() => {
     const raw = localStorage.getItem(ls('pad.volume'));
@@ -1256,7 +1275,9 @@ export function createMusic({ studioId = 'local', mixer = null, onChange, getStu
         startedAt: performance.now(),
         duration: sample.duration || 0,
       };
+      let stopped = false;
       const cleanup = () => {
+        stopped = true;
         activeVideoOverlays.delete(playId);
         activePadPlays.delete(playId);
         try { vid.onended = null; vid.pause(); vid.removeAttribute('src'); vid.load(); } catch {}
@@ -1279,7 +1300,7 @@ export function createMusic({ studioId = 'local', mixer = null, onChange, getStu
         },
         get paused() { return vstate.paused; },
         pause: () => { try { vid.pause(); vstate.paused = true; } catch {} },
-        resume: () => { try { vid.play(); vstate.paused = false; } catch {} },
+        resume: () => { try { vstate.paused = false; vid.play()?.catch?.((err) => { if (!stopped && !isPlayInterrupted(err)) console.warn('[pad overlay resume]', err); }); } catch {} },
         setGain: (v) => { try { if (!mediaNode) vid.volume = clamp01(v); } catch {} },
         stop: cleanup,
       };
@@ -1322,27 +1343,32 @@ export function createMusic({ studioId = 'local', mixer = null, onChange, getStu
           if (panel && viewMode === 'pad') paint();
           emitPadState();
         };
+        if (stopped) return;
         await vid.play();
+        if (stopped) return;
         // seek inicial (clicar na barra de um padrão parado começa naquele ponto)
         if (startAt > 0) {
           await new Promise((res) => {
-            if (vid.readyState >= 1) return res();
+            if (stopped || vid.readyState >= 1) return res();
             vid.addEventListener('loadedmetadata', res, { once: true });
             setTimeout(res, 2500);
           });
+          if (stopped) return;
           try {
             const lim = Number.isFinite(vid.duration) && vid.duration > 0 ? Math.max(0, vid.duration - 0.05) : startAt;
             vid.currentTime = Math.min(startAt, lim);
           } catch {}
         }
+        if (stopped) return;
         syncAmbientDucking();
         startPadTick();
         if (panel && viewMode === 'pad') paint();
         emitPadState();
       } catch (e) {
+        const wasStopped = stopped || isPlayInterrupted(e);
         cleanup();
         syncAmbientDucking();
-        toast(`Erro ao reproduzir overlay "${sample.name}": ${e.message}`, 'err');
+        if (!wasStopped) toast(`Erro ao reproduzir overlay "${sample.name}": ${e.message}`, 'err');
         emitPadState();
       }
       return;
@@ -1430,7 +1456,7 @@ export function createMusic({ studioId = 'local', mixer = null, onChange, getStu
           },
           get paused() { return astate.paused; },
           pause: () => { try { el.pause(); astate.paused = true; } catch {} },
-          resume: () => { try { el.play(); astate.paused = false; } catch {} },
+          resume: () => { try { astate.paused = false; el.play()?.catch?.((err) => { if (!isPlayInterrupted(err)) console.warn('[pad audio resume]', err); }); } catch {} },
           setGain: (v) => { try { el.volume = clamp01(v); } catch {} },
           stop: () => {
             try { el.onended = null; el.pause(); el.currentTime = 0; } catch {}
@@ -2025,6 +2051,54 @@ export function createMusic({ studioId = 'local', mixer = null, onChange, getStu
     }
   }
 
+  function renderPadMidiBar(root) {
+    const bar = root.querySelector('#pad-midi-bar');
+    const toggleBtn = root.querySelector('#music-pad-midi');
+    const st = padMidi?.status?.();
+    if (toggleBtn && st) {
+      toggleBtn.classList.toggle('on', padMidiMode);
+      toggleBtn.setAttribute('aria-pressed', String(padMidiMode));
+      toggleBtn.textContent = st.mappedCount ? `MIDI ${st.mappedCount}` : 'MIDI';
+    }
+    if (!bar) return;
+    bar.hidden = !padMidiMode || !padMidi;
+    if (bar.hidden || !st) return;
+
+    if (st.auto) {
+      const curName = padSamples.find((x) => x.id === st.auto.currentId)?.name || st.auto.currentId;
+      bar.innerHTML = `<div class="pad-midi-run">
+        <span class="pad-midi-step">${st.auto.idx + 1}/${st.auto.total}</span>
+        <b class="grow">${esc(curName)}</b>
+        <span class="pad-midi-cue">${esc(tr('Aperte um pad…'))}</span>
+        <button type="button" class="btn sm ghost" id="pm-prev" ${st.auto.idx === 0 ? 'disabled' : ''}>←</button>
+        <button type="button" class="btn sm ghost" id="pm-skip">${esc(tr('Pular'))} →</button>
+        <button type="button" class="btn sm" id="pm-done">${esc(tr('Concluir'))}</button>
+      </div>`;
+      bar.querySelector('#pm-prev').onclick = () => padMidi.stepAutoFill(-1);
+      bar.querySelector('#pm-skip').onclick = () => padMidi.stepAutoFill(1);
+      bar.querySelector('#pm-done').onclick = () => padMidi.stopAutoFill();
+      return;
+    }
+
+    const vis = filteredPadSamples();
+    bar.innerHTML = `<div class="pad-midi-row">
+      <button type="button" class="btn sm ${st.active && st.inputs.length ? 'pad-midi-ok' : 'primary'}" id="pm-conn" title="${esc(tr('Ativar ou reconectar controlador USB MIDI'))}">${st.active ? (st.inputs.length ? `● ${st.inputs.length}` : esc(tr('Sem USB'))) : esc(tr('Ativar'))}</button>
+      <button type="button" class="btn sm" id="pm-auto" ${vis.length ? '' : 'disabled'} title="${esc(tr('Guiar pelos áudios visíveis: aperte um pad por som'))}">${esc(tr('Auto-mapear'))} (${vis.length})</button>
+      <button type="button" class="btn sm ghost" id="pm-ch1" ${vis.length ? '' : 'disabled'} title="${esc(tr('Preencher os áudios visíveis com Notas sequenciais em CH 1 (36+)'))}">${esc(tr('CH 1'))}</button>
+      <button type="button" class="btn sm ghost" id="pm-clear" ${st.mappedCount ? '' : 'disabled'} title="${esc(tr('Limpar mapeamentos MIDI dos áudios visíveis'))}">${esc(tr('Limpar'))}</button>
+    </div>
+    <div class="pad-midi-hint">
+      <label class="pad-midi-chk"><input type="checkbox" id="pm-over" ${padMidiOverwrite ? 'checked' : ''}><span>${esc(tr('Substituir'))}</span></label>
+      <span class="grow">${esc(st.learnId ? tr('Aperte um botão/pad no controlador…') : tr('Clique num áudio para aprender'))}</span>
+      ${st.lastSignal ? `<small>${esc(st.lastSignal)}</small>` : ''}
+    </div>`;
+    bar.querySelector('#pm-conn').onclick = () => padMidi.enable();
+    bar.querySelector('#pm-over').onchange = (e) => { padMidiOverwrite = !!e.target.checked; };
+    bar.querySelector('#pm-auto').onclick = () => padMidi.startAutoFill(vis.map((x) => x.id), { overwrite: padMidiOverwrite });
+    bar.querySelector('#pm-ch1').onclick = () => padMidi.fillSequentialCh1(vis.map((x) => x.id), { overwrite: padMidiOverwrite });
+    bar.querySelector('#pm-clear').onclick = () => padMidi.clearMany(vis.map((x) => x.id));
+  }
+
   function renderPadGrid(root) {
     const grid = root.querySelector('#pad-mini-grid');
     if (!grid) return;
@@ -2034,13 +2108,20 @@ export function createMusic({ studioId = 'local', mixer = null, onChange, getStu
       return;
     }
     const active = getPadSnapshot().activeSamples;
+    const midiSt = padMidi?.status?.();
+    const learnId = padMidiMode ? midiSt?.learnId : null;
     grid.innerHTML = list
       .map((s) => {
         const st = active[s.id];
         const isVid = s.kind === 'video';
         const mode = PAD_OVERLAY_MODES.includes(s.overlayMode) ? s.overlayMode : 'once';
-        return `<div class="pad-mini-tile pad-c-${esc(s.color || 'blue')} ${isVid ? 'is-video' : ''} ${st ? 'playing' : ''}" data-pad-id="${esc(s.id)}" draggable="true" title="${esc(s.name)} — clique para ${isVid ? 'disparar overlay' : 'tocar'} ou arraste para reordenar">
+        const mm = padMidi?.getMapping?.(s.id);
+        const isLearning = learnId === s.id;
+        const mLabel = mm ? padMidi.describeShort(mm) : '';
+        return `<div class="pad-mini-tile pad-c-${esc(s.color || 'blue')} ${isVid ? 'is-video' : ''} ${st ? 'playing' : ''} ${isLearning ? 'is-learning' : ''}" data-pad-id="${esc(s.id)}" draggable="${padMidiMode ? 'false' : 'true'}" title="${esc(s.name)}${mm ? ` · MIDI ${esc(padMidi.describe(mm))}` : ''} — ${padMidiMode ? esc(tr('clique para mapear no MIDI')) : `clique para ${isVid ? 'disparar overlay' : 'tocar'} ou arraste para reordenar`}">
           <button type="button" class="pad-mini-trigger" data-pad-play="${esc(s.id)}">
+            ${mLabel ? `<span class="pad-midi-badge" ${padMidiMode ? `data-pad-midi-clr="${esc(s.id)}" title="${esc(tr('Clique para desvincular MIDI'))}"` : `title="MIDI: ${esc(padMidi.describe(mm))}"`}>${esc(mLabel)}${padMidiMode ? ' ×' : ''}</span>` : (padMidiMode && !isLearning ? `<span class="pad-midi-badge empty">+MIDI</span>` : '')}
+            ${isLearning ? `<span class="pad-midi-badge learning">${esc(tr('Aguardando…'))}</span>` : ''}
             ${isVid ? `<span class="pad-mini-thumb">${s.thumb ? `<img src="${esc(s.thumb)}" alt="">` : '<span class="pad-mini-vid-ico">🎞️</span>'}</span>` : ''}
             <span class="pad-mini-name">${s.fav ? '★ ' : ''}${isVid ? '🎞️ ' : ''}${esc(s.name)}</span>
             <small class="pad-mini-dur">${st && st.duration ? `${fmtPadClock(st.elapsed)} / -${fmtPadClock(st.remaining)}` : s.duration ? `${fmtDur(s.duration)}${isVid ? ` · ${PAD_OVERLAY_LABEL[mode]}` : ''}` : isVid ? `VID · ${PAD_OVERLAY_LABEL[mode]}` : 'MP3'}</small>
@@ -2056,9 +2137,25 @@ export function createMusic({ studioId = 'local', mixer = null, onChange, getStu
       })
       .join('');
 
-    grid.querySelectorAll('[data-pad-play]').forEach((b) => {
-      b.onclick = () => playPad(b.dataset.padPlay);
+    grid.querySelectorAll('[data-pad-midi-clr]').forEach((b) => {
+      b.onclick = (e) => {
+        e.stopPropagation();
+        padMidi?.clearSample(b.dataset.padMidiClr);
+      };
     });
+    grid.querySelectorAll('[data-pad-play]').forEach((b) => {
+      b.onclick = () => {
+        if (padMidiMode && padMidi) {
+          void padMidi.startLearn(b.dataset.padPlay);
+          return;
+        }
+        playPad(b.dataset.padPlay);
+      };
+    });
+    if (learnId) {
+      const escSel = (id) => (globalThis.CSS?.escape ? CSS.escape(id) : String(id).replace(/["\\]/g, '\\$&'));
+      grid.querySelector(`[data-pad-id="${escSel(learnId)}"]`)?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+    }
     grid.querySelectorAll('[data-pad-seek]').forEach((el) => bindPadSeek(el, el.dataset.padSeek));
     grid.querySelectorAll('[data-pad-mode]').forEach((b) => {
       b.onclick = (e) => {
@@ -2073,7 +2170,7 @@ export function createMusic({ studioId = 'local', mixer = null, onChange, getStu
     grid.querySelectorAll('[data-pad-vsend]').forEach((b) => {
       b.onclick = (e) => {
         e.stopPropagation();
-        const item = padSamples.find((x) => x.id === b.dataset.padVsSend);
+        const item = padSamples.find((x) => x.id === b.dataset.padVsend);
         if (item) updatePadMeta(item.id, { vSend: item.vSend === false });
       };
     });
@@ -2146,6 +2243,7 @@ export function createMusic({ studioId = 'local', mixer = null, onChange, getStu
         <div class="music-head">
           <div><b>🎛️ Pad de Efeitos</b><small>Painel interno · disparo instantâneo</small></div>
           <div class="music-head-acts">
+            ${padMidi ? `<button type="button" class="btn sm ghost ${padMidiMode ? 'on' : ''}" id="music-pad-midi" aria-pressed="${padMidiMode}" title="${esc(tr('Mapear botões/pads MIDI direto nos áudios do Pad'))}">${padMidi.status().mappedCount ? `MIDI ${padMidi.status().mappedCount}` : 'MIDI'}</button>` : ''}
             <button type="button" class="btn sm ghost" id="music-pad-qr" title="QR Code para controlar o Pad pelo celular">📱 QR</button>
             <button type="button" class="btn sm ghost" id="music-open-pad" title="Abrir a janela separada do Pad externo">↗ Pad externo</button>
           </div>
@@ -2177,6 +2275,7 @@ export function createMusic({ studioId = 'local', mixer = null, onChange, getStu
           <label class="pad-mini-chk" title="Sobrepor vários sons ao mesmo tempo (estilo MyInstants) em vez de cortar o anterior"><input type="checkbox" id="pad-overlap" ${padOverlap ? 'checked' : ''}><span>Sobrepor</span></label>
           <label class="pad-mini-chk" title="Abaixa a Trilha Sonora automaticamente enquanto o efeito toca"><input type="checkbox" id="pad-duck" ${padDucking ? 'checked' : ''}><span>Ducking</span></label>
         </div>
+        <div class="pad-midi-bar" id="pad-midi-bar" hidden></div>
         <div class="music-volume">
           <span>Pad</span>
           <button type="button" class="btn sm ghost icon pad-mute-btn ${padMuted ? 'on danger' : ''}" id="pad-mute" aria-pressed="${padMuted}" title="${padMuted ? 'Reativar som do Pad' : 'Silenciar Pad'}">${padMuted ? icons.volumeOff : icons.volume}</button>
@@ -2207,6 +2306,13 @@ export function createMusic({ studioId = 'local', mixer = null, onChange, getStu
 
       panel.querySelectorAll('[data-music-view]').forEach((b) => {
         b.onclick = () => setViewMode(b.dataset.musicView);
+      });
+      $('#music-pad-midi', panel)?.addEventListener('click', () => {
+        padMidiMode = !padMidiMode;
+        if (!padMidiMode) padMidi?.stopLearn?.();
+        else if (padMidi && !padMidi.status().active) void padMidi.enable({ silent: true });
+        renderPadMidiBar(panel);
+        renderPadGrid(panel);
       });
       $('#music-pad-qr', panel)?.addEventListener('click', () => openPadQrModal({ studioId, doc: panel.ownerDocument }));
       $('#music-open-pad', panel)?.addEventListener('click', openPadWindow);
@@ -2256,6 +2362,7 @@ export function createMusic({ studioId = 'local', mixer = null, onChange, getStu
           addPadFiles(e.dataTransfer.files, { category: destCat });
         }
       };
+      renderPadMidiBar(panel);
       renderPadGrid(panel);
       return;
     }
@@ -2605,6 +2712,7 @@ export function createMusic({ studioId = 'local', mixer = null, onChange, getStu
     get audio() { return audio; },
     get padGroups() { return padGroups.map((g) => ({ ...g })); },
     get padSamples() { return padSamples.map(({ id, name, category, color, fav, builtin, duration }) => ({ id, name, category, color, fav, builtin, duration })); },
+    padMidi,
     pauseAll: () => { pause(); stopAllPads(); },
   };
 

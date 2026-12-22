@@ -162,7 +162,7 @@ export function createAutoFrame({ S, comp, mixer, addVideoSource, setStage, save
     return null;
   }
   function onDigit(e) {
-    if (mvMounts > 0) return; // o multiviewer aberto tem o próprio mapa de atalhos
+    if (e.defaultPrevented || mvMounts > 0 || S.switcher) return; // no modo Mesa, 1–9 pertencem à prévia/corte da mesa
     if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.repeat) return;
     if (e.target?.closest?.('input, textarea, select, [contenteditable="true"]') || document.querySelector('.modal-back')) return;
     const k = /^[1-9]$/.test(e.key) ? e.key : (/^Numpad([1-9])$/.exec(e.code || '') || [])[1];
@@ -170,6 +170,7 @@ export function createAutoFrame({ S, comp, mixer, addVideoSource, setStage, save
     const id = keyTarget(k);
     if (!id) return;
     e.preventDefault();
+    e.stopPropagation();
     onShortcut?.(id);
   }
   window.addEventListener('keydown', onDigit);

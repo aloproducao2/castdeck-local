@@ -1013,7 +1013,7 @@ async function buildStudio() {
   // Shift+P abre o projetor (fora de campos de texto), como atalho de operação ao vivo
   if (CAN_SHARE_SCREEN)
     document.addEventListener('keydown', (e) => {
-      if (e.key !== 'P' || !e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('input, textarea, select, [contenteditable]') || document.querySelector('.modal-back')) return;
+      if (e.defaultPrevented || e.repeat || e.key !== 'P' || !e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('input, textarea, select, [contenteditable]') || document.querySelector('.modal-back')) return;
       e.preventDefault();
       projectors.openDialog('pgm');
     });
@@ -1048,6 +1048,7 @@ async function buildStudio() {
 
   document.addEventListener('keydown', (e) => {
     if (IS_MOBILE || S.system?.platform === 'android') return;
+    if (e.defaultPrevented || e.repeat) return;
     if (e.key === 'R' && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !e.target.closest?.('input, textarea, select, [contenteditable]') && !document.querySelector('.modal-back')) {
       e.preventDefault();
       openReplayConsole();
@@ -1180,6 +1181,7 @@ async function buildStudio() {
       productionScenes?.renderDock?.();
       syncTransforms();
     },
+    isRebound: (id) => isShortcutRebound(id),
   });
   switcher.mount();
   applySideForMode(!!S.switcher);
@@ -1696,6 +1698,8 @@ async function buildStudio() {
       aliases: opts.aliases || '',
       active: !!opts.active,
       disabled: !!opts.disabled,
+      continuous: !!opts.continuous,
+      getValue: typeof opts.getValue === 'function' ? opts.getValue : null,
       run,
     });
     const customLayouts = (S.brand.customLayouts || []).map((c) => ({ id: c.id, label: c.label, custom: true }));
@@ -1710,7 +1714,7 @@ async function buildStudio() {
       switcher.setMode(true);
     }, { active: !!S.switcher, aliases: 'switcher mesa corte pgm programa' });
     if (switcher) {
-      add('pgm.cut', 'pgm', 'CORTE', S.switcher ? 'manda a prévia para o programa' : 'ative o Modo Mesa para usar', () => switcher.take('cut'), { key: 'Espaço', disabled: !S.switcher, aliases: 'cut corte seco pgm programa' });
+      add('pgm.cut', 'pgm', 'CORTE', S.switcher ? 'manda a prévia para o programa' : 'ative o Modo Mesa para usar', () => switcher.take('cut'), { key: 'Space', disabled: !S.switcher, aliases: 'cut corte seco pgm programa' });
       add('pgm.auto', 'pgm', 'AUTO', S.switcher ? 'transição suave da prévia para o programa' : 'ative o Modo Mesa para usar', () => switcher.take('mix'), { key: 'T', disabled: !S.switcher, aliases: 'auto dissolver transicao pgm' });
       add('pgm.ftb', 'pgm', S.ftb ? 'Voltar do FTB' : 'Fade to black', S.switcher ? 'escurece ou volta o programa' : 'ative o Modo Mesa para usar', () => switcher.setBlack(!S.ftb), { active: !!S.ftb, disabled: !S.switcher, aliases: 'ftb black preto tela pgm' });
     }
@@ -1852,6 +1856,93 @@ async function buildStudio() {
     add('xf.dup', 'transform', 'Duplicar fonte na cena', 'cria cópia independente na cena', () => { if (hasSlot) { productionScenes?.pushUndo?.(slotSc); productionScenes?.duplicateSource?.(slotSc, slotIdx); } }, { disabled: !hasSlot, aliases: 'duplicar copiar fonte camada cena' });
     add('xf.remove', 'transform', 'Remover fonte da cena', 'tira a camada selecionada da cena', () => { if (hasSlot) { productionScenes?.pushUndo?.(slotSc); productionScenes?.removeSourceAt?.(slotSc, slotIdx); } }, { disabled: !hasSlot, aliases: 'remover apagar excluir fonte camada cena' });
 
+    // ---- Áudio / Mixer (faders contínuos MIDI CC 0–127 + botões de mudo/PGM/monitor/solo) ----
+    const audioLabelFor = (id) => {
+      if (id === 'host:mic') return S.local?.name || 'Microfone (Host)';
+      if (id === 'music:ambient') return 'Trilha sonora';
+      if (id === 'pad:sfx') return 'Pad / Efeitos';
+      const aux = (S.local?.audioSources || []).find((a) => a.id === id);
+      if (aux?.name) return aux.name;
+      if (id === 'dsk:1') return 'DSK 1 (página)';
+      if (id === 'dsk:2') return 'DSK 2 (página)';
+      const srcId = id.endsWith(':audio') ? id.slice(0, -6) : id;
+      const src = S.sources.get(srcId);
+      return src?.label || src?.name || id;
+    };
+    const normVol = (meta) => Math.max(0, Math.min(1, Number(meta?.norm ?? meta?.value ?? 0)));
+    if (mixer) {
+      add('audio.master.vol', 'audio', 'Volume Master', 'fader contínuo do programa (CC 0–127)', (meta) => {
+        if (meta && meta.continuous) mixer.setMaster(normVol(meta));
+      }, { continuous: true, getValue: () => Math.max(0, Math.min(1, Number(mixer.master ?? 1))), aliases: 'audio volume master fader programa som' });
+      add('audio.master.mute', 'audio', mixer.masterMuted ? 'Desmutar Master' : 'Mutar Master', 'liga/desliga o áudio do programa', () => mixer.setMasterMuted(!mixer.masterMuted), {
+        active: !!mixer.masterMuted, aliases: 'audio mudo mute master programa silencio',
+      });
+      add('audio.dim', 'audio', mixer.dim ? 'Desativar DIM' : 'DIM (abaixar áudio)', 'reduz temporariamente o volume do master', () => mixer.setDim(!mixer.dim), {
+        active: !!mixer.dim, aliases: 'audio dim abaixar reduzir volume master',
+      });
+      add('audio.monitor.vol', 'audio', 'Volume Monitor / Fone', 'fader contínuo do fone do operador (CC 0–127)', (meta) => {
+        if (meta && meta.continuous) mixer.setMonitorVolume(normVol(meta));
+      }, { continuous: true, getValue: () => Math.max(0, Math.min(1, Number(mixer.monitorVol ?? 1))), aliases: 'audio volume monitor fone retorno headphone' });
+      add('audio.monitor.listen', 'audio', mixer.listenProgram ? 'Ouvir Retorno' : 'Ouvir PGM no fone', 'alterna monitoração entre PGM e retorno', () => mixer.setListenProgram(!mixer.listenProgram), {
+        active: !!mixer.listenProgram, aliases: 'audio monitor fone pgm retorno',
+      });
+      if (music) {
+        add('audio.music.vol', 'audio', 'Volume · Trilha sonora', 'fader contínuo da trilha (CC 0–127)', (meta) => {
+          if (meta && meta.continuous) music.setVolume?.(normVol(meta));
+        }, { continuous: true, getValue: () => Math.max(0, Math.min(1, Number(music.volume ?? 0.5))), aliases: 'audio volume trilha musica bgm fader' });
+        add('audio.music.mute', 'audio', music.muted ? 'Desmutar Trilha' : 'Mutar Trilha', 'liga/desliga o áudio da trilha sonora', () => music.setMuted?.(!music.muted), {
+          active: !!music.muted, aliases: 'audio mudo mute trilha musica bgm',
+        });
+        const padSnap = music.getPadSnapshot?.();
+        add('audio.pad.vol', 'audio', 'Volume · Pad de efeitos', 'fader contínuo do pad/vinhetas (CC 0–127)', (meta) => {
+          if (meta && meta.continuous) music.setPadVolume?.(normVol(meta));
+        }, { continuous: true, getValue: () => Math.max(0, Math.min(1, Number(padSnap?.volume ?? 1))), aliases: 'audio volume pad sfx vinheta efeitos fader' });
+        add('audio.pad.mute', 'audio', padSnap?.muted ? 'Desmutar Pad' : 'Mutar Pad', 'liga/desliga o áudio do pad de efeitos', () => music.setPadMuted?.(!padSnap?.muted), {
+          active: !!padSnap?.muted, aliases: 'audio mudo mute pad sfx vinheta',
+        });
+      }
+      for (const [id, ch] of mixer.sources) {
+        const lbl = audioLabelFor(id);
+        if (id !== 'music:ambient' && id !== 'pad:sfx') {
+          add('audio.ch.vol.' + id, 'audio', 'Volume · ' + lbl, 'fader contínuo do canal (CC 0–127)', (meta) => {
+            if (meta && meta.continuous) mixer.setVolume(id, normVol(meta));
+          }, { continuous: true, getValue: () => Math.max(0, Math.min(1, Number(mixer.sources.get(id)?.volume ?? 1))), aliases: 'audio volume fader canal ' + lbl + ' ' + id });
+          add('audio.ch.mute.' + id, 'audio', 'Mudo · ' + lbl, ch.muted ? 'canal mutado — clique/pressione para abrir' : 'mutar canal no mixer', () => {
+            const cur = mixer.sources.get(id);
+            if (cur) mixer.setMuted(id, !cur.muted);
+          }, { active: !!ch.muted, aliases: 'audio mudo mute canal ' + lbl + ' ' + id });
+        }
+        add('audio.ch.pgm.' + id, 'audio', 'PGM · ' + lbl, 'enviar/tirar canal do programa', () => {
+          const cur = mixer.sources.get(id);
+          if (!cur) return;
+          const on = (cur.pgmGain?.gain?.value ?? 0) > 0.01;
+          mixer.setProgram(id, !on, { save: true });
+        }, { active: (ch.pgmGain?.gain?.value ?? 0) > 0.01, aliases: 'audio pgm programa canal ' + lbl + ' ' + id });
+        add('audio.ch.mon.' + id, 'audio', 'Monitor · ' + lbl, 'enviar/tirar canal do fone', () => {
+          const cur = mixer.sources.get(id);
+          if (!cur) return;
+          const on = (cur.monGain?.gain?.value ?? 0) > 0.01;
+          mixer.setMonitor(id, !on, { save: true });
+        }, { active: (ch.monGain?.gain?.value ?? 0) > 0.01, aliases: 'audio monitor fone canal ' + lbl + ' ' + id });
+        add('audio.ch.solo.' + id, 'audio', 'Solo (PFL) · ' + lbl, 'ouvir somente este canal no fone', () => mixer.toggleSolo(id), {
+          active: !!ch.solo, aliases: 'audio solo pfl fone canal ' + lbl + ' ' + id,
+        });
+      }
+      if (S.brand?.audioAdvanced && Array.isArray(AUDIO_BUS_IDS)) {
+        for (const b of AUDIO_BUS_IDS) {
+          const bus = mixer.getBus?.(b);
+          if (!bus) continue;
+          add('audio.bus.vol.' + b, 'audio', 'Volume · Bus ' + b, 'fader contínuo do bus auxiliar (CC 0–127)', (meta) => {
+            if (meta && meta.continuous) mixer.setBusLevel(b, normVol(meta));
+          }, { continuous: true, getValue: () => Math.max(0, Math.min(1, Number(mixer.getBus?.(b)?.level ?? 1))), aliases: 'audio volume bus auxiliar ' + b });
+          add('audio.bus.mute.' + b, 'audio', 'Mudo · Bus ' + b, 'mutar/desmutar bus auxiliar', () => {
+            const cur = mixer.getBus?.(b);
+            if (cur) mixer.setBusMute(b, !cur.mute);
+          }, { active: !!bus.mute, aliases: 'audio mudo mute bus auxiliar ' + b });
+        }
+      }
+    }
+
     // ---- MIDI global ----
     add('midi.open', 'midi', 'Configurar controle MIDI', 'mapear pads, botões e faders MIDI', () => midiCtrl?.open?.(), { aliases: 'midi controlador usb pad botao fader knob aprender learn' });
 
@@ -1861,11 +1952,11 @@ async function buildStudio() {
     return out;
   }
 
-  function runShortcut(id) {
+  function runShortcut(id, meta) {
     const acao = shortcutActions().find((a) => a.id === String(id));
-    if (!acao) { toast?.('Atalho não encontrado: ' + id, 'warn'); return false; }
-    if (acao.disabled) { toast?.('Atalho indisponível agora.', 'warn'); return false; }
-    try { acao.run(); shortcutCacheAt = 0; return true; } catch (e) { console.warn('[shortcut]', e); toast?.('Falha ao executar atalho: ' + (e?.message || e), 'err'); return false; }
+    if (!acao) { if (!meta?.continuous) toast?.('Atalho não encontrado: ' + id, 'warn'); return false; }
+    if (acao.disabled) { if (!meta?.continuous) toast?.('Atalho indisponível agora.', 'warn'); return false; }
+    try { acao.run(meta); if (!meta?.continuous) shortcutCacheAt = 0; return true; } catch (e) { console.warn('[shortcut]', e); if (!meta?.continuous) toast?.('Falha ao executar atalho: ' + (e?.message || e), 'err'); return false; }
   }
 
   // Ações determinísticas usadas pela API: garantem o modo PGM antes de cortar.
@@ -2053,11 +2144,61 @@ async function buildStudio() {
   let hotkeyMap = (() => {
     try {
       const raw = JSON.parse(localStorage.getItem(HOTKEY_STORE) || '{}');
-      return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+      // Remove tokens duplicados herdados de versões antigas (ex.: duas ações na mesma tecla)
+      const seen = new Set();
+      const clean = {};
+      for (const [k, v] of Object.entries(raw)) {
+        const tok = String(v || '').trim();
+        if (!tok || seen.has(tok)) continue;
+        seen.add(tok);
+        clean[k] = tok;
+      }
+      return clean;
     } catch { return {}; }
   })();
+  const isShortcutRebound = (id) => Boolean(hotkeyMap[id]);
   const saveHotkeys = () => { try { localStorage.setItem(HOTKEY_STORE, JSON.stringify(hotkeyMap)); } catch { } };
-  const hotkeyPretty = (token) => String(token || '').replace(/\+/g, ' + ').replace(/^Key/, '').replace(/^Digit/, '').replace(/^Numpad/, 'Num ');
+  const hotkeyPretty = (token) => String(token || '')
+    .replace(/^Space$/, 'Espaço')
+    .replace(/\+Space$/g, '+Espaço')
+    .replace(/\+/g, ' + ')
+    .replace(/^Key/, '')
+    .replace(/^Digit/, '')
+    .replace(/^Numpad/, 'Num ');
+  const FIXED_SYSTEM_KEYS = {
+    'Enter': 'CORTE (mesa)',
+    'Ctrl+K': 'Busca rápida',
+    'Shift+P': 'Projetor',
+    'Shift+R': 'Replay & VAR',
+    'F8': 'Replay 5s',
+    'F9': 'Replay 10s',
+    'F10': 'Replay 15s',
+    'Shift+F10': 'Replay 30s',
+    'Ctrl+Alt+S': 'Salvar lance (Replay)',
+    'Esc': 'Fechar/Desselecionar',
+  };
+  const findHotkeyConflicts = (token, selfId, actions) => {
+    if (!token) return [];
+    const hits = [];
+    if (FIXED_SYSTEM_KEYS[token]) hits.push(FIXED_SYSTEM_KEYS[token]);
+    for (const [aid, tok] of Object.entries(hotkeyMap)) {
+      if (aid === selfId || tok !== token) continue;
+      const act = actions.find((x) => x.id === aid);
+      hits.push(act?.label || aid);
+    }
+    // Conflito com atalhos padrão não remapeados
+    for (const a of actions) {
+      if (a.id === selfId || a.disabled || hotkeyMap[a.id]) continue;
+      if (a.key && a.key === token) hits.push(a.label);
+    }
+    // Dígitos 1–9: mesa de corte (Prévia) vs Câmera automática
+    if (/^[1-9]$/.test(token)) hits.push('Prévia (mesa) / Câmera automática');
+    if (/^Shift\+[1-9]$/.test(token)) hits.push('Corte direto (mesa)');
+    if (/^Alt\+[1-9]$/.test(token) && !actions.some((a) => a.id !== selfId && a.key === token && !hotkeyMap[a.id])) hits.push('Prévia de cena');
+    if (/^Alt\+Shift\+[1-9]$/.test(token) && !actions.some((a) => a.id !== selfId && a.key === token && !hotkeyMap[a.id])) hits.push('Corte de cena');
+    return [...new Set(hits)];
+  };
   const hotkeyToken = (e) => {
     const code = String(e.code || '');
     if (!code || /^(Shift|Control|Alt|Meta)(Left|Right)?$/.test(code)) return '';
@@ -2110,18 +2251,22 @@ async function buildStudio() {
     return hotkeyMap;
   }
   function openHotkeyEditor() {
-    const CAT = { cenas: 'Cenas', fontes: 'Fontes', transform: 'Transformação', layouts: 'Layouts', gcs: 'GCs', playout: 'Playout', pgm: 'PGM / Mesa', paineis: 'Painéis', acoes: 'Ações ao vivo', midi: 'MIDI' };
-    const ORDER = ['pgm', 'cenas', 'fontes', 'transform', 'layouts', 'gcs', 'playout', 'paineis', 'acoes', 'midi'];
+    const CAT = { pgm: 'PGM / Mesa', audio: 'Áudio / Mixer', cenas: 'Cenas', fontes: 'Fontes', transform: 'Transformação', layouts: 'Layouts', gcs: 'GCs', playout: 'Playout', paineis: 'Painéis', acoes: 'Ações ao vivo', midi: 'MIDI' };
+    const ORDER = ['pgm', 'audio', 'cenas', 'fontes', 'transform', 'layouts', 'gcs', 'playout', 'paineis', 'acoes', 'midi'];
     const draw = () => {
-      const actions = shortcutActions().filter((a) => !a.disabled);
+      const actions = shortcutActions().filter((a) => !a.disabled && !a.continuous);
       return ORDER.map((cat) => {
         const list = actions.filter((a) => a.cat === cat);
         if (!list.length) return '';
-        return `<div class="sc-hk-group"><b>${esc(CAT[cat] || cat)}</b>${list.map((a) => `<div class="sc-hk-row"><span class="grow"><span>${esc(a.label)}</span><small>${esc(a.hint || a.id)}</small></span><kbd>${esc(hotkeyPretty(actionKey(a)) || '—')}</kbd><button type="button" class="btn sm ghost" data-hk-set="${esc(a.id)}">Definir</button><button type="button" class="btn sm ghost icon" data-hk-clr="${esc(a.id)}" title="Remover tecla personalizada">✕</button></div>`).join('')}</div>`;
+        return `<div class="sc-hk-group"><b>${esc(CAT[cat] || cat)}</b>${list.map((a) => {
+          const tok = actionKey(a);
+          const conflicts = hotkeyMap[a.id] ? findHotkeyConflicts(hotkeyMap[a.id], a.id, actions) : [];
+          return `<div class="sc-hk-row ${conflicts.length ? 'has-conflict' : ''}"><span class="grow"><span>${esc(a.label)}${conflicts.length ? ` <em class="sc-hk-warn" title="${esc('Conflito: ' + conflicts.join(', '))}">⚠ ${esc(conflicts[0])}</em>` : ''}</span><small>${esc(a.hint || a.id)}</small></span><kbd>${esc(hotkeyPretty(tok) || '—')}</kbd><button type="button" class="btn sm ghost" data-hk-set="${esc(a.id)}">Definir</button><button type="button" class="btn sm ghost icon" data-hk-clr="${esc(a.id)}" ${hotkeyMap[a.id] ? '' : 'disabled'} title="Remover tecla personalizada">✕</button></div>`;
+        }).join('')}</div>`;
       }).join('');
     };
     modal(`<div class="sc-hotkeys-editor"><h3>Teclas e atalhos</h3>
-      <p class="sub">Personalize como no OBS/vMix. As teclas definidas aqui substituem os atalhos fixos e valem fora de campos de texto.</p>
+      <p class="sub">Personalize como no OBS/vMix. As teclas definidas aqui substituem os atalhos fixos e valem fora de campos de texto. Para volumes/faders contínuos, use <b>MIDI…</b></p>
       <div class="sc-profile-row"><span class="hint grow">Perfis rápidos:</span><button type="button" class="btn sm" data-hk-profile="castdeck">CastDeck</button><button type="button" class="btn sm" data-hk-profile="obs">OBS</button><button type="button" class="btn sm" data-hk-profile="vmix">vMix</button><button type="button" class="btn sm primary" id="sc-hk-midi">MIDI…</button></div>
       <div id="sc-hk-list">${draw()}</div>
       <p class="hint" style="margin:8px 0 0">Dica: clique em Definir e pressione a tecla. Esc cancela. Evite combinar com Ctrl+K, F8–F10 (Replay) e atalhos do navegador.</p>
@@ -2137,11 +2282,15 @@ async function buildStudio() {
               window.removeEventListener('keydown', onKey, true);
               hotkeyCapture = false;
               if (token) {
+                const actions = shortcutActions().filter((a) => !a.disabled && !a.continuous);
+                const conflicts = findHotkeyConflicts(token, id, actions);
                 for (const k of Object.keys(hotkeyMap)) if (hotkeyMap[k] === token) delete hotkeyMap[k];
                 hotkeyMap[id] = token;
                 saveHotkeys();
                 publishApiActions(true);
-                toast(`Tecla ${hotkeyPretty(token)} definida para ${shortcutActions().find((a) => a.id === id)?.label || id}.`, 'ok');
+                const lbl = actions.find((a) => a.id === id)?.label || id;
+                if (conflicts.length) toast(`Tecla ${hotkeyPretty(token)} definida para ${lbl} (atenção: pode conflitar com ${conflicts[0]}).`, 'warn');
+                else toast(`Tecla ${hotkeyPretty(token)} definida para ${lbl}.`, 'ok');
               }
               const list = m.querySelector('#sc-hk-list');
               if (list) list.innerHTML = draw();
@@ -2184,8 +2333,11 @@ async function buildStudio() {
       if (document.querySelector('.modal-back')) return;
       const token = hotkeyToken(e);
       if (!token) return;
+      if ((token === 'Space' || token === 'Enter') && e.target?.closest?.('[role="menuitem"], .menu, .pop, .ctx-menu')) return;
       const id = Object.keys(hotkeyMap).find((k) => hotkeyMap[k] === token);
       if (!id) return;
+      const acao = shortcutActions().find((a) => a.id === id);
+      if (!acao || acao.disabled) return;
       e.preventDefault();
       e.stopImmediatePropagation();
       runShortcut(id);
@@ -2218,8 +2370,8 @@ async function buildStudio() {
 
   function openShortcutDeck() {
     const apiBase = `${location.origin}/api/v1`;
-    const CAT = { cenas: 'Cenas rápidas', fontes: 'Fontes diretas (PGM)', layouts: 'Layouts', gcs: 'GCs / Grafismo', playout: 'Playout', pgm: 'PGM / Mesa', paineis: 'Painéis e telas', acoes: 'Ações ao vivo' };
-    const ORDER = ['pgm', 'cenas', 'fontes', 'layouts', 'gcs', 'playout', 'paineis', 'acoes'];
+    const CAT = { pgm: 'PGM / Mesa', audio: 'Áudio / Mixer', cenas: 'Cenas rápidas', fontes: 'Fontes diretas (PGM)', layouts: 'Layouts', gcs: 'GCs / Grafismo', playout: 'Playout', paineis: 'Painéis e telas', acoes: 'Ações ao vivo', midi: 'MIDI' };
+    const ORDER = ['pgm', 'audio', 'cenas', 'fontes', 'layouts', 'gcs', 'playout', 'paineis', 'acoes', 'midi'];
     const html = `<div class="shortcut-panel">
       <div class="sc-title-row"><h3>Painel de atalhos</h3><span class="sc-count" id="sc-count"></span></div>
       <p class="sub">Clique para executar agora. Replay fica no console separado. Os atalhos de teclado seguem valendo fora de campos de texto.</p>
@@ -2233,8 +2385,11 @@ async function buildStudio() {
       <details class="sc-kb"><summary>Atalhos de teclado ao vivo</summary>
         <div class="shortcut-grid">
           <span><kbd>Espaço</kbd>/<kbd>Enter</kbd> corte seco (mesa)</span><span><kbd>T</kbd> transição AUTO</span>
-          <span><kbd>Shift</kbd>+<kbd>1</kbd>–<kbd>9</kbd> corte direto</span><span><kbd>F</kbd> tela cheia do programa</span>
-          <span><kbd>Shift</kbd>+<kbd>F</kbd> tela cheia da mesa</span><span><kbd>Shift</kbd>+<kbd>P</kbd> projetor</span>
+          <span><kbd>1</kbd>–<kbd>9</kbd> prévia (mesa) / câmera auto</span><span><kbd>Shift</kbd>+<kbd>1</kbd>–<kbd>9</kbd> corte direto</span>
+          <span><kbd>Alt</kbd>+<kbd>1</kbd>–<kbd>9</kbd> prévia de cena</span><span><kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>1</kbd>–<kbd>9</kbd> corte de cena</span>
+          <span><kbd>F1</kbd>–<kbd>F6</kbd> cenas rápidas (<kbd>Shift</kbd> corta)</span><span><kbd>F8</kbd>–<kbd>F10</kbd> replay (5/10/15s)</span>
+          <span><kbd>F</kbd> tela cheia do programa</span><span><kbd>Shift</kbd>+<kbd>F</kbd> tela cheia da mesa</span>
+          <span><kbd>Shift</kbd>+<kbd>P</kbd> projetor · <kbd>Shift</kbd>+<kbd>R</kbd> replay</span><span><kbd>Ctrl</kbd>+<kbd>K</kbd> busca rápida · <kbd>Ctrl</kbd>+<kbd>Z</kbd> desfazer</span>
         </div>
       </details>
       <div class="sc-section sc-companion">
@@ -2430,10 +2585,10 @@ async function buildStudio() {
       grupo: 'Painéis',
     })));
 
-    const CMD_CAT_LABEL = { pgm: 'PGM / Mesa', cenas: 'Cenas', fontes: 'Fontes', transform: 'Transformação', layouts: 'Layouts', gcs: 'GCs', playout: 'Playout', paineis: 'Painéis', acoes: 'Ações', midi: 'MIDI' };
+    const CMD_CAT_LABEL = { pgm: 'PGM / Mesa', audio: 'Áudio / Mixer', cenas: 'Cenas', fontes: 'Fontes', transform: 'Transformação', layouts: 'Layouts', gcs: 'GCs', playout: 'Playout', paineis: 'Painéis', acoes: 'Ações', midi: 'MIDI' };
     const seenCmd = new Set([...cmdAcoes, ...cmdPaineis].map((x) => x.title.toLowerCase()));
     const cmdAtalhos = shortcutActions()
-      .filter((a) => !a.disabled && a.cat !== 'paineis' && !seenCmd.has(String(a.label || '').toLowerCase()))
+      .filter((a) => !a.disabled && !a.continuous && a.cat !== 'paineis' && !seenCmd.has(String(a.label || '').toLowerCase()))
       .map((a) => ({
         id: 'sc:' + a.id,
         title: a.label,
@@ -2790,12 +2945,13 @@ async function buildStudio() {
     });
     $('#btn-cmd')?.addEventListener('click', openCommandPalette);
     document.addEventListener('keydown', (e) => {
+      if (e.repeat) return;
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         openCommandPalette();
         return;
       }
-      if (e.key !== '?' || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.defaultPrevented || e.key !== '?' || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.target?.closest?.('input, textarea, select, [contenteditable="true"]') || document.querySelector('.modal-back')) return;
       e.preventDefault();
       openShortcuts();
@@ -2831,7 +2987,7 @@ async function buildStudio() {
   meters.mount();
   window.__castdeck.meters = meters;
   // cenas rápidas F1–F6: guardam layout + palco + banner num toque
-  scenes = createScenes({ S, comp, $, esc, toast, modal, promptDialog, confirmDialog, saveStudio, setStage, setSolo, setLayout, toggleBanner, getSwitcher: () => switcher, onChange: () => { shortcutCacheAt = 0; publishApiActions(true); } });
+  scenes = createScenes({ S, comp, $, esc, toast, modal, promptDialog, confirmDialog, saveStudio, setStage, setSolo, setLayout, toggleBanner, getSwitcher: () => switcher, isRebound: (id) => isShortcutRebound(id), onChange: () => { shortcutCacheAt = 0; publishApiActions(true); } });
   scenes.mount();
   window.__castdeck.scenes = scenes;
   // Cenas de produção (OBS/vMix): composição por cena + programa/prévia + corte/dissolve.
@@ -2862,6 +3018,7 @@ async function buildStudio() {
     syncTally: () => switcher?.syncTally(),
     getSwitcher: () => switcher,
     getMixer: () => mixer,
+    isRebound: (id) => isShortcutRebound(id),
     openAddSourcePanel: (scene) => { pendingAddScene = scene?.id ? { sceneId: scene.id, at: Date.now() } : null; openAddCamera(); },
     getBackgroundOptions: () => {
       const nice = (v) => String(v || '').split('/').pop().replace(/\.[^.]+$/, '') || 'Imagem';
@@ -2950,7 +3107,7 @@ async function buildStudio() {
   });
   midiCtrl = createMidiController({
     getActions: () => shortcutActions(),
-    runAction: (id) => runShortcut(id),
+    runAction: (id, meta) => runShortcut(id, meta),
     modal,
     esc,
     toast,
@@ -3930,6 +4087,7 @@ function syncMediaProgramRoutes() {
     if (m.kind !== 'media') continue;
     // Se o operador escolheu PGM manualmente no canal, a automação nunca sobrescreve.
     if (mixer.hasManualProgram?.(m.id)) continue;
+    if (S.brand.pip?.enabled && S.brand.pip?.muted && S.brand.pip?.id === m.id) continue;
     const auto = S.brand.mediaAudioAuto !== false;
     const onAirMedia = S.stage.includes(m.id) || S.take === m.id || !!(dsk?.airIds?.() || []).includes(m.id);
     // Auto ligado: força PGM. Auto desligado: bloqueia o áudio automático dessas
@@ -3947,6 +4105,7 @@ function syncTakeProgramRoutes() {
   if (!S.take) {
     for (const id of autoTakePgmRoutes) {
       if (mixer.hasManualProgram?.(id)) continue;
+      if (S.brand.pip?.enabled && S.brand.pip?.muted && S.brand.pip?.id === id) continue;
       if (id === 'host:mic' && !auto) continue;
       try { mixer.setProgram(id, null, { save: false }); } catch { }
     }
@@ -5629,8 +5788,11 @@ function bindFullscreen() {
     fsToggle(b.dataset.fs);
   });
   window.addEventListener('keydown', (e) => {
+    if (e.defaultPrevented || e.repeat) return;
     if (e.code !== 'KeyF' || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.target?.closest?.('input, textarea, select, [contenteditable="true"]') || document.querySelector('.modal-back')) return;
+    const aid = e.shiftKey ? 'fullscreen.studio' : 'fullscreen.program';
+    if (isShortcutRebound(aid)) return;
     e.preventDefault();
     fsToggle(e.shiftKey && S.switcher ? 'wall' : 'program');
   });
@@ -5678,6 +5840,7 @@ function bindUI() {
   $('#c-cam-recover').onclick = () => reopenHostCamera();
   // Atalhos globais de Replay & VAR: funcionam com o foco no estúdio e mandam o comando para o console.
   window.addEventListener('keydown', (e) => {
+    if (e.defaultPrevented || e.repeat) return;
     if (e.target?.closest?.('input, textarea, select, [contenteditable="true"]') || document.querySelector('.modal-back')) return;
     const isF = e.code === 'F8' || e.code === 'F9' || e.code === 'F10';
     const isSave = e.code === 'KeyS' && (e.ctrlKey || e.metaKey) && e.altKey;
@@ -6693,7 +6856,7 @@ function playMedia(id, { followOnPlay = true } = {}) {
   if (s.el.preload !== 'auto') s.el.preload = 'auto';
   s.el.play().catch(() => { });
   // Qualquer mídia no palco ou no take vai ao PGM; só-áudio também fica monitorada.
-  if (s.kind === 'media' && (S.stage.includes(id) || S.take === id) && !mixer.hasManualProgram?.(id)) {
+  if (s.kind === 'media' && (S.stage.includes(id) || S.take === id) && !mixer.hasManualProgram?.(id) && !(S.brand.pip?.enabled && S.brand.pip?.muted && S.brand.pip?.id === id)) {
     try {
       if (S.brand.mediaAudioAuto !== false) mixer.setRoute(id, { program: true, monitor: true });
       else mixer.setProgram(id, false, { save: false });
@@ -9346,8 +9509,34 @@ function renderDisplayPanel() {
 }
 
 // ---------- PIP (picture-in-picture): intérprete de Libras num canto, sobre tudo ----------
-const PIP_POS = [['tl', '↖', 'Canto superior esquerdo'], ['tr', '↗', 'Canto superior direito'], ['bl', '↙', 'Canto inferior esquerdo'], ['br', '↘', 'Canto inferior direito']];
-const PIP_ASPECT = [['3:4', '3:4 (retrato)'], ['1:1', '1:1 (quadrado)'], ['4:3', '4:3'], ['16:9', '16:9']];
+const PIP_GRID_Y = [[0, 'em cima'], [50, 'no meio'], [100, 'embaixo']];
+const PIP_GRID_X = [[0, 'à esquerda'], [50, 'no centro'], [100, 'à direita']];
+const PIP_LEGACY_XY = { tl: [0, 0], tc: [50, 0], tr: [100, 0], ml: [0, 50], mc: [50, 50], mr: [100, 50], bl: [0, 100], bc: [50, 100], br: [100, 100] };
+let pipEditOrient = 'posH';
+function pipPosNorm(cfg, key) {
+  const raw = cfg?.[key];
+  if (raw && Number.isFinite(Number(raw.x)) && Number.isFinite(Number(raw.y))) {
+    return {
+      x: Math.max(0, Math.min(100, Math.round(Number(raw.x)))),
+      y: Math.max(0, Math.min(100, Math.round(Number(raw.y)))),
+      free: !!raw.free,
+    };
+  }
+  const [x, y] = PIP_LEGACY_XY[cfg?.pos] || [100, 100];
+  return { x, y, free: false };
+}
+function pipSizeNorm(cfg, key) {
+  const raw = cfg?.[key];
+  const base = Number.isFinite(Number(cfg?.size)) ? Number(cfg.size) : 30;
+  const v = Number.isFinite(Number(raw)) ? Number(raw) : base;
+  return Math.max(10, Math.min(55, Math.round(v)));
+}
+function pipLegacyFromXY(x, y) {
+  const col = x <= 25 ? 'l' : x >= 75 ? 'r' : 'r';
+  const row = y <= 25 ? 't' : 'b';
+  return row + col;
+}
+const PIP_ASPECT = [['3:4', '3:4 (retrato)'], ['1:1', '1:1 (quadrado)'], ['circle', 'Redondo (círculo)'], ['4:3', '4:3'], ['16:9', '16:9']];
 const pipCfg = () => S.brand.pip || {};
 const pipFontes = () => [...S.sources.values()].filter((s) => s.el && (s.el instanceof HTMLVideoElement || s.el instanceof HTMLImageElement));
 function pipAtivo(id) { return !!S.brand.pip?.enabled && S.brand.pip?.id === id; }
@@ -9362,12 +9551,24 @@ function usarComoPip(id) {
   toast(`PIP (Libras): ${nome} no canto.`, 'ok');
 }
 
-function setPipCfg(patch, rerender = false) {
-  const next = { ...(S.brand.pip || {}), ...patch };
+function setPipCfg(patch, rerender = false, opts = {}) {
+  const prev = S.brand.pip || {};
+  const next = { ...prev, ...patch };
   // ligar o PIP sem ter escolhido fonte: pega a primeira fonte de vídeo disponível
   if (next.enabled && !next.id) next.id = pipFontes()[0]?.id || '';
   setBrand({ pip: next });
-  applyPip();
+  // Só mexe no áudio do mixer quando habilitar/desabilitar, trocar fonte, volume ou mute explícito.
+  // Mudar borda, sombra, cor, espessura, posição, formato ou tamanho NUNCA reabre o áudio!
+  const touchedAudioKeys = ['enabled', 'id', 'muted', 'volume'].some((k) => k in patch);
+  const explicitUnmute = 'muted' in patch && patch.muted === false;
+  const explicitMute = 'muted' in patch && patch.muted === true;
+  const explicitVol = 'volume' in patch;
+  applyPip({
+    touchAudio: opts.touchAudio !== false && touchedAudioKeys,
+    explicitUnmute,
+    explicitMute,
+    explicitVol,
+  });
   renderTiles(); // atualiza o rótulo da ação "Usar/Tirar do PIP (Libras)" na miniatura
   if (rerender && tabOpen('pip')) renderPipPanel();
 }
@@ -9391,34 +9592,71 @@ function defaultProgramRoute(id) {
   const src = ch && S.sources.get(ch.stageKey);
   return !!src && (src.kind === 'browser' || (src.kind === 'media' && src.camOff));
 }
-function applyPipAudio() {
+function applyPipAudio({ explicitUnmute = false, explicitMute = false, explicitVol = false } = {}) {
   const p = S.brand.pip || {};
   const channels = p.enabled ? pipAudioChannels() : [];
   const want = new Set(channels.map((ch) => ch.id));
   for (const id of pipAudioRouted) if (!want.has(id)) {
-    try { mixer.setRoute(id, { program: defaultProgramRoute(id) ? true : null }); } catch { }
+    // Só devolve a rota automática se o usuário não travou manualmente no mixer
+    if (!mixer.hasManualProgram?.(id)) {
+      try { mixer.setRoute(id, { program: defaultProgramRoute(id) ? true : null }); } catch { }
+    }
   }
   if (p.enabled) {
-    const vol = Math.max(0, Math.min(1, Number(p.volume) / 100));
+    const rawVol = Number(p.volume);
+    const vol = Number.isFinite(rawVol) ? Math.max(0, Math.min(1, rawVol / 100)) : 1;
+    const pipMuted = !!p.muted;
     for (const ch of channels) {
       try {
-        mixer.setVolume(ch.id, vol);
-        mixer.setMuted(ch.id, !!p.muted);
-        mixer.setRoute(ch.id, { program: true }); // PIP visível no PGM = áudio no PGM
+        if (explicitVol) mixer.setVolume(ch.id, vol);
+        const isChannelMuted = !!ch.muted;
+        const manualProg = mixer.hasManualProgram?.(ch.id);
+        const progIsOff = ch.route && ch.route.program === false;
+
+        if (pipMuted || explicitMute) {
+          // PIP mutado: mantém silenciado e NUNCA abre a rota de PGM automaticamente!
+          mixer.setMuted(ch.id, true);
+          if (!manualProg || ch.route?.program !== false) {
+            mixer.setRoute(ch.id, { program: false });
+          }
+          continue;
+        }
+        if (explicitUnmute) {
+          mixer.setMuted(ch.id, false);
+          if (!manualProg) mixer.setRoute(ch.id, { program: true });
+          continue;
+        }
+        // Quando apenas liga/seleciona o PIP sem clicar em desmutar:
+        // se o canal já estava mutado no mixer ou com PGM desligado manualmente, NÃO abre o áudio sozinho!
+        if (isChannelMuted || progIsOff) continue;
+        if (!manualProg) mixer.setRoute(ch.id, { program: true });
       } catch { }
     }
   }
   pipAudioRouted = want;
 }
 
-function applyPip() {
+function applyPip(opts = {}) {
   const p = S.brand.pip || {};
   const on = !!p.enabled && !!p.id && S.sources.has(p.id);
   // PIP de mídia/vídeo fora do palco pode estar pausado; toca para o quadro aparecer.
   const src = on ? S.sources.get(p.id) : null;
   if (src?.el?.play && src.el.paused) src.el.play().catch(() => { });
-  comp.setPip(on ? { id: p.id, pos: p.pos, size: p.size, aspect: p.aspect, border: p.border } : null);
-  applyPipAudio();
+  comp.setPip(on ? {
+    id: p.id,
+    pos: p.pos,
+    posH: pipPosNorm(p, 'posH'),
+    posV: pipPosNorm(p, 'posV'),
+    size: pipSizeNorm(p, 'sizeH'),
+    sizeH: pipSizeNorm(p, 'sizeH'),
+    sizeV: pipSizeNorm(p, 'sizeV'),
+    aspect: p.aspect,
+    border: p.border,
+    borderWidth: p.borderWidth,
+    borderColor: p.borderColor,
+    shadow: p.shadow,
+  } : null);
+  if (opts.touchAudio !== false) applyPipAudio(opts);
   const btn = $('#btn-pip');
   if (btn) {
     btn.classList.toggle('active', !!on);
@@ -9454,45 +9692,156 @@ function renderPipPanel() {
   const fontes = pipFontes();
   const selId = cfg.id || fontes[0]?.id || '';
   const opts = fontes.map((s) => `<option value="${esc(s.id)}" ${s.id === selId ? 'selected' : ''}>${esc(s.label || s.id)}</option>`).join('');
-  const posBtns = PIP_POS.map(([id, label, title]) => `<button type="button" class="btn ${cfg.pos === id ? 'primary' : 'ghost'}" data-pip-pos="${id}" title="${title}">${label}</button>`).join('');
+  const posH = pipPosNorm(cfg, 'posH');
+  const posV = pipPosNorm(cfg, 'posV');
+  const curPos = pipEditOrient === 'posV' ? posV : posH;
+  const sizeKey = pipEditOrient === 'posV' ? 'sizeV' : 'sizeH';
+  const curSize = pipSizeNorm(cfg, sizeKey);
+  const posGridHtml = (key, cur, ar) => {
+    const cells = PIP_GRID_Y.map(([yv, yl]) => PIP_GRID_X.map(([xv, xl]) => {
+      const on = !cur.free && cur.x === xv && cur.y === yv;
+      return `<button type="button" class="${on ? 'on' : ''}" data-pip-grid="${key}" data-x="${xv}" data-y="${yv}" title="PIP ${yl}, ${xl}" aria-label="PIP ${yl}, ${xl}"><i></i></button>`;
+    }).join('')).join('');
+    return `<div class="cc-posgrid pip-posgrid ${pipEditOrient === key ? 'is-active' : ''}" data-pip-grid-box="${key}" style="aspect-ratio:${ar}">${cells}<span class="pip-pos-dot" data-pip-dot="${key}" style="left:${cur.x}%;top:${cur.y}%" aria-hidden="true"></span></div>`;
+  };
   const aspOpts = PIP_ASPECT.map(([v, l]) => `<option value="${v}" ${cfg.aspect === v ? 'selected' : ''}>${l}</option>`).join('');
+  const borderOn = cfg.border !== false;
+  const shadowOn = cfg.shadow !== false;
+  const borderW = Math.max(1, Math.min(14, Number(cfg.borderWidth) || 3));
+  const borderCol = /^#[0-9a-f]{6}$/i.test(String(cfg.borderColor || '')) ? cfg.borderColor : '#ffffff';
   const muted = !!cfg.muted;
   const vol = Math.max(0, Math.min(100, Number(cfg.volume ?? 100)));
   p.innerHTML = `
-    <div class="music-head"><div><b>🖼️ PIP / Libras</b><small>Uma fonte num canto, por cima da cena</small></div></div>
-    <label class="check" style="justify-content:space-between"><span>Ativar PIP</span><span class="switch"><input type="checkbox" id="pip-on" ${cfg.enabled ? 'checked' : ''}><span></span></span></label>
+    <div class="pip-head">
+      <div><b>🖼️ PIP / Libras</b><small>Fonte fixa por cima da cena</small></div>
+      <label class="switch" title="Ativar PIP"><input type="checkbox" id="pip-on" ${cfg.enabled ? 'checked' : ''}><span></span></label>
+    </div>
     <label class="field"><span>Fonte (vídeo)</span>
-      <select class="input" id="pip-src" ${fontes.length ? '' : 'disabled'}>${fontes.length ? opts : '<option value="">Nenhuma fonte de vídeo no estúdio</option>'}</select>
+      <select class="input sm" id="pip-src" ${fontes.length ? '' : 'disabled'}>${fontes.length ? opts : '<option value="">Nenhuma fonte de vídeo no estúdio</option>'}</select>
     </label>
-    <div class="field"><span>Posição</span><div class="pip-pos">${posBtns}</div></div>
-    <div class="mixer-row"><span class="nm">Tamanho</span><input type="range" id="pip-size" min="10" max="55" step="1" value="${Number(cfg.size) || 30}"><b id="pip-size-v">${Number(cfg.size) || 30}%</b></div>
-    <label class="field"><span>Proporção</span><select class="input" id="pip-aspect">${aspOpts}</select></label>
-    <label class="check" style="justify-content:space-between"><span>Borda e sombra</span><span class="switch"><input type="checkbox" id="pip-border" ${cfg.border !== false ? 'checked' : ''}><span></span></span></label>
+    <div class="pip-pos-section">
+      <div class="cc-pos-row pip-pos-row">
+        <div class="cc-pos-col"><span class="cc-lbl">Programa 16:9</span>${posGridHtml('posH', posH, '16 / 9')}</div>
+        <div class="cc-pos-col"><span class="cc-lbl">Vertical 9:16</span>${posGridHtml('posV', posV, '9 / 16')}</div>
+      </div>
+      <div class="pip-xy-box">
+        <div class="pip-orient-head">
+          <span>Posição e tamanho</span>
+          <div class="seg pip-orient-seg" role="group" aria-label="Orientação do PIP">
+            <button type="button" class="${pipEditOrient === 'posH' ? 'active' : ''}" data-pip-orient="posH">16:9</button>
+            <button type="button" class="${pipEditOrient === 'posV' ? 'active' : ''}" data-pip-orient="posV">9:16</button>
+          </div>
+          <button type="button" class="btn sm ghost pip-sync-btn" id="pip-sync-orient" title="Copiar posição e tamanho desta orientação para a outra">⇄</button>
+        </div>
+        <div class="mixer-row"><span class="nm">Horizontal (X)</span><input type="range" id="pip-pos-x" min="0" max="100" step="1" value="${curPos.x}"><b id="pip-pos-x-v">${curPos.x}%</b></div>
+        <div class="mixer-row"><span class="nm">Vertical (Y)</span><input type="range" id="pip-pos-y" min="0" max="100" step="1" value="${curPos.y}"><b id="pip-pos-y-v">${curPos.y}%</b></div>
+        <div class="mixer-row"><span class="nm">Tamanho</span><input type="range" id="pip-size" min="10" max="55" step="1" value="${curSize}"><b id="pip-size-v">${curSize}%</b></div>
+      </div>
+    </div>
+    <label class="field"><span>Formato / proporção</span><select class="input sm" id="pip-aspect">${aspOpts}</select></label>
+    <div class="pip-appear">
+      <div class="pip-toggles">
+        <label class="check"><span>Borda</span><span class="switch"><input type="checkbox" id="pip-border" ${borderOn ? 'checked' : ''}><span></span></span></label>
+        <label class="check"><span>Sombra</span><span class="switch"><input type="checkbox" id="pip-shadow" ${shadowOn ? 'checked' : ''}><span></span></span></label>
+      </div>
+      <div class="pip-border-opts" id="pip-border-opts" ${borderOn ? '' : 'hidden'}>
+        <input type="color" class="pip-color" id="pip-border-color" value="${borderCol}" title="Cor da borda" aria-label="Cor da borda">
+        <div class="pip-thick-wrap">
+          <span>Espessura</span>
+          <input type="range" id="pip-border-w" min="1" max="14" step="1" value="${borderW}" aria-label="Espessura da borda">
+          <b id="pip-border-w-v">${borderW}px</b>
+        </div>
+      </div>
+    </div>
     <div class="music-volume">
       <span>Áudio</span>
       <button type="button" class="btn sm ghost icon ${muted ? 'on danger' : ''}" id="pip-mute" aria-pressed="${muted}" title="${muted ? 'Reativar áudio do PIP' : 'Silenciar áudio do PIP'}">${muted ? icons.volumeOff : icons.volume}</button>
       <input id="pip-vol" type="range" min="0" max="100" step="1" value="${vol}" aria-label="Volume do áudio do PIP">
       <b id="pip-vol-v">${vol}%</b>
     </div>
-    <p class="hint">O PIP fica acima de GCs, DSK, enquetes e replay (só Cena Segura/FTB cobrem). Também aparece na saída vertical 9:16. O áudio controla o canal da fonte escolhida no mixer.</p>
+    <p class="hint">Acima de GCs, DSK, enquetes e replay (inclusive no vertical 9:16). Quando mutado, o áudio nunca abre sozinho.</p>
   `;
   $('#pip-on', p).onchange = (e) => setPipCfg({ enabled: e.target.checked }, true);
   $('#pip-src', p).onchange = (e) => setPipCfg({ id: e.target.value, enabled: !!e.target.value && !!cfg.enabled }, true);
-  $$('[data-pip-pos]', p).forEach((b) => (b.onclick = () => setPipCfg({ pos: b.dataset.pipPos }, true)));
+  const updateDot = (key, pos) => {
+    const dot = p.querySelector(`[data-pip-dot="${key}"]`);
+    if (dot) { dot.style.left = `${pos.x}%`; dot.style.top = `${pos.y}%`; }
+  };
+  $$('.pip-posgrid button[data-pip-grid]', p).forEach((b) => {
+    b.onclick = () => {
+      const key = b.dataset.pipGrid;
+      const x = Number(b.dataset.x);
+      const y = Number(b.dataset.y);
+      pipEditOrient = key;
+      const nextPos = { x, y, free: false };
+      const patch = { [key]: nextPos };
+      if (key === 'posH') patch.pos = pipLegacyFromXY(x, y);
+      setPipCfg(patch, true, { touchAudio: false });
+    };
+  });
+  $$('[data-pip-orient]', p).forEach((b) => {
+    b.onclick = () => {
+      pipEditOrient = b.dataset.pipOrient === 'posV' ? 'posV' : 'posH';
+      renderPipPanel();
+    };
+  });
+  $('#pip-sync-orient', p).onclick = () => {
+    const srcKey = pipEditOrient;
+    const dstKey = srcKey === 'posH' ? 'posV' : 'posH';
+    const srcSizeKey = srcKey === 'posV' ? 'sizeV' : 'sizeH';
+    const dstSizeKey = dstKey === 'posV' ? 'sizeV' : 'sizeH';
+    const copied = { ...pipPosNorm(S.brand.pip, srcKey) };
+    const copiedSize = pipSizeNorm(S.brand.pip, srcSizeKey);
+    const patch = { [dstKey]: copied, [dstSizeKey]: copiedSize };
+    if (dstKey === 'posH') { patch.pos = pipLegacyFromXY(copied.x, copied.y); patch.size = copiedSize; }
+    setPipCfg(patch, true, { touchAudio: false });
+    toast?.(`Posição e tamanho copiados para ${dstKey === 'posH' ? '16:9 Horizontal' : '9:16 Vertical'}.`, 'ok');
+  };
+  const onXY = (axis, rawVal) => {
+    const key = pipEditOrient;
+    const cur = pipPosNorm(S.brand.pip, key);
+    const v = Math.max(0, Math.min(100, Math.round(Number(rawVal) || 0)));
+    const nextPos = { ...cur, [axis]: v, free: true };
+    const lbl = p.querySelector(`#pip-pos-${axis}-v`);
+    if (lbl) lbl.textContent = `${v}%`;
+    updateDot(key, nextPos);
+    p.querySelectorAll(`.pip-posgrid[data-pip-grid-box="${key}"] button`).forEach((btn) => btn.classList.remove('on'));
+    const patch = { [key]: nextPos };
+    if (key === 'posH') patch.pos = pipLegacyFromXY(nextPos.x, nextPos.y);
+    setPipCfg(patch, false, { touchAudio: false });
+  };
+  $('#pip-pos-x', p).oninput = (e) => onXY('x', e.target.value);
+  $('#pip-pos-y', p).oninput = (e) => onXY('y', e.target.value);
   $('#pip-size', p).oninput = (e) => {
-    const v = Number(e.target.value) || 30;
+    const v = Math.max(10, Math.min(55, Math.round(Number(e.target.value) || 30)));
     const lbl = $('#pip-size-v', p);
     if (lbl) lbl.textContent = `${v}%`;
-    setPipCfg({ size: v });
+    const key = pipEditOrient === 'posV' ? 'sizeV' : 'sizeH';
+    const patch = { [key]: v };
+    if (key === 'sizeH') patch.size = v;
+    setPipCfg(patch, false, { touchAudio: false });
   };
-  $('#pip-aspect', p).onchange = (e) => setPipCfg({ aspect: e.target.value }, true);
-  $('#pip-border', p).onchange = (e) => setPipCfg({ border: e.target.checked }, true);
+  $('#pip-aspect', p).onchange = (e) => setPipCfg({ aspect: e.target.value }, true, { touchAudio: false });
+  $('#pip-border', p).onchange = (e) => {
+    const on = e.target.checked;
+    const optsRow = $('#pip-border-opts', p);
+    if (optsRow) optsRow.hidden = !on;
+    setPipCfg({ border: on }, false, { touchAudio: false });
+  };
+  $('#pip-shadow', p).onchange = (e) => setPipCfg({ shadow: e.target.checked }, false, { touchAudio: false });
+  $('#pip-border-color', p).oninput = (e) => setPipCfg({ borderColor: e.target.value }, false, { touchAudio: false });
+  $('#pip-border-w', p).oninput = (e) => {
+    const v = Math.max(1, Math.min(14, Number(e.target.value) || 3));
+    const lbl = $('#pip-border-w-v', p);
+    if (lbl) lbl.textContent = `${v}px`;
+    setPipCfg({ borderWidth: v }, false, { touchAudio: false });
+  };
   $('#pip-mute', p).onclick = () => setPipCfg({ muted: !cfg.muted }, true);
   $('#pip-vol', p).oninput = (e) => {
     const v = Number(e.target.value) || 0;
     const lbl = $('#pip-vol-v', p);
     if (lbl) lbl.textContent = `${v}%`;
-    setPipCfg({ volume: v });
+    setPipCfg({ volume: v }, false);
   };
 }
 

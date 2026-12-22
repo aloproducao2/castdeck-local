@@ -11,7 +11,7 @@
 const MAX = 6;
 const LONG_MS = 550;
 
-export function createScenes({ S, comp, $, esc, toast, modal, promptDialog, confirmDialog, saveStudio, setStage, setSolo, setLayout, toggleBanner, getSwitcher, onChange }) {
+export function createScenes({ S, comp, $, esc, toast, modal, promptDialog, confirmDialog, saveStudio, setStage, setSolo, setLayout, toggleBanner, getSwitcher, isRebound, onChange }) {
   const t = (s) => window.CDi18n?.t(s) ?? s;
   const list = () => (S.brand.quickScenes ||= []);
 
@@ -51,8 +51,11 @@ export function createScenes({ S, comp, $, esc, toast, modal, promptDialog, conf
     const soloItem = sc.solo ? (sc.stage || []).find((x) => x.id === sc.solo) : null;
     const sw = getSwitcher();
     const offAir = S.switcher && S.take !== null; // programa numa fonte em tela cheia: a Cena está fora do ar
-    // dissolve a partir do quadro atual (o compositor congela o "de" e funde no novo palco)
-    if (!offAir && !S.ftb) comp.transition('mix', S.switcher ? S.transMs : 300);
+    // Shift+F1..F6 corta seco (sem dissolve); F1..F6 normal aplica com transição suave.
+    if (!offAir && !S.ftb) {
+      if (cut) comp.transition('cut', 0);
+      else comp.transition('mix', S.switcher ? S.transMs : 300);
+    }
     if (S.layout !== sc.layout) setLayout(sc.layout);
     setStage(ids);
     const soloId = soloItem ? ids[(sc.stage || []).indexOf(soloItem)] || null : null;
@@ -207,12 +210,16 @@ export function createScenes({ S, comp, $, esc, toast, modal, promptDialog, conf
       menu(+b.dataset.qs);
     });
     window.addEventListener('keydown', (e) => {
+      if (e.defaultPrevented) return;
       const m = /^F([1-6])$/.exec(e.key);
       if (!m || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
       if (e.target?.closest?.('input, textarea, select, [contenteditable="true"]') || document.querySelector('.modal-back')) return;
       const i = +m[1] - 1;
+      const aid = e.shiftKey ? `scene.cut.${i + 1}` : `scene.${i + 1}`;
+      if (isRebound?.(aid)) return;
       if (!list()[i]) return;
       e.preventDefault(); // F5 não recarrega a página no meio da live quando há cena nesse botão
+      e.stopPropagation();
       apply(i, { cut: e.shiftKey });
     });
     render();

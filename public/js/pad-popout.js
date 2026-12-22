@@ -14,6 +14,7 @@ import {
   fmtDur,
   fmtPadClock,
 } from './studio/music.js';
+import { createPadMidi } from './studio/pad-midi.js';
 
 const $ = (s, p = document) => p.querySelector(s);
 const params = new URLSearchParams(window.location.search);
@@ -25,6 +26,20 @@ const q = (s) => (rootEl || document).querySelector(s);
 const qAll = (s) => (rootEl || document).querySelectorAll(s);
 let hotkeysOn = localStorage.getItem(KEYS_PREF) !== '0';
 let reorderOn = false;
+let midiMode = false;
+let midiOverwrite = false;
+let isLinkedStudio = false;
+const padMidi = createPadMidi({
+  onTrigger: (id) => ctrl?.playPad?.(id),
+  toast,
+  shouldTrigger: () => !isLinkedStudio,
+  getSampleName: (id) => currentSnap?.samples?.find((x) => x.id === id)?.name || id,
+});
+padMidi.autoStart();
+padMidi.subscribe(() => {
+  renderMidiBar();
+  if (currentSnap) { lastGridKey = ''; renderGrid(currentSnap); }
+});
 let ctrl = null;
 let unsubscribe = null;
 let standaloneFallback = null;
@@ -256,13 +271,14 @@ function resolveController() {
     return { music: ensureBridgeController(), linked: true, studioName: bridgeStudioName || 'Estúdio Conectado' };
   }
   if (!standaloneFallback) {
-    standaloneFallback = createMusic({ studioId });
+    standaloneFallback = createMusic({ studioId, enableMidi: false });
     standaloneFallback.restorePad();
   }
   return { music: standaloneFallback, linked: false, studioName: 'Modo Local (sem estúdio aberto)' };
 }
 
 function updateConnUi(linked, studioName) {
+  isLinkedStudio = !!linked;
   const badge = q('#pad-conn-status');
   const titleSub = q('#pad-studio-name');
   if (titleSub) titleSub.textContent = studioName || 'CastDeck Local';
@@ -495,15 +511,66 @@ function paintClocksAndToolbar(snap) {
   }
 }
 
+function renderMidiBar() {
+  const bar = q('#pad-win-midi-bar');
+  const btn = q('#pad-win-midi');
+  const st = padMidi.status();
+  if (btn) {
+    btn.classList.toggle('active', midiMode);
+    btn.setAttribute('aria-pressed', String(midiMode));
+    btn.textContent = st.mappedCount ? `MIDI ${st.mappedCount}` : 'MIDI';
+  }
+  if (!bar) return;
+  bar.hidden = !midiMode;
+  if (!midiMode) return;
+
+  if (st.auto) {
+    const curName = currentSnap?.samples?.find((x) => x.id === st.auto.currentId)?.name || st.auto.currentId;
+    bar.innerHTML = `<div class="pad-midi-run">
+      <span class="pad-midi-step">${st.auto.idx + 1}/${st.auto.total}</span>
+      <b class="grow">${esc(curName)}</b>
+      <span class="pad-midi-cue">Aperte um botão/pad no controlador…</span>
+      <button type="button" class="btn sm ghost" id="pwm-prev" ${st.auto.idx === 0 ? 'disabled' : ''}>← Voltar</button>
+      <button type="button" class="btn sm ghost" id="pwm-skip">Pular →</button>
+      <button type="button" class="btn sm" id="pwm-done">Concluir</button>
+    </div>`;
+    bar.querySelector('#pwm-prev').onclick = () => padMidi.stepAutoFill(-1);
+    bar.querySelector('#pwm-skip').onclick = () => padMidi.stepAutoFill(1);
+    bar.querySelector('#pwm-done').onclick = () => padMidi.stopAutoFill();
+    return;
+  }
+
+  const vis = currentSnap ? filteredSamples(currentSnap) : [];
+  bar.innerHTML = `<div class="pad-midi-row">
+    <button type="button" class="btn sm ${st.active && st.inputs.length ? 'pad-midi-ok' : 'primary'}" id="pwm-conn">${st.active ? (st.inputs.length ? `● MIDI (${st.inputs.length})` : 'Sem USB') : 'Ativar MIDI'}</button>
+    <button type="button" class="btn sm" id="pwm-auto" ${vis.length ? '' : 'disabled'}>Auto-mapear visíveis (${vis.length})</button>
+    <button type="button" class="btn sm ghost" id="pwm-ch1" ${vis.length ? '' : 'disabled'}>Preencher CH 1 (36+)</button>
+    <button type="button" class="btn sm ghost" id="pwm-clear" ${st.mappedCount ? '' : 'disabled'}>Limpar visíveis</button>
+    <label class="pad-midi-chk"><input type="checkbox" id="pwm-over" ${midiOverwrite ? 'checked' : ''}><span>Substituir</span></label>
+    <span class="grow pad-midi-hint-inline">${st.learnId ? 'Aperte um pad/botão…' : 'Clique em qualquer áudio para aprender (sem tocar no ar)'}</span>
+    ${st.lastSignal ? `<small class="pad-midi-last">${esc(st.lastSignal)}</small>` : ''}
+  </div>`;
+  bar.querySelector('#pwm-conn').onclick = () => padMidi.enable();
+  bar.querySelector('#pwm-over').onchange = (e) => { midiOverwrite = !!e.target.checked; };
+  bar.querySelector('#pwm-auto').onclick = () => padMidi.startAutoFill(vis.map((x) => x.id), { overwrite: midiOverwrite });
+  bar.querySelector('#pwm-ch1').onclick = () => padMidi.fillSequentialCh1(vis.map((x) => x.id), { overwrite: midiOverwrite });
+  bar.querySelector('#pwm-clear').onclick = () => padMidi.clearMany(vis.map((x) => x.id));
+}
+
 function renderCardHtml(s, hotkey, snap, gmap) {
   const st = snap.activeSamples?.[s.id];
   const grp = gmap.get(s.category);
   const catLbl = grp ? grp.name : s.category;
   const groups = groupsOf(snap);
-  return `<article class="pad-card pad-c-${esc(s.color || 'blue')} ${st ? 'playing' : ''}" data-pad-id="${esc(s.id)}" data-pad-group="${esc(s.category)}" draggable="true">
+  const mm = padMidi.getMapping(s.id);
+  const mSt = padMidi.status();
+  const isLearning = midiMode && mSt.learnId === s.id;
+  const mLabel = mm ? padMidi.describeShort(mm) : '';
+  return `<article class="pad-card pad-c-${esc(s.color || 'blue')} ${st ? 'playing' : ''} ${isLearning ? 'is-learning' : ''}" data-pad-id="${esc(s.id)}" data-pad-group="${esc(s.category)}" draggable="${midiMode ? 'false' : 'true'}">
     <div class="pad-card-top">
       <span class="pad-drag-handle" title="Arraste para reordenar ou mover de grupo">⠿</span>
       ${hotkey ? `<kbd class="pad-hotkey" title="Tecla de atalho: ${esc(hotkey)}">${esc(hotkey)}</kbd>` : ''}
+      ${isLearning ? `<span class="pad-midi-badge learning">Aguardando…</span>` : mLabel ? `<span class="pad-midi-badge" ${midiMode ? `data-pad-midi-clr="${esc(s.id)}" title="Clique para desvincular MIDI"` : `title="MIDI: ${esc(padMidi.describe(mm))}"`}>${esc(mLabel)}${midiMode ? ' ×' : ''}</span>` : (midiMode ? `<span class="pad-midi-badge empty">+MIDI</span>` : '')}
       <span class="pad-card-cat">${esc(catLbl)}</span>
       <div class="spacer"></div>
       <button type="button" class="pad-card-icon ${s.fav ? 'fav' : ''}" data-pad-fav="${esc(s.id)}" title="${s.fav ? 'Remover dos favoritos' : 'Favoritar'}">★</button>
@@ -536,8 +603,12 @@ function renderGrid(snap) {
   const list = filteredSamples(snap);
   const grouped = snap.grouped !== false && snap.category !== 'fav';
 
+  const mSt = padMidi.status();
   const gridKey = [
     hotkeysOn ? 1 : 0,
+    midiMode ? 1 : 0,
+    mSt.learnId || '',
+    mSt.mappedCount,
     grouped ? 1 : 0,
     (snap.collapsed || []).join(','),
     groups.map((g) => `${g.id}:${g.name}:${g.icon}:${g.color}`).join('|'),
@@ -659,9 +730,26 @@ function bindCardSeek(el, id) {
 }
 
 function bindGridHandlers(container, grouped) {
-  container.querySelectorAll('[data-pad-hit]').forEach((btn) => {
-    btn.onclick = () => ctrl?.playPad(btn.dataset.padHit);
+  container.querySelectorAll('[data-pad-midi-clr]').forEach((btn) => {
+    btn.onclick = (e) => {
+      e.stopPropagation();
+      padMidi.clearSample(btn.dataset.padMidiClr);
+    };
   });
+  container.querySelectorAll('[data-pad-hit]').forEach((btn) => {
+    btn.onclick = () => {
+      if (midiMode) {
+        void padMidi.startLearn(btn.dataset.padHit);
+        return;
+      }
+      ctrl?.playPad(btn.dataset.padHit);
+    };
+  });
+  if (midiMode && padMidi.status().learnId) {
+    const lid = padMidi.status().learnId;
+    const escSel = (id) => (globalThis.CSS?.escape ? CSS.escape(id) : String(id).replace(/["\\]/g, '\\$&'));
+    container.querySelector(`[data-pad-id="${escSel(lid)}"]`)?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+  }
   // barra de seek do card: clique/arraste vai para o ponto (padrão parado começa dali)
   container.querySelectorAll('[data-pad-seek]').forEach((el) => bindCardSeek(el, el.dataset.padSeek));
   container.querySelectorAll('[data-pad-fav]').forEach((btn) => {
@@ -919,6 +1007,7 @@ function bindTracklistControls() {
 function render(snap) {
   currentSnap = snap;
   renderCategories(snap);
+  renderMidiBar();
   renderGrid(snap);
   renderTracklist(snap);
 }
@@ -1147,6 +1236,13 @@ function bindEvents() {
   $('#pad-win-reorder')?.addEventListener('click', () => {
     reorderOn = !reorderOn;
     if (currentSnap) paintClocksAndToolbar(currentSnap);
+  });
+  $('#pad-win-midi')?.addEventListener('click', () => {
+    midiMode = !midiMode;
+    if (!midiMode) padMidi.stopLearn();
+    else if (!padMidi.status().active) void padMidi.enable({ silent: true });
+    renderMidiBar();
+    if (currentSnap) { lastGridKey = ''; renderGrid(currentSnap); }
   });
   $('#pad-win-new-group')?.addEventListener('click', () => openGroupModal(''));
   $('#pad-win-overlap')?.addEventListener('change', (e) => ctrl?.setPadOverlap(e.target.checked));

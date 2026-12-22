@@ -17,7 +17,7 @@ const KEY = 'castdeck.switcher';
 const MS_OPTS = [300, 500, 1000];
 const BUS_KINDS = new Set(['camera', 'screen', 'media', 'image', 'uvc']);
 
-export function createSwitcher({ S, comp, $, esc, toast, sendControl, onIngestTally, onAir, onPreview, toggleStage, addCamera, onMode, onDockChange, openFx, fxActive, toggleCohost, isCohost, getScenePreview, getProgramSceneName, getProgramScenePreview, hasPreviewDirty, onTakeScene, onRevertScene }) {
+export function createSwitcher({ S, comp, $, esc, toast, sendControl, onIngestTally, onAir, onPreview, toggleStage, addCamera, onMode, onDockChange, openFx, fxActive, toggleCohost, isCohost, getScenePreview, getProgramSceneName, getProgramScenePreview, hasPreviewDirty, onTakeScene, onRevertScene, isRebound }) {
   let pref = {};
   try {
     pref = JSON.parse(localStorage.getItem(KEY) || '{}');
@@ -148,17 +148,18 @@ export function createSwitcher({ S, comp, $, esc, toast, sendControl, onIngestTa
     });
     preview = new PreviewView(comp, $('#sw-pvw-canvas'), { fps: programFps() });
     // e.detail > 0 = clique/ponteiro; teclado mantém o foco para a ativação nativa.
-    $('#sw-scene').onclick = () => setPreview(null);
-    $('#sw-scene').ondblclick = () => cutTo(null);
+    $('#sw-scene').onclick = (e) => { setPreview(null); if (e?.detail) e.currentTarget.blur(); };
+    $('#sw-scene').ondblclick = (e) => { cutTo(null); if (e?.detail) e.currentTarget.blur(); };
     $('#sw-cut').onclick = (e) => { take('cut'); if (e.detail) e.currentTarget.blur(); };
     $('#sw-auto').onclick = (e) => { take('mix'); if (e.detail) e.currentTarget.blur(); };
-    $('#sw-ftb').onclick = () => setBlack(!S.ftb);
+    $('#sw-ftb').onclick = (e) => { setBlack(!S.ftb); if (e?.detail) e.currentTarget.blur(); };
     $('#sw-ms').onclick = (e) => {
       const b = e.target.closest('[data-ms]');
       if (!b) return;
       S.transMs = +b.dataset.ms;
       save();
       refresh();
+      if (e.detail) b.blur();
     };
     bindTbar();
 
@@ -167,27 +168,35 @@ export function createSwitcher({ S, comp, $, esc, toast, sendControl, onIngestTa
   }
 
   function onKey(e) {
+    if (e.defaultPrevented) return;
     if (!S.switcher || tb.drag || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.repeat) return; // segurar Espaço/Enter/T não pode alternar o PGM repetidamente
     const el = e.target;
     if (el?.closest?.('input, textarea, select, [contenteditable="true"], .modal-back')) return;
     // Deixa botões/links receberem Espaço/Enter nativos (AUTO, cartões, Adicionar câmera).
     // Os cliques de mouse dão blur nesses controles para os atalhos globais continuarem valendo.
-    if (el?.closest?.('button, a, [role="button"], [role="link"]')) return;
+    if (el?.closest?.('button, a, [role="button"], [role="link"], [role="menuitem"]')) return;
     if (document.querySelector('.modal-back')) return;
     const m = /^Digit(\d)$/.exec(e.code) || /^Numpad(\d)$/.exec(e.code);
     if (m) {
       const n = +m[1];
       const id = n === 0 ? null : busList()[n - 1]?.id;
       if (n !== 0 && !id) return;
+      if (e.shiftKey && id && isRebound?.('source.pgm.' + id)) return;
+      if (!e.shiftKey && id && isRebound?.('source.preview.' + id)) return;
       e.preventDefault();
+      e.stopPropagation();
       if (e.shiftKey) cutTo(id);
       else setPreview(id);
     } else if (e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter') {
+      if (isRebound?.('pgm.cut')) return;
       e.preventDefault();
+      e.stopPropagation();
       take('cut');
     } else if (e.code === 'KeyT') {
+      if (isRebound?.('pgm.auto')) return;
       e.preventDefault();
+      e.stopPropagation();
       take('mix');
     }
   }
@@ -364,6 +373,10 @@ export function createSwitcher({ S, comp, $, esc, toast, sendControl, onIngestTa
       tb.to = 1 - tb.rest;
       tb.rest = tb.to;
       tb.anim = true;
+    } else {
+      // CORTE seco: nunca deixa animação residual da T-bar rodar junto
+      tb.anim = false;
+      tb.pos = tb.rest;
     }
     const btn = $(mix ? '#sw-auto' : '#sw-cut');
     btn?.classList.remove('flash');

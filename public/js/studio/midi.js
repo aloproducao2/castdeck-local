@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
-// Controlador MIDI global com aprendizado (MIDI Learn) integrado ao catálogo unificado de ações
-// (Cenas, Fontes, Transformação, PGM/Corte, Layouts, GCs, Playout, Painéis e Ações ao vivo).
+// Controlador MIDI global com aprendizado (MIDI Learn) e assistente de auto-preenchimento
+// (passo a passo no controlador real ou preenchimento automático CH 1) integrado ao catálogo
+// unificado de ações (PGM/Corte, Áudio/Mixer com faders contínuos CC 0–127, Cenas, Fontes,
+// Transformação, Layouts, GCs, Playout, Painéis e Ações ao vivo).
 
 const STORAGE_KEY = 'castdeck.midi.global.v1';
 
@@ -12,7 +14,7 @@ const loadState = () => {
     const parsed = JSON.parse(raw);
     return {
       deviceId: typeof parsed?.deviceId === 'string' ? parsed.deviceId : '',
-      mappings: parsed?.mappings && typeof parsed.mappings === 'object' ? parsed.mappings : {},
+      mappings: parsed?.mappings && typeof parsed.mappings === 'object' && !Array.isArray(parsed.mappings) ? parsed.mappings : {},
     };
   } catch {
     return { deviceId: '', mappings: {} };
@@ -21,6 +23,7 @@ const loadState = () => {
 
 const CAT_LABELS = {
   pgm: 'PGM / Mesa',
+  audio: 'Áudio / Mixer',
   cenas: 'Cenas',
   fontes: 'Fontes',
   transform: 'Transformação',
@@ -31,21 +34,35 @@ const CAT_LABELS = {
   acoes: 'Ações ao vivo',
   midi: 'MIDI',
 };
-const CAT_ORDER = ['pgm', 'cenas', 'fontes', 'transform', 'layouts', 'gcs', 'playout', 'paineis', 'acoes', 'midi'];
+const CAT_ORDER = ['pgm', 'audio', 'cenas', 'fontes', 'transform', 'layouts', 'gcs', 'playout', 'paineis', 'acoes', 'midi'];
 
 const msgKey = (m) => `${m.ch}:${m.type}:${m.num}`;
+const pad2 = (n) => String(n).padStart(2, '0');
+const escSel = (s) => (globalThis.CSS?.escape ? CSS.escape(String(s)) : String(s).replace(/["\\]/g, '\\$&'));
 const describe = (m) => {
   if (!m) return '—';
-  return `CH ${m.ch + 1} · ${m.type === 'cc' ? 'CC' : 'Nota'} ${m.num}`;
+  const base = `CH${m.ch + 1} · ${m.type === 'cc' ? 'CC' : 'N'}${pad2(m.num)}`;
+  return m.inv ? `${base} ⇅` : base;
 };
+const normText = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 
 export function createMidiController({ getActions, runAction, modal, esc, toast }) {
+  const t = (s) => window.CDi18n?.t(s) ?? s;
   const state = loadState();
   let access = null;
   let learnActionId = null;
-  let lastMsgText = 'Nenhum sinal MIDI recebido ainda';
+  let selectedCat = 'all';
+  let lastMsgText = t('Nenhum sinal MIDI recebido ainda');
   let activeModal = null;
-  const ccLastHigh = new Map(); // evita disparo repetido enquanto um knob/fader está >= 64
+  let ledTimer = 0;
+  const ccLastHigh = new Map(); // evita disparo repetido enquanto botão/knob CC está >= 64
+  const lastNorm = new Map(); // actionId -> último valor 0..1 para barra ao vivo no modal
+
+  // Estado do modo Auto-preencher (setup ou assistente passo a passo)
+  let autoPanelOpen = false;
+  let autoPreset = 'essential';
+  let autoOverwrite = false;
+  let wiz = null; // { queue: action[], idx: number, mapped: number, lastKey: string, lastAt: number }
 
   const save = () => {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {}
@@ -60,6 +77,257 @@ export function createMidiController({ getActions, runAction, modal, esc, toast 
     }
   }
 
+  function pulseLed(isCc) {
+    if (!activeModal) return;
+    const led = activeModal.querySelector('#cd-midi-led');
+    if (!led) return;
+    led.classList.remove('pulse-cc', 'pulse-note');
+    void led.offsetWidth;
+    led.classList.add(isCc ? 'pulse-cc' : 'pulse-note');
+    clearTimeout(ledTimer);
+    ledTimer = setTimeout(() => led.classList.remove('pulse-cc', 'pulse-note'), 180);
+  }
+
+  function updateLiveBar(actionId, norm) {
+    if (!activeModal) return;
+    const row = activeModal.querySelector(`[data-midi-row="${escSel(actionId)}"]`);
+    if (!row) return;
+    const pct = Math.round(Math.max(0, Math.min(1, norm)) * 100);
+    const fill = row.querySelector('.cd-midi-fill');
+    const lbl = row.querySelector('.cd-midi-val');
+    if (fill) fill.style.width = `${pct}%`;
+    if (lbl) lbl.textContent = `${pct}%`;
+  }
+
+  function getFilteredActions(actions) {
+    const qRaw = (activeModal?.querySelector('#cd-midi-q')?.value || '').trim();
+    const q = normText(qRaw);
+    return actions.filter((a) => {
+      if (selectedCat === 'mapped' && !state.mappings[a.id]) return false;
+      if (selectedCat !== 'all' && selectedCat !== 'mapped' && a.cat !== selectedCat) return false;
+      if (q && !normText(`${a.label} ${a.hint || ''} ${a.cat} ${a.aliases || ''} ${a.id}`).includes(q)) return false;
+      return true;
+    });
+  }
+
+  function buildAutoQueue(preset, actions) {
+    const usable = actions.filter((a) => a.id !== 'midi.open' && !a.disabled);
+    const byId = new Map(usable.map((a) => [a.id, a]));
+    const picked = [];
+    const seen = new Set();
+    const push = (a) => { if (a && !seen.has(a.id)) { seen.add(a.id); picked.push(a); } };
+    const pushId = (id) => push(byId.get(id));
+
+    if (preset === 'audio') {
+      pushId('audio.master.vol');
+      pushId('audio.master.mute');
+      pushId('audio.dim');
+      pushId('audio.monitor.vol');
+      pushId('audio.monitor.listen');
+      pushId('audio.music.vol');
+      pushId('audio.music.mute');
+      pushId('audio.pad.vol');
+      pushId('audio.pad.mute');
+      usable.filter((a) => a.id.startsWith('audio.ch.vol.')).forEach(push);
+      usable.filter((a) => a.id.startsWith('audio.ch.mute.')).forEach(push);
+      usable.filter((a) => a.id.startsWith('audio.bus.vol.')).forEach(push);
+      usable.filter((a) => a.id.startsWith('audio.bus.mute.')).forEach(push);
+    } else if (preset === 'switcher') {
+      pushId('pgm.cut');
+      pushId('pgm.auto');
+      pushId('pgm.ftb');
+      pushId('mode.studio');
+      pushId('mode.switcher');
+      usable.filter((a) => a.id.startsWith('pscene.preview.')).slice(0, 8).forEach(push);
+      usable.filter((a) => a.id.startsWith('pscene.cut.')).slice(0, 8).forEach(push);
+      usable.filter((a) => /^scene\.[1-6]$/.test(a.id)).forEach(push);
+      usable.filter((a) => a.id.startsWith('source.pgm.')).slice(0, 8).forEach(push);
+    } else if (preset === 'filtered') {
+      getFilteredActions(usable).forEach(push);
+    } else {
+      pushId('pgm.cut');
+      pushId('pgm.auto');
+      pushId('pgm.ftb');
+      pushId('audio.master.vol');
+      pushId('audio.master.mute');
+      pushId('audio.monitor.vol');
+      pushId('audio.music.vol');
+      pushId('audio.music.mute');
+      pushId('audio.pad.vol');
+      pushId('audio.pad.mute');
+      usable.filter((a) => a.id.startsWith('audio.ch.vol.')).slice(0, 4).forEach(push);
+      usable.filter((a) => a.id.startsWith('audio.ch.mute.')).slice(0, 4).forEach(push);
+      usable.filter((a) => a.id.startsWith('pscene.cut.')).slice(0, 4).forEach(push);
+      usable.filter((a) => /^scene\.[1-6]$/.test(a.id)).slice(0, 4).forEach(push);
+      pushId('live.mic');
+      pushId('live.record');
+    }
+
+    return autoOverwrite ? picked : picked.filter((a) => !state.mappings[a.id]);
+  }
+
+  function assignMapping(actionId, mapping, isCont) {
+    if (isCont && state.mappings[actionId]?.inv) mapping.inv = true;
+    const kNew = msgKey(mapping);
+    for (const [aid, m] of Object.entries(state.mappings)) {
+      if (m && msgKey(m) === kNew) delete state.mappings[aid];
+    }
+    state.mappings[actionId] = mapping;
+  }
+
+  function autoAssignStandardCh1(preset) {
+    const actions = (getActions?.() || []).filter((a) => a.id !== 'midi.open');
+    const queue = buildAutoQueue(preset, actions);
+    if (!queue.length) {
+      toast?.(t('Todas as ações deste conjunto já estão mapeadas.'), 'info');
+      return;
+    }
+    const usedCc = new Set();
+    const usedNote = new Set();
+    if (!autoOverwrite) {
+      for (const m of Object.values(state.mappings)) {
+        if (!m || m.ch !== 0) continue;
+        if (m.type === 'cc') usedCc.add(m.num);
+        if (m.type === 'note') usedNote.add(m.num);
+      }
+    }
+    const ccPool = [7, 1, 2, 3, 4, 5, 6, ...Array.from({ length: 112 }, (_, i) => i + 16).filter((n) => n !== 32 && n !== 64)];
+    const notePool = Array.from({ length: 92 }, (_, i) => i + 36);
+    const nextFree = (pool, used) => pool.find((n) => !used.has(n));
+
+    let count = 0;
+    for (const a of queue) {
+      if (a.continuous) {
+        const num = nextFree(ccPool, usedCc);
+        if (num == null) continue;
+        usedCc.add(num);
+        assignMapping(a.id, { ch: 0, type: 'cc', num }, true);
+        count++;
+      } else {
+        const num = nextFree(notePool, usedNote);
+        if (num == null) continue;
+        usedNote.add(num);
+        assignMapping(a.id, { ch: 0, type: 'note', num }, false);
+        count++;
+      }
+    }
+    save();
+    wiz = null;
+    learnActionId = null;
+    updateModalStatus();
+    renderAutoPanel();
+    renderModalList();
+    toast?.(`${count} ${t('controles MIDI preenchidos automaticamente (CH 1).')}`, 'ok');
+  }
+
+  async function startWizard(preset) {
+    if (!access && !(await enable())) return;
+    const actions = (getActions?.() || []).filter((a) => a.id !== 'midi.open');
+    const queue = buildAutoQueue(preset, actions);
+    if (!queue.length) {
+      toast?.(t('Todas as ações deste conjunto já estão mapeadas.'), 'info');
+      return;
+    }
+    autoPanelOpen = true;
+    wiz = { queue, idx: 0, mapped: 0, lastKey: '', lastAt: 0 };
+    learnActionId = queue[0].id;
+    renderAutoPanel();
+    renderModalList();
+    scrollCurrentRowIntoView();
+  }
+
+  function stopWizard({ silent = false } = {}) {
+    if (!wiz) return;
+    const mapped = wiz.mapped;
+    wiz = null;
+    learnActionId = null;
+    renderAutoPanel();
+    renderModalList();
+    if (!silent) toast?.(`${t('Assistente concluído')}: ${mapped} ${t('mapeado(s).')}`, mapped ? 'ok' : 'info');
+  }
+
+  function stepWizard(delta) {
+    if (!wiz) return;
+    const next = wiz.idx + delta;
+    if (next < 0) return;
+    if (next >= wiz.queue.length) {
+      stopWizard();
+      return;
+    }
+    wiz.idx = next;
+    learnActionId = wiz.queue[next].id;
+    renderAutoPanel();
+    renderModalList();
+    scrollCurrentRowIntoView();
+  }
+
+  function scrollCurrentRowIntoView() {
+    if (!activeModal || !learnActionId) return;
+    const row = activeModal.querySelector(`[data-midi-row="${escSel(learnActionId)}"]`);
+    row?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+  }
+
+  function renderAutoPanel() {
+    if (!activeModal) return;
+    const box = activeModal.querySelector('#cd-midi-wiz');
+    const toggleBtn = activeModal.querySelector('#cd-midi-auto');
+    if (toggleBtn) toggleBtn.classList.toggle('on', autoPanelOpen || !!wiz);
+    if (!box) return;
+    box.hidden = !autoPanelOpen && !wiz;
+    if (box.hidden) return;
+
+    if (wiz) {
+      if (wiz.idx >= wiz.queue.length) { stopWizard(); return; }
+      const cur = wiz.queue[wiz.idx];
+      const total = wiz.queue.length;
+      const pct = Math.round((wiz.idx / Math.max(1, total)) * 100);
+      const isCont = !!cur?.continuous;
+      box.innerHTML = `<div class="cd-midi-wiz-run">
+        <div class="cd-midi-wiz-head">
+          <span class="cd-midi-wiz-step">${esc(t('Passo'))} ${wiz.idx + 1}/${total}</span>
+          <b class="grow">${esc(cur?.label || cur?.id || '')} ${isCont ? `<em class="cd-midi-tag">${esc(t('Fader'))}</em>` : ''}</b>
+          <span class="cd-midi-wiz-cue">${esc(isCont ? t('Mova um fader ou knob (CC)…') : t('Pressione um botão ou pad…'))}</span>
+        </div>
+        <div class="cd-midi-wiz-bar"><i style="width:${pct}%"></i></div>
+        <div class="cd-midi-wiz-actions">
+          <button type="button" class="btn sm ghost" id="cd-mw-prev" ${wiz.idx === 0 ? 'disabled' : ''}>← ${esc(t('Voltar'))}</button>
+          <button type="button" class="btn sm ghost" id="cd-mw-skip">${esc(t('Pular'))} →</button>
+          <span class="grow"></span>
+          <button type="button" class="btn sm" id="cd-mw-stop">${esc(t('Concluir'))}</button>
+        </div>
+      </div>`;
+      box.querySelector('#cd-mw-prev').onclick = () => stepWizard(-1);
+      box.querySelector('#cd-mw-skip').onclick = () => stepWizard(1);
+      box.querySelector('#cd-mw-stop').onclick = () => stopWizard();
+      return;
+    }
+
+    const actions = (getActions?.() || []).filter((a) => a.id !== 'midi.open');
+    const pendingCount = buildAutoQueue(autoPreset, actions).length;
+    box.innerHTML = `<div class="cd-midi-wiz-setup">
+      <div class="cd-midi-wiz-row">
+        <select class="input sm" id="cd-mw-preset" aria-label="${esc(t('Conjunto de controles'))}">
+          <option value="essential" ${autoPreset === 'essential' ? 'selected' : ''}>${esc(t('Essencial (Mesa + Áudio)'))}</option>
+          <option value="audio" ${autoPreset === 'audio' ? 'selected' : ''}>${esc(t('Só Áudio / Mixer'))}</option>
+          <option value="switcher" ${autoPreset === 'switcher' ? 'selected' : ''}>${esc(t('Mesa & Cenas'))}</option>
+          <option value="filtered" ${autoPreset === 'filtered' ? 'selected' : ''}>${esc(t('Lista filtrada atual'))}</option>
+        </select>
+        <button type="button" class="btn sm primary" id="cd-mw-start" ${pendingCount ? '' : 'disabled'}>${esc(t('Iniciar guia'))} (${pendingCount})</button>
+        <button type="button" class="btn sm" id="cd-mw-quick" ${pendingCount ? '' : 'disabled'} title="${esc(t('Atribui CC/Nota sequenciais em CH 1 sem mover o controlador'))}">${esc(t('Preencher CH 1'))}</button>
+      </div>
+      <label class="cd-midi-wiz-opt">
+        <input type="checkbox" id="cd-mw-over" ${autoOverwrite ? 'checked' : ''}>
+        <span>${esc(t('Substituir mapeamentos já existentes'))}</span>
+        <span class="grow"></span>
+        <small>${esc(t('No guia, basta pressionar/mover cada controle em sequência — avança sozinho.'))}</small>
+      </label>
+    </div>`;
+    box.querySelector('#cd-mw-preset').onchange = (e) => { autoPreset = e.target.value; renderAutoPanel(); };
+    box.querySelector('#cd-mw-over').onchange = (e) => { autoOverwrite = !!e.target.checked; renderAutoPanel(); };
+    box.querySelector('#cd-mw-start').onclick = () => startWizard(autoPreset);
+    box.querySelector('#cd-mw-quick').onclick = () => autoAssignStandardCh1(autoPreset);
+  }
+
   function onMidiMessage(input, ev) {
     const data = ev?.data;
     if (!data || data.length < 2) return;
@@ -67,16 +335,17 @@ export function createMidiController({ getActions, runAction, modal, esc, toast 
     const status = data[0] & 0xf0;
     const ch = data[0] & 0x0f;
     const num = data[1];
-    const val = data[2] ?? 0;
+    const val = data.length >= 3 ? data[2] : 0;
 
     let type = null;
     let trigger = false;
-    if (status === 0x90) { // Note On
+    if (status === 0x90) { // Note On (val 0 equivale a Note Off no padrão MIDI)
+      if (val === 0) return;
       type = 'note';
-      trigger = val > 0;
+      trigger = true;
     } else if (status === 0x80) { // Note Off
       return;
-    } else if (status === 0xb0) { // Control Change
+    } else if (status === 0xb0) { // Control Change (faders, knobs, pedais e botões CC)
       type = 'cc';
       const k = `${input.id}:${ch}:cc:${num}`;
       const wasHigh = !!ccLastHigh.get(k);
@@ -87,38 +356,84 @@ export function createMidiController({ getActions, runAction, modal, esc, toast 
       return;
     }
 
-    lastMsgText = `${input.name || 'MIDI'} · CH ${ch + 1} · ${type === 'cc' ? 'CC' : 'Nota'} ${num} = ${val}`;
+    lastMsgText = `${input.name || 'MIDI'} · CH${ch + 1} · ${type === 'cc' ? 'CC' : 'N'}${pad2(num)} = ${val}`;
     updateModalStatus();
+    pulseLed(type === 'cc');
 
-    if (learnActionId && trigger) {
-      const mapping = { ch, type, num };
-      const kNew = msgKey(mapping);
-      for (const [aid, m] of Object.entries(state.mappings)) {
-        if (m && msgKey(m) === kNew) delete state.mappings[aid];
+    const k = msgKey({ ch, type, num });
+
+    if (learnActionId) {
+      const actions = getActions?.() || [];
+      const target = actions.find((a) => a.id === learnActionId);
+      const isCont = !!target?.continuous;
+      const now = performance.now();
+
+      if (wiz && k === wiz.lastKey && (now - wiz.lastAt) < 1200) return;
+      if (wiz && (now - wiz.lastAt) < 280) return;
+
+      if (isCont) {
+        if (type !== 'cc') {
+          toast?.(t('Mova um fader ou knob (CC) para mapear este controle de volume.'), 'warn');
+          return;
+        }
+      } else if (!trigger) {
+        return;
       }
-      state.mappings[learnActionId] = mapping;
+
+      const mapping = { ch, type, num };
+      assignMapping(learnActionId, mapping, isCont);
       const mappedId = learnActionId;
-      learnActionId = null;
       save();
-      renderModalList();
-      const label = getActions().find((a) => a.id === mappedId)?.label || mappedId;
-      toast?.(`MIDI mapeado: ${describe(mapping)} → ${label}`, 'ok');
+      updateModalStatus();
+
+      if (wiz) {
+        wiz.lastKey = k;
+        wiz.lastAt = now;
+        wiz.mapped++;
+        if (wiz.idx + 1 < wiz.queue.length) {
+          wiz.idx++;
+          learnActionId = wiz.queue[wiz.idx].id;
+          renderAutoPanel();
+          renderModalList();
+          scrollCurrentRowIntoView();
+          toast?.(`${t('MIDI mapeado')}: ${describe(mapping)} → ${target?.label || mappedId}`, 'ok');
+        } else {
+          stopWizard();
+        }
+      } else {
+        learnActionId = null;
+        renderModalList();
+        toast?.(`${t('MIDI mapeado')}: ${describe(mapping)} → ${target?.label || mappedId}`, 'ok');
+      }
       return;
     }
 
-    if (!trigger) return;
-    const k = msgKey({ ch, type, num });
+    // Fast path: só consulta catálogo se houver pelo menos 1 ação mapeada para essa tecla/CC
+    const matchedIds = [];
     for (const [actionId, m] of Object.entries(state.mappings)) {
-      if (m && msgKey(m) === k) {
-        runAction(actionId, { source: 'midi', value: val, channel: ch + 1 });
-        break;
+      if (m && msgKey(m) === k) matchedIds.push([actionId, m]);
+    }
+    if (!matchedIds.length) return;
+
+    const actions = getActions?.() || [];
+    const norm = Math.max(0, Math.min(1, val / 127));
+    for (const [actionId, m] of matchedIds) {
+      const action = actions.find((a) => a.id === actionId);
+      if (action?.continuous) {
+        if (type !== 'cc') continue;
+        const eff = m.inv ? 1 - norm : norm;
+        lastNorm.set(actionId, eff);
+        runAction(actionId, { source: 'midi', type, num, value: val, norm: eff, channel: ch + 1, continuous: true });
+        updateLiveBar(actionId, eff);
+      } else if (trigger) {
+        runAction(actionId, { source: 'midi', type, num, value: val, norm, channel: ch + 1, continuous: false });
       }
     }
   }
 
   async function enable({ silent = false } = {}) {
     if (!supported()) {
-      if (!silent) toast?.('Web MIDI não está disponível neste navegador (use Chrome/Edge/Desktop).', 'warn');
+      if (!silent) toast?.(t('Web MIDI não está disponível neste navegador (use Chrome/Edge/Desktop).'), 'warn');
       return false;
     }
     try {
@@ -131,11 +446,11 @@ export function createMidiController({ getActions, runAction, modal, esc, toast 
       updateModalStatus();
       if (!silent) {
         const n = access.inputs.size;
-        toast?.(n ? `MIDI ativo (${n} controlador${n > 1 ? 'es' : ''}).` : 'MIDI ativo — conecte um controlador USB.', 'ok');
+        toast?.(n ? `${t('MIDI ativo')} (${n}).` : t('MIDI ativo — conecte um controlador USB.'), 'ok');
       }
       return true;
-    } catch (e) {
-      if (!silent) toast?.('Permissão MIDI negada ou indisponível.', 'err');
+    } catch {
+      if (!silent) toast?.(t('Permissão MIDI negada ou indisponível.'), 'err');
       return false;
     }
   }
@@ -144,44 +459,86 @@ export function createMidiController({ getActions, runAction, modal, esc, toast 
     if (!activeModal) return;
     const sel = activeModal.querySelector('#cd-midi-dev');
     const st = activeModal.querySelector('#cd-midi-status');
+    const cnt = activeModal.querySelector('#cd-midi-count');
     const last = activeModal.querySelector('#cd-midi-last');
     const btn = activeModal.querySelector('#cd-midi-enable');
     const inputs = access ? [...access.inputs.values()] : [];
+    const mappedTotal = Object.keys(state.mappings).length;
     if (sel) {
       const cur = state.deviceId || '';
-      sel.innerHTML = `<option value="">Todos os controladores</option>${inputs.map((i) => `<option value="${esc(i.id)}" ${i.id === cur ? 'selected' : ''}>${esc(i.name || i.id)}</option>`).join('')}`;
+      const opts = `<option value="">${esc(t('Todos os controladores'))}</option>${inputs.map((i) => `<option value="${esc(i.id)}" ${i.id === cur ? 'selected' : ''}>${esc(i.name || i.id)}</option>`).join('')}`;
+      if (sel.dataset.sig !== opts) {
+        sel.dataset.sig = opts;
+        sel.innerHTML = opts;
+      }
     }
-    if (st) st.textContent = access ? (inputs.length ? `Conectado (${inputs.length})` : 'Nenhum dispositivo') : 'Desligado';
+    if (st) st.textContent = access ? (inputs.length ? `${t('Conectado')} (${inputs.length})` : t('Nenhum dispositivo')) : t('Desligado');
     if (st) st.classList.toggle('on', !!access && inputs.length > 0);
-    if (btn) btn.textContent = access ? 'Reconectar' : 'Ativar MIDI';
+    if (cnt) cnt.textContent = `${mappedTotal} ${t('mapeados')}`;
+    if (btn) btn.textContent = access ? t('Reconectar') : t('Ativar MIDI');
     if (last) last.textContent = lastMsgText;
+  }
+
+  function renderCatFilters(actions) {
+    if (!activeModal) return;
+    const box = activeModal.querySelector('#cd-midi-cats');
+    if (!box) return;
+    const counts = {};
+    let mappedCount = 0;
+    for (const a of actions) {
+      counts[a.cat] = (counts[a.cat] || 0) + 1;
+      if (state.mappings[a.id]) mappedCount++;
+    }
+    const chips = [
+      `<button type="button" class="cd-midi-chip ${selectedCat === 'all' ? 'on' : ''}" data-mcat="all">${esc(t('Todos'))} <b>${actions.length}</b></button>`,
+      `<button type="button" class="cd-midi-chip is-mapped ${selectedCat === 'mapped' ? 'on' : ''}" data-mcat="mapped">${esc(t('Só mapeados'))} <b>${mappedCount}</b></button>`,
+      ...CAT_ORDER.filter((c) => counts[c]).map((c) => `<button type="button" class="cd-midi-chip ${selectedCat === c ? 'on' : ''}" data-mcat="${esc(c)}">${esc(t(CAT_LABELS[c] || c))} <b>${counts[c]}</b></button>`),
+    ];
+    box.innerHTML = chips.join('');
+    box.querySelectorAll('[data-mcat]').forEach((b) => {
+      b.onclick = () => {
+        selectedCat = b.dataset.mcat;
+        renderModalList();
+        if (autoPanelOpen && !wiz) renderAutoPanel();
+      };
+    });
   }
 
   function renderModalList() {
     if (!activeModal) return;
     const box = activeModal.querySelector('#cd-midi-list');
     if (!box) return;
-    const q = (activeModal.querySelector('#cd-midi-q')?.value || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-    const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const qRaw = (activeModal.querySelector('#cd-midi-q')?.value || '').trim();
     const actions = (getActions?.() || []).filter((a) => a.id !== 'midi.open');
-    const filtered = q
-      ? actions.filter((a) => norm(`${a.label} ${a.hint || ''} ${a.cat} ${a.aliases || ''} ${a.id}`).includes(q))
-      : actions;
+    renderCatFilters(actions);
+    const filtered = getFilteredActions(actions);
     if (!filtered.length) {
-      box.innerHTML = `<div class="empty" style="padding:18px 8px">Nenhuma ação encontrada para “${esc(activeModal.querySelector('#cd-midi-q')?.value || '')}”.</div>`;
+      const emptyMsg = selectedCat === 'mapped' && !qRaw
+        ? t('Nenhum controle mapeado ainda. Clique em Aprender ou use Auto-preencher…')
+        : `${t('Nenhuma ação encontrada para')} “${qRaw}”.`;
+      box.innerHTML = `<div class="cd-midi-empty">${esc(emptyMsg)}</div>`;
       return;
     }
     const groups = CAT_ORDER.map((cat) => {
       const items = filtered.filter((a) => a.cat === cat);
       if (!items.length) return '';
-      return `<div class="sc-hk-group"><b>${esc(CAT_LABELS[cat] || cat)}</b>${items.map((a) => {
+      return `<div class="sc-hk-group cd-midi-group"><div class="cd-midi-ghead"><b>${esc(t(CAT_LABELS[cat] || cat))}</b><span>${items.length}</span></div>${items.map((a) => {
         const m = state.mappings[a.id];
         const learning = learnActionId === a.id;
-        return `<div class="sc-hk-row cd-midi-row">
-          <span class="grow"><span>${esc(a.label)}</span><small>${esc(a.hint || a.id)}</small></span>
-          <kbd>${esc(describe(m))}</kbd>
-          <button type="button" class="btn sm ${learning ? 'primary' : 'ghost'}" data-ml="${esc(a.id)}">${learning ? 'Aguardando…' : (m ? 'Reaprender' : 'Aprender')}</button>
-          <button type="button" class="btn sm ghost icon" data-mc="${esc(a.id)}" ${m ? '' : 'disabled'} title="Limpar mapeamento">✕</button>
+        const isCont = !!a.continuous;
+        const curNorm = isCont ? (typeof a.getValue === 'function' ? a.getValue() : (lastNorm.get(a.id) ?? 0)) : 0;
+        const pct = Math.round(Math.max(0, Math.min(1, Number(curNorm) || 0)) * 100);
+        return `<div class="sc-hk-row cd-midi-row ${isCont ? 'is-fader' : ''} ${m ? 'is-mapped' : ''} ${learning ? 'is-learning' : ''}" data-midi-row="${esc(a.id)}">
+          <span class="grow">
+            <span class="cd-midi-title">${esc(a.label)}${isCont ? ` <em class="cd-midi-tag">${esc(t('Fader'))}</em>` : ''}</span>
+            <small>${esc(a.hint || a.id)}</small>
+            ${isCont ? `<span class="cd-midi-meter"><i class="cd-midi-fill" style="width:${pct}%"></i></span>` : ''}
+          </span>
+          ${isCont ? `<span class="cd-midi-val">${pct}%</span>` : ''}
+          <kbd class="${m ? 'has-map' : ''}">${esc(describe(m))}</kbd>
+          ${isCont && m ? `<button type="button" class="btn sm ghost ${m.inv ? 'on' : ''}" data-mi="${esc(a.id)}" title="${esc(t('Inverter direção do fader'))}">⇅</button>` : ''}
+          <button type="button" class="btn sm ${learning ? 'primary' : 'ghost'}" data-ml="${esc(a.id)}">${learning ? esc(isCont ? t('Mova o fader…') : t('Aguardando…')) : esc(m ? t('Reaprender') : t('Aprender'))}</button>
+          <button type="button" class="btn sm ghost icon" data-mc="${esc(a.id)}" ${m ? '' : 'disabled'} title="${esc(t('Limpar mapeamento'))}">✕</button>
         </div>`;
       }).join('')}</div>`;
     }).join('');
@@ -189,7 +546,17 @@ export function createMidiController({ getActions, runAction, modal, esc, toast 
     box.querySelectorAll('[data-ml]').forEach((b) => {
       b.onclick = async () => {
         if (!access && !(await enable())) return;
+        if (wiz) { wiz = null; renderAutoPanel(); }
         learnActionId = learnActionId === b.dataset.ml ? null : b.dataset.ml;
+        renderModalList();
+      };
+    });
+    box.querySelectorAll('[data-mi]').forEach((b) => {
+      b.onclick = () => {
+        const m = state.mappings[b.dataset.mi];
+        if (!m) return;
+        m.inv = !m.inv;
+        save();
         renderModalList();
       };
     });
@@ -197,29 +564,46 @@ export function createMidiController({ getActions, runAction, modal, esc, toast 
       b.onclick = () => {
         delete state.mappings[b.dataset.mc];
         save();
+        updateModalStatus();
         renderModalList();
+        if (autoPanelOpen && !wiz) renderAutoPanel();
       };
     });
   }
 
   function open() {
+    selectedCat = 'all';
+    wiz = null;
     modal(`<div class="cd-midi-modal sc-hotkeys-editor">
-      <h3>Controle MIDI</h3>
-      <p class="sub">Mapeie pads, botões, knobs ou faders de qualquer controlador USB MIDI para cenas, corte, fontes, transformações, áudio, GCs e ações ao vivo.</p>
+      <div class="cd-midi-head">
+        <div>
+          <h3>${esc(t('Controle MIDI'))}</h3>
+          <p class="sub">${esc(t('Mesa, faders de volume (CC 0–127), mudo, cenas, fontes e GCs. Para áudios individuais do Pad, use Áudio → Pad → MIDI.'))}</p>
+        </div>
+        <div class="cd-midi-meta">
+          <span class="cd-midi-count" id="cd-midi-count">0 ${esc(t('mapeados'))}</span>
+          <span class="cd-midi-pill" id="cd-midi-status">${esc(t('Desligado'))}</span>
+        </div>
+      </div>
       <div class="cd-midi-top">
-        <select class="input" id="cd-midi-dev" aria-label="Controlador MIDI"><option value="">Todos os controladores</option></select>
-        <button type="button" class="btn sm primary" id="cd-midi-enable">Ativar MIDI</button>
-        <span class="cd-midi-pill" id="cd-midi-status">Desligado</span>
+        <select class="input sm" id="cd-midi-dev" aria-label="${esc(t('Controlador MIDI'))}"><option value="">${esc(t('Todos os controladores'))}</option></select>
+        <button type="button" class="btn sm" id="cd-midi-auto">${esc(t('Auto-preencher…'))}</button>
+        <button type="button" class="btn sm primary" id="cd-midi-enable">${esc(t('Ativar MIDI'))}</button>
       </div>
+      <div class="cd-midi-wiz" id="cd-midi-wiz" hidden></div>
       <div class="cd-midi-bar">
-        <input type="search" class="input" id="cd-midi-q" placeholder="Filtrar ações — ex.: corte, cena, travar, centralizar, gc, microfone…">
-        <span class="cd-midi-last" id="cd-midi-last">${esc(lastMsgText)}</span>
+        <input type="search" class="input sm" id="cd-midi-q" placeholder="${esc(t('Filtrar ações — ex.: volume, master, mudo, corte, cena, gc…'))}">
+        <div class="cd-midi-monitor" title="${esc(t('Último sinal MIDI recebido'))}">
+          <i class="cd-midi-led" id="cd-midi-led" aria-hidden="true"></i>
+          <span class="cd-midi-last" id="cd-midi-last">${esc(lastMsgText)}</span>
+        </div>
       </div>
+      <div class="cd-midi-cats" id="cd-midi-cats"></div>
       <div id="cd-midi-list" class="cd-midi-list"></div>
       <div class="modal-actions">
-        <button type="button" class="btn ghost danger" id="cd-midi-clearall">Limpar todos</button>
+        <button type="button" class="btn ghost danger" id="cd-midi-clearall">${esc(t('Limpar todos'))}</button>
         <span class="grow"></span>
-        <button type="button" class="btn" data-close>Fechar</button>
+        <button type="button" class="btn" data-close>${esc(t('Fechar'))}</button>
       </div>
     </div>`, {
       onMount(m) {
@@ -227,18 +611,31 @@ export function createMidiController({ getActions, runAction, modal, esc, toast 
         m.parentElement?.classList.add('modal-no-blur');
         m.querySelector('#cd-midi-dev').onchange = (e) => { state.deviceId = e.target.value; save(); };
         m.querySelector('#cd-midi-enable').onclick = () => enable();
-        m.querySelector('#cd-midi-q').oninput = () => renderModalList();
+        m.querySelector('#cd-midi-auto').onclick = () => {
+          if (wiz) { stopWizard({ silent: true }); autoPanelOpen = false; }
+          else autoPanelOpen = !autoPanelOpen;
+          renderAutoPanel();
+        };
+        m.querySelector('#cd-midi-q').oninput = () => {
+          renderModalList();
+          if (autoPanelOpen && !wiz) renderAutoPanel();
+        };
         m.querySelector('#cd-midi-clearall').onclick = () => {
           state.mappings = {};
           learnActionId = null;
+          wiz = null;
           save();
+          updateModalStatus();
+          renderAutoPanel();
           renderModalList();
-          toast?.('Mapeamentos MIDI limpos.', 'info');
+          toast?.(t('Mapeamentos MIDI limpos.'), 'info');
         };
-        if (supported() && !access) enable({ silent: true }).then(() => { updateModalStatus(); renderModalList(); });
-        else { updateModalStatus(); renderModalList(); }
+        if (supported() && !access) enable({ silent: true }).then(() => { updateModalStatus(); renderAutoPanel(); renderModalList(); });
+        else { updateModalStatus(); renderAutoPanel(); renderModalList(); }
         return () => {
+          clearTimeout(ledTimer);
           learnActionId = null;
+          wiz = null;
           activeModal = null;
         };
       },

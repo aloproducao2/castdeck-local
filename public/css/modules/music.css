@@ -1356,3 +1356,98 @@
 @media (max-width: 520px) {
   #pr-grouped { margin-left: 0; }
 }
+
+/* Controle MIDI direto no Pad (painel lateral + janela /pad.html) */
+#music-pad-midi.on, #pad-win-midi.active {
+  background: var(--accent-soft);
+  border-color: hsl(252 96% 67% / .55);
+  color: var(--accent-text);
+}
+.music-head > div.music-head-acts { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px; }
+.pad-midi-bar {
+  margin-top: 6px;
+  padding: 7px 8px;
+  border: 1px solid hsl(252 96% 67% / .35);
+  border-radius: 9px;
+  background: hsl(252 96% 67% / .08);
+  display: grid;
+  gap: 5px;
+}
+.pad-midi-row, .pad-midi-hint {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.pad-midi-run {
+  display: grid;
+  grid-template-columns: auto 1fr auto auto auto;
+  align-items: center;
+  gap: 5px;
+}
+.pad-midi-run > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; }
+.pad-midi-run > .pad-midi-cue { grid-column: 1 / 3; }
+.pad-midi-run > #pm-prev, .pad-midi-run > #pm-skip, .pad-midi-run > #pm-done { justify-self: end; }
+.pad-win-midi-bar .pad-midi-run {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.pad-win-midi-bar .pad-midi-run > b { flex: 1 1 160px; }
+.pad-midi-row .btn, .pad-midi-run .btn { min-height: 24px; padding: 0 8px; font-size: 10.5px; }
+.pad-midi-ok { background: rgba(34,197,94,.18) !important; border-color: rgba(34,197,94,.45) !important; color: #4ade80 !important; }
+.pad-midi-hint { font-size: 10px; color: var(--text-2); }
+.pad-midi-hint small, .pad-midi-last { font-size: 9.5px; color: var(--text-2); opacity: .85; }
+.pad-midi-hint-inline { font-size: 11px; color: var(--text-2); }
+.pad-midi-chk { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; font-size: 10.5px; color: var(--text-1); }
+.pad-midi-chk input { accent-color: var(--accent); margin: 0; }
+.pad-midi-step {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+.pad-midi-cue { font-size: 10.5px; color: #67e8f9; font-weight: 600; }
+.pad-mini-trigger { position: relative; }
+.pad-midi-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
+  border-radius: 5px;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: .02em;
+  background: hsl(191 100% 50% / .2);
+  color: #67e8f9;
+  border: 1px solid hsl(191 100% 50% / .35);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+  flex: none;
+}
+.pad-mini-trigger > .pad-midi-badge {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  z-index: 2;
+}
+.pad-midi-badge.empty {
+  background: hsl(252 96% 67% / .14);
+  color: var(--accent-text);
+  border-color: hsl(252 96% 67% / .35);
+}
+.pad-midi-badge.learning {
+  background: var(--accent);
+  color: #fff;
+  border-color: hsl(252 100% 80% / .7);
+  animation: pulse-rec 1.1s infinite ease-in-out;
+}
+.pad-mini-tile.is-learning, .pad-card.is-learning {
+  border-color: hsl(252 96% 67% / .95) !important;
+  box-shadow: 0 0 0 2px hsl(252 96% 67% / .35), 0 8px 20px -8px hsl(252 96% 67% / .55) !important;
+}
+.pad-win-midi-bar { margin: 0; }
+

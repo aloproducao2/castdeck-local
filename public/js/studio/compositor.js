@@ -36,7 +36,7 @@ export const DEFAULT_BRAND = {
   // false = comentÃ¡rios/enquetes/banner atrÃ¡s do DSK; true = acima do DSK 1/2.
   overlayLayers: { aboveDsk: false },
   // PIP (picture-in-picture) no canto: pensado para o intÃ©rprete de Libras. enabled + id = fonte mostrada.
-  pip: { enabled: false, id: '', pos: 'br', size: 30, aspect: '3:4', border: true, muted: false, volume: 100 },
+  pip: { enabled: false, id: '', pos: 'br', size: 30, aspect: '3:4', border: true, borderWidth: 3, borderColor: '#ffffff', shadow: true, muted: false, volume: 100 },
 };
 
 const num = (v, min, max, fallback) => (Number.isFinite(+v) ? Math.max(min, Math.min(max, +v)) : fallback);
@@ -763,12 +763,25 @@ export class Compositor {
   // widgets, DSK e replay (abaixo apenas de Cena Segura/FTB), em qualquer canto, sem mexer na cena.
   setPip(spec) {
     if (!spec || !spec.id) { this.pip = null; return; }
+    const rawColor = String(spec.borderColor || '').trim();
+    const borderColor = /^#[0-9a-f]{3,8}$/i.test(rawColor) ? rawColor : '#ffffff';
+    const normPos = (raw) => (raw && Number.isFinite(Number(raw.x)) && Number.isFinite(Number(raw.y)))
+      ? { x: Math.max(0, Math.min(100, Number(raw.x))), y: Math.max(0, Math.min(100, Number(raw.y))), free: !!raw.free }
+      : null;
+    const baseSize = num(spec.size, 8, 60, 30);
     this.pip = {
       id: String(spec.id),
       pos: ['tl', 'tr', 'bl', 'br'].includes(spec.pos) ? spec.pos : 'br',
-      size: num(spec.size, 8, 60, 30),
-      aspect: ['16:9', '4:3', '1:1', '3:4'].includes(spec.aspect) ? spec.aspect : '3:4',
+      posH: normPos(spec.posH),
+      posV: normPos(spec.posV),
+      size: baseSize,
+      sizeH: spec.sizeH != null ? num(spec.sizeH, 8, 60, baseSize) : baseSize,
+      sizeV: spec.sizeV != null ? num(spec.sizeV, 8, 60, baseSize) : baseSize,
+      aspect: ['16:9', '4:3', '1:1', '3:4', 'circle'].includes(spec.aspect) ? spec.aspect : '3:4',
       border: spec.border !== false,
+      borderWidth: num(spec.borderWidth, 1, 14, 3),
+      borderColor,
+      shadow: spec.shadow !== false,
     };
   }
 
@@ -777,41 +790,74 @@ export class Compositor {
     if (!p) return;
     const s = this.sources.get(p.id);
     if (!s || !s.el) return;
-    const el = s.el;
+    const useAlphaCanvas = s.kind === 'browser' && !!s.transparent && s.canvasEl instanceof HTMLCanvasElement;
+    const el = useAlphaCanvas ? s.canvasEl : s.el;
     const isImg = el instanceof HTMLImageElement;
-    const vw = isImg ? el.naturalWidth : el.videoWidth;
-    const vh = isImg ? el.naturalHeight : el.videoHeight;
+    const isCanvas = el instanceof HTMLCanvasElement;
+    const alphaSrc = s.kind === 'image' || (s.kind === 'browser' && !!s.transparent);
+    const vw = isImg ? el.naturalWidth : (isCanvas ? el.width : el.videoWidth);
+    const vh = isImg ? el.naturalHeight : (isCanvas ? el.height : el.videoHeight);
     const { ctx, W, H } = this;
     const m = Math.round(Math.min(W, H) * 0.025);
-    const ar = p.aspect === '16:9' ? 16 / 9 : p.aspect === '4:3' ? 4 / 3 : p.aspect === '1:1' ? 1 : 3 / 4;
-    // no 9:16 evita a faixa de interface dos apps (embaixo), a coluna de botÃµes (direita) e o letreiro
-    let uiBottom = this.vertical ? Math.round(H * 0.09) : 0;
-    if (this.vertical && this.ticker) uiBottom += Math.round(this.uh() * 0.062);
-    if (this.vertical && this._bz && !this._bz.top) uiBottom = Math.max(uiBottom, Math.round(H - this._bz.y0 + m));
-    const uiRight = this.vertical ? Math.round(W * 0.10) : 0;
-    // O PIP precisa caber inteiro na Ã¡rea segura, inclusive quando Ã© 16:9 no 9:16.
-    const availW = Math.max(40, W - 2 * m - uiRight);
-    const availH = Math.max(40, H - 2 * m - (p.pos.startsWith('b') ? uiBottom : 0));
-    let h = Math.round((H * p.size) / 100);
+    const isCircle = p.aspect === 'circle';
+    const ar = p.aspect === '16:9' ? 16 / 9 : p.aspect === '4:3' ? 4 / 3 : p.aspect === '1:1' || isCircle ? 1 : 3 / 4;
+    // Posição independente para horizontal (16:9) e vertical (9:16), como na legenda.
+    // Fallback para projetos antigos que tinham apenas p.pos ('tl' | 'tr' | 'bl' | 'br').
+    const legacyPos = typeof p.pos === 'string' ? p.pos : 'br';
+    const legacyMap = { tl: [0, 0], tc: [50, 0], tr: [100, 0], ml: [0, 50], mc: [50, 50], mr: [100, 50], bl: [0, 100], bc: [50, 100], br: [100, 100] };
+    const [lx, ly] = legacyMap[legacyPos] || [100, 100];
+    const orientCfg = (this.vertical ? p.posV : p.posH) || null;
+    const pxPct = Number.isFinite(Number(orientCfg?.x)) ? Math.max(0, Math.min(100, Number(orientCfg.x))) : lx;
+    const pyPct = Number.isFinite(Number(orientCfg?.y)) ? Math.max(0, Math.min(100, Number(orientCfg.y))) : ly;
+    const freePos = !!orientCfg?.free;
+    // no 9:16 evita a faixa de interface dos apps (embaixo), a coluna de botões (direita) e o letreiro
+    let uiBottom = this.vertical && !freePos ? Math.round(H * 0.09) : 0;
+    if (this.vertical && !freePos && this.ticker) uiBottom += Math.round(this.uh() * 0.062);
+    if (this.vertical && !freePos && this._bz && !this._bz.top) uiBottom = Math.max(uiBottom, Math.round(H - this._bz.y0 + m));
+    const uiRight = this.vertical && !freePos ? Math.round(W * 0.10) : 0;
+    // No modo livre (sliders X/Y), o PIP pode ir de borda a borda do canvas (0..100%).
+    const edgePad = freePos ? 0 : m;
+    const useBottomSafe = !freePos && pyPct >= 75 ? uiBottom : 0;
+    const useRightSafe = !freePos && pxPct >= 75 ? uiRight : 0;
+    // O PIP precisa caber inteiro na área útil, inclusive quando é 16:9 no 9:16.
+    const availW = Math.max(40, W - 2 * edgePad - useRightSafe);
+    const availH = Math.max(40, H - 2 * edgePad - useBottomSafe);
+    const curSize = this.vertical ? (p.sizeV ?? p.size) : (p.sizeH ?? p.size);
+    let h = Math.round((H * curSize) / 100);
     let w = Math.round(h * ar);
     if (w > availW) { w = availW; h = Math.round(w / ar); }
     if (h > availH) { h = availH; w = Math.round(h * ar); }
+    if (isCircle) { const d = Math.min(w, h); w = d; h = d; }
     if (h < 1 || w < 1) return;
-    const x = Math.max(m, Math.min(W - m - w, p.pos.endsWith('l') ? m : W - m - w - uiRight));
-    const y = Math.max(m, Math.min(H - m - h, p.pos.startsWith('t') ? m : H - m - h - uiBottom));
+    const minX = edgePad;
+    const maxX = Math.max(minX, W - edgePad - w - useRightSafe);
+    const minY = edgePad;
+    const maxY = Math.max(minY, H - edgePad - h - useBottomSafe);
+    const x = Math.round(minX + (maxX - minX) * (pxPct / 100));
+    const y = Math.round(minY + (maxY - minY) * (pyPct / 100));
     const r = Math.round(Math.min(W, H) * 0.018);
+    const pipPath = (px, py, pw, ph, pr) => {
+      if (isCircle) {
+        const rad = Math.max(0, Math.min(pw, ph) / 2);
+        ctx.beginPath();
+        ctx.arc(px + pw / 2, py + ph / 2, rad, 0, Math.PI * 2);
+        ctx.closePath();
+      } else {
+        roundRectPath(ctx, px, py, pw, ph, pr);
+      }
+    };
     if (!(vw > 0 && vh > 0)) {
       // A fonte pode ainda estar carregando (ex.: mÃ­dia fora do palco). Mostra o PIP marcado
       // em vez de sumir com ele; o quadro entra assim que o vÃ­deo tiver dimensÃµes.
       ctx.save();
       ctx.globalAlpha = 1;
-      roundRectPath(ctx, x, y, w, h, r);
+      pipPath(x, y, w, h, r);
       ctx.fillStyle = 'rgba(8,8,14,.92)';
       ctx.fill();
       if (p.border) {
-        ctx.strokeStyle = 'rgba(255,255,255,.5)';
-        ctx.lineWidth = Math.max(1.5, Math.round(H * 0.003));
-        roundRectPath(ctx, x + ctx.lineWidth / 2, y + ctx.lineWidth / 2, w - ctx.lineWidth, h - ctx.lineWidth, r);
+        ctx.strokeStyle = p.borderColor || '#ffffff';
+        ctx.lineWidth = Math.max(1, Math.round(num(p.borderWidth, 1, 14, 3) * (H / 720)));
+        pipPath(x + ctx.lineWidth / 2, y + ctx.lineWidth / 2, w - ctx.lineWidth, h - ctx.lineWidth, r);
         ctx.stroke();
       }
       ctx.fillStyle = 'rgba(255,255,255,.72)';
@@ -824,27 +870,29 @@ export class Compositor {
     }
     ctx.save();
     ctx.globalAlpha = 1;
-    if (this.brand.shadows !== false && p.shadow !== false && !this.lowPower && !this.liteRender) {
+    if (!alphaSrc && this.brand.shadows !== false && p.shadow !== false && !this.lowPower && !this.liteRender) {
       ctx.shadowColor = 'rgba(0,0,0,.55)';
       ctx.shadowBlur = H * 0.03;
       ctx.shadowOffsetY = H * 0.006;
     }
-    roundRectPath(ctx, x, y, w, h, r);
-    ctx.fillStyle = '#000';
-    ctx.fill();
+    pipPath(x, y, w, h, r);
+    if (!alphaSrc) {
+      ctx.fillStyle = '#000';
+      ctx.fill();
+    }
     ctx.shadowColor = 'transparent';
     ctx.clip();
-    // enquadramento da fonte tambÃ©m vale no PIP: ajuste manual (zoom/posiÃ§Ã£o/corte/fit) e enquadramento
-    // automÃ¡tico (efeitos de vÃ­deo) sÃ£o respeitados, igual ao desenho do palco.
+    // enquadramento da fonte também vale no PIP: ajuste manual (zoom/posição/corte/fit) e enquadramento
+    // automático (efeitos de vídeo) são respeitados, igual ao desenho do palco.
     const adjust = s.adjust ? normalizeAdjust(s.adjust) : null;
     // conteúdo wide (browser, tela, mídia) aparece inteiro no PIP, com fundo desfocado; câmera em retrato também.
     const wideContent = ['browser', 'screen', 'media', 'image'].includes(s.kind) && vw / vh > w / h * 1.05;
     const autoPortrait = isAutoPortrait({ source: s, vw, vh, vertical: this.vertical, adjust });
     const contain = sourceContain({ source: s, vw, vh, vertical: this.vertical, adjust, baseContain: wideContent });
-    const fx = !contain && this.vfx && s.kind === 'camera' && !isImg ? this.vfx.frame(s.id, el) : null;
+    const fx = !contain && this.vfx && s.kind === 'camera' && !isImg && !isCanvas ? this.vfx.frame(s.id, el) : null;
     const gFocus = !contain && s.kind === 'camera' ? this.vfx?.globalFocus?.(s.id, el, { vertical: this.vertical }) || null : null;
     const focus = gFocus || fx?.focus || null;
-    if (contain) {
+    if (contain && !alphaSrc) {
       if (wideContent || autoPortrait) {
         this.blurredCover(el, x, y, w, h, vw, vh, `pip:${s.id}`);
       } else {
@@ -857,9 +905,9 @@ export class Compositor {
     ctx.restore();
     if (p.border) {
       ctx.save();
-      ctx.strokeStyle = 'rgba(255,255,255,.55)';
-      ctx.lineWidth = Math.max(1.5, Math.round(H * 0.003));
-      roundRectPath(ctx, x + ctx.lineWidth / 2, y + ctx.lineWidth / 2, w - ctx.lineWidth, h - ctx.lineWidth, r);
+      ctx.strokeStyle = p.borderColor || '#ffffff';
+      ctx.lineWidth = Math.max(1, Math.round(num(p.borderWidth, 1, 14, 3) * (H / 720)));
+      pipPath(x + ctx.lineWidth / 2, y + ctx.lineWidth / 2, w - ctx.lineWidth, h - ctx.lineWidth, r);
       ctx.stroke();
       ctx.restore();
     }
@@ -2050,14 +2098,16 @@ export class Compositor {
       ctx.translate(-cx, -cy);
     }
     const isNested = s.kind === 'scene';
-    const shadowOff = brand.shadows === false || (this.freeScene ? a.shadow === false : (a.shadow === false || this.noShadowIds?.has(a.srcId || s.id)));
+    const useAlphaCanvas = s.kind === 'browser' && !!s.transparent && s.canvasEl instanceof HTMLCanvasElement;
+    const alphaSrc = s.kind === 'image' || (s.kind === 'browser' && !!s.transparent);
+    const shadowOff = alphaSrc || brand.shadows === false || (this.freeScene ? a.shadow === false : (a.shadow === false || this.noShadowIds?.has(a.srcId || s.id)));
     if (!shadowOff && !a.full && !isNested && !this.lowPower && !this.liteRender) {
       ctx.shadowColor = 'rgba(0,0,0,.45)';
       ctx.shadowBlur = H * 0.03;
       ctx.shadowOffsetY = H * 0.008;
     }
-    roundRectPath(ctx, a.x, a.y, a.w, a.h, isNested ? 0 : r);
-    if (!isNested) {
+    roundRectPath(ctx, a.x, a.y, a.w, a.h, isNested || alphaSrc ? 0 : r);
+    if (!isNested && !alphaSrc) {
       ctx.fillStyle = '#0d0d14';
       ctx.fill();
     }
@@ -2066,7 +2116,7 @@ export class Compositor {
     ctx.shadowOffsetY = 0;
     ctx.clip();
 
-    const el = s.el;
+    const el = useAlphaCanvas ? s.canvasEl : s.el;
     const isImg = el instanceof HTMLImageElement;
     const isCanvas = el instanceof HTMLCanvasElement;
     const vw = isImg ? el?.naturalWidth : (isCanvas ? el?.width : el?.videoWidth);
@@ -2116,7 +2166,7 @@ export class Compositor {
           ctx.drawImage(el, a.x, a.y, a.w, a.h);
         }
       } else {
-        if (contain) {
+        if (contain && !alphaSrc) {
           if (autoPortrait || (this.vertical && !isImg && vw / vh > a.w / a.h * 1.05)) {
             // Retrato no palco horizontal (ou 16:9 dentro de 9:16): preenche com o próprio quadro
             // desfocado e mostra a fonte inteira, sem forçar o enquadramento horizontal.

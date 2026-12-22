@@ -21,6 +21,36 @@ export function createBrowserSources({ S, comp, mixer, api, addVideoSource, remo
       return h === 'youtube.com' || h.endsWith('.youtube.com') || h === 'youtu.be' || h.endsWith('.youtu.be');
     } catch { return false; }
   }
+  const detectMime = (bytes) => {
+    if (bytes?.length >= 4 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return 'image/png';
+    if (bytes?.length >= 12 && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50) return 'image/webp';
+    return 'image/jpeg';
+  };
+  const syncCompSource = (item) => {
+    const s = S.sources.get(item.id);
+    if (!s) return;
+    s.transparent = !!item.transparent;
+    s.canvasEl = item.canvas;
+    comp.upsertSource?.(item.id, {
+      kind: 'browser',
+      label: item.label,
+      el: item.transparent ? item.canvas : s.el,
+      canvasEl: item.canvas,
+      transparent: !!item.transparent,
+      camOff: false,
+      adjust: s.adjust || null,
+    });
+  };
+  const dskBody = (item, url, w, h, p, force = false) => ({
+    url,
+    width: w,
+    height: h,
+    jpeg: !item.transparent,
+    fps: p.fps,
+    quality: 72,
+    adblock: item.adblock,
+    ...(force ? { force: true } : {}),
+  });
   const preset = () => S.system?.presets?.[S.preset] || { width: 1280, height: 720, fps: 30 };
   const locale = () => window.CDi18n?.locale || ({ pt: 'pt-BR', en: 'en-US', es: 'es-ES', fr: 'fr-FR', de: 'de-DE' }[localStorage.getItem('castdeck.lang')] || 'pt-BR');
 
@@ -83,7 +113,7 @@ export function createBrowserSources({ S, comp, mixer, api, addVideoSource, remo
             const p = preset();
             api(`/dsk/${encodeURIComponent(item.key)}`, {
               method: 'PUT',
-              body: { url: item.url, width: item.canvas.width, height: item.canvas.height, jpeg: true, fps: p.fps, quality: 72, adblock: item.adblock, force: true },
+              body: dskBody(item, item.url, item.canvas.width, item.canvas.height, p, true),
             }).catch((e) => toast(`Browser: ${e.message || m.error}`, 'err'));
           } else {
             toast(`Browser: ${m.error}`, 'err');
@@ -104,7 +134,10 @@ export function createBrowserSources({ S, comp, mixer, api, addVideoSource, remo
     const kl = u8[0];
     const item = findKey(new TextDecoder().decode(u8.subarray(1, 1 + kl)));
     if (!item) return;
-    item.pending = new Blob([u8.subarray(1 + kl)], { type: 'image/jpeg' });
+    const payload = u8.subarray(1 + kl);
+    const mime = detectMime(payload);
+    item.pending = new Blob([payload], { type: mime });
+    item.pendingMime = mime;
     pump(item);
   }
 
@@ -114,10 +147,12 @@ export function createBrowserSources({ S, comp, mixer, api, addVideoSource, remo
     try {
       while (item.pending && !item.stopped) {
         const blob = item.pending;
+        const mime = item.pendingMime || blob.type || 'image/jpeg';
         item.pending = null;
-        const pic = await decodeFrame(blob);
+        const pic = await decodeFrame(blob, mime);
         if (item.stopped) { pic.close?.(); break; }
         const { ctx, canvas, track } = item;
+        if (item.transparent) ctx.clearRect(0, 0, canvas.width, canvas.height);
         if (canvas.width !== pic.width || canvas.height !== pic.height) {
           // o servidor pode ajustar o viewport; mantém o canvas no tamanho atual da mesa
           const w = canvas.width;
@@ -141,10 +176,10 @@ export function createBrowserSources({ S, comp, mixer, api, addVideoSource, remo
     }
   }
 
-  async function decodeFrame(blob) {
+  async function decodeFrame(blob, mime = 'image/jpeg') {
     if (typeof ImageDecoder !== 'undefined') {
       try {
-        const decoder = new ImageDecoder({ data: await blob.arrayBuffer(), type: 'image/jpeg' });
+        const decoder = new ImageDecoder({ data: await blob.arrayBuffer(), type: mime });
         const { image } = await decoder.decode();
         return {
           image,
@@ -154,7 +189,10 @@ export function createBrowserSources({ S, comp, mixer, api, addVideoSource, remo
         };
       } catch { }
     }
-    const bmp = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+    const bmp = await createImageBitmap(blob, {
+      colorSpaceConversion: 'none',
+      premultiplyAlpha: mime === 'image/jpeg' ? 'none' : 'default',
+    });
     return { image: bmp, width: bmp.width, height: bmp.height, close: () => bmp.close?.() };
   }
 
@@ -197,11 +235,11 @@ export function createBrowserSources({ S, comp, mixer, api, addVideoSource, remo
   function persist() {
     S.brand.browserSources = [...items.values()]
       .filter((x) => !x.stopped)
-      .map((x) => ({ id: x.id, label: x.label, url: x.url, adblock: x.adblock !== false }));
+      .map((x) => ({ id: x.id, label: x.label, url: x.url, adblock: x.adblock !== false, transparent: !!x.transparent }));
     saveStudio();
   }
 
-  async function create({ label, url, id = '', adblock = true } = {}) {
+  async function create({ label, url, id = '', adblock = true, transparent = false } = {}) {
     const p = preset();
     const max = p.width >= 3840 ? 1 : 2;
     if (items.size >= max) throw new Error(max === 1 ? 'No 4K, use apenas 1 Browser por vez.' : 'Máximo de 2 Browsers simultâneos.');
@@ -213,9 +251,13 @@ export function createBrowserSources({ S, comp, mixer, api, addVideoSource, remo
     const canvas = document.createElement('canvas');
     canvas.width = p.width;
     canvas.height = p.height;
-    const ctx = canvas.getContext('2d', { alpha: false });
-    ctx.fillStyle = '#000';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const ctx = canvas.getContext('2d', { alpha: true });
+    if (transparent) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+    } else {
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
     const stream = canvas.captureStream(0);
     const track = stream.getVideoTracks()[0];
     const yt = isYouTube(url);
@@ -226,21 +268,25 @@ export function createBrowserSources({ S, comp, mixer, api, addVideoSource, remo
       label: String(label || 'Browser').slice(0, 80),
       url,
       adblock: yt ? false : adblock !== false,
+      transparent: !!transparent,
       canvas,
       ctx,
       stream,
       track,
       pending: null,
+      pendingMime: '',
       decoding: false,
       frames: 0,
       stopped: false,
       audio: null,
     };
     items.set(key, item);
-    addVideoSource(item.id, stream, { kind: 'browser', label: item.label, ownerId: 'host' });
+    addVideoSource(item.id, stream, { kind: 'browser', label: item.label, ownerId: 'host', transparent: item.transparent, canvasEl: item.canvas });
+    syncCompSource(item);
     try { track.requestFrame(); } catch { }
+    // Fundo transparente (PNG RGBA) usa o backend DSK headless, pois o CEF transmite apenas JPEG.
     let backend = 'dsk';
-    if (await cefAvailable()) {
+    if (!item.transparent && await cefAvailable()) {
       try {
         await api(`/cef/${encodeURIComponent(key)}`, {
           method: 'PUT',
@@ -256,7 +302,7 @@ export function createBrowserSources({ S, comp, mixer, api, addVideoSource, remo
       try {
         await api(`/dsk/${encodeURIComponent(key)}`, {
           method: 'PUT',
-          body: { url, width: p.width, height: p.height, jpeg: true, fps: p.fps, quality: 72, adblock: item.adblock, force: true },
+          body: dskBody(item, url, p.width, p.height, p, true),
         });
       } catch (e) {
         stop(item.id, { remove: true });
@@ -299,7 +345,8 @@ export function createBrowserSources({ S, comp, mixer, api, addVideoSource, remo
        <p class="sub">O servidor usa o BrowserHost CEF local quando disponível (vídeo via shared texture); sem ele, usa o Edge headless. No CEF, vídeo, clique/texto e áudio da página já são nativos.</p>
        <label class="field"><span>Nome</span><input class="input" id="br-label" maxlength="80" placeholder="Painel do jogo"></label>
        <label class="field"><span>URL</span><input class="input" id="br-url" inputmode="url" placeholder="https://exemplo.com/painel"></label>
-       <label class="checkrow" style="margin:0 0 12px"><input type="checkbox" id="br-adblock" checked><span>Bloquear anúncios e rastreadores (recomendado)</span></label>
+       <label class="checkrow" style="margin:0 0 8px"><input type="checkbox" id="br-adblock" checked><span>Bloquear anúncios e rastreadores (recomendado)</span></label>
+       <label class="checkrow" style="margin:0 0 12px"><input type="checkbox" id="br-alpha"><span>Fundo transparente (PNG com alfa — ideal para overlays e alertas)</span></label>
 
        <p class="hint">Renderização ${p.width}×${p.height} @ ${p.fps} fps, seguindo o preset da mesa. Áudio da página entra no Mixer quando disponível.</p>
        <div class="modal-actions"><button class="btn" data-close>Cancelar</button><button class="btn primary" data-add>Adicionar Browser</button></div>`,
@@ -309,6 +356,7 @@ export function createBrowserSources({ S, comp, mixer, api, addVideoSource, remo
           const url = m.querySelector('#br-url');
           const label = m.querySelector('#br-label');
           const adblock = m.querySelector('#br-adblock');
+          const alpha = m.querySelector('#br-alpha');
           const go = async () => {
             const u = url.value.trim();
             if (!/^https?:\/\//i.test(u)) return toast('Informe uma URL http(s).', 'err');
@@ -316,7 +364,7 @@ export function createBrowserSources({ S, comp, mixer, api, addVideoSource, remo
             btn.disabled = true;
             btn.textContent = 'Abrindo…';
             try {
-              await create({ label: label.value.trim() || 'Browser', url: u, adblock: adblock.checked });
+              await create({ label: label.value.trim() || 'Browser', url: u, adblock: adblock.checked, transparent: !!alpha?.checked });
               close(true);
             } catch (e) {
               toast('Browser: ' + e.message, 'err');
@@ -342,7 +390,7 @@ export function createBrowserSources({ S, comp, mixer, api, addVideoSource, remo
   async function restore() {
     const list = Array.isArray(S.brand.browserSources) ? S.brand.browserSources : [];
     for (const b of list.slice(0, 2)) {
-      try { await create({ label: b.label, url: b.url, id: b.id, adblock: b.adblock !== false }); } catch { }
+      try { await create({ label: b.label, url: b.url, id: b.id, adblock: b.adblock !== false, transparent: !!b.transparent }); } catch { }
     }
   }
 
@@ -351,15 +399,18 @@ export function createBrowserSources({ S, comp, mixer, api, addVideoSource, remo
       if (item.stopped) continue;
       item.canvas.width = p.width;
       item.canvas.height = p.height;
-      item.ctx.fillStyle = '#000';
-      item.ctx.fillRect(0, 0, p.width, p.height);
+      if (item.transparent) item.ctx.clearRect(0, 0, p.width, p.height);
+      else {
+        item.ctx.fillStyle = '#000';
+        item.ctx.fillRect(0, 0, p.width, p.height);
+      }
       item.pending = null;
       item.frames = 0;
       api(`/${item.backend === 'cef' ? 'cef' : 'dsk'}/${encodeURIComponent(item.key)}`, {
         method: 'PUT',
         body: item.backend === 'cef'
           ? { url: item.url, width: p.width, height: p.height, fps: 60, lang: locale(), adblock: item.adblock }
-          : { url: item.url, width: p.width, height: p.height, jpeg: true, fps: p.fps, quality: 72, adblock: item.adblock, force: true },
+          : dskBody(item, item.url, p.width, p.height, p, true),
       }).catch(() => { });
     }
   }
@@ -381,12 +432,42 @@ export function createBrowserSources({ S, comp, mixer, api, addVideoSource, remo
       const p = preset();
       await api('/dsk/' + encodeURIComponent(item.key), {
         method: 'PUT',
-        body: { url: item.url, width: item.canvas.width, height: item.canvas.height, jpeg: true, fps: p.fps, quality: 72, adblock: next },
+        body: dskBody(item, item.url, item.canvas.width, item.canvas.height, p, false),
       });
     }
     item.adblock = next;
     persist();
     toast(next ? 'Adblock ativado.' : 'Adblock desativado.', 'ok');
+  }
+
+  async function toggleTransparent(item, on) {
+    const next = !!on;
+    const p = preset();
+    const prevBackend = item.backend;
+    item.transparent = next;
+    if (next) item.ctx.clearRect(0, 0, item.canvas.width, item.canvas.height);
+    else {
+      item.ctx.fillStyle = '#000';
+      item.ctx.fillRect(0, 0, item.canvas.width, item.canvas.height);
+    }
+    item.pending = null;
+    if (next && prevBackend === 'cef') {
+      await api('/cef/' + encodeURIComponent(item.key), { method: 'DELETE' }).catch(() => { });
+      item.backend = 'dsk';
+      connect();
+      await api('/dsk/' + encodeURIComponent(item.key), {
+        method: 'PUT',
+        body: dskBody(item, item.url, item.canvas.width, item.canvas.height, p, true),
+      });
+    } else if (item.backend === 'dsk') {
+      await api('/dsk/' + encodeURIComponent(item.key), {
+        method: 'PUT',
+        body: dskBody(item, item.url, item.canvas.width, item.canvas.height, p, true),
+      });
+    }
+    syncCompSource(item);
+    persist();
+    toast(next ? 'Fundo transparente ativado (PNG com alfa).' : 'Fundo opaco ativado (JPEG rápido).', 'ok');
   }
 
   async function navigate(id, url) {
@@ -399,7 +480,7 @@ export function createBrowserSources({ S, comp, mixer, api, addVideoSource, remo
       method: 'PUT',
       body: item.backend === 'cef'
         ? { url: u, width: item.canvas.width, height: item.canvas.height, fps: 60, lang: locale(), adblock: item.adblock }
-        : { url: u, width: item.canvas.width, height: item.canvas.height, jpeg: true, fps: p.fps, quality: 72, adblock: item.adblock, force: true },
+        : dskBody(item, u, item.canvas.width, item.canvas.height, p, true),
     });
     item.url = u;
     if (isYouTube(u)) item.adblock = false;
@@ -433,6 +514,7 @@ export function createBrowserSources({ S, comp, mixer, api, addVideoSource, remo
           <button class="btn sm primary" id="bi-go">Ir</button>
           <button class="btn sm" id="bi-reload">Recarregar</button>
           <button class="btn sm" id="bi-adblock" title="Ativar/desativar adblock">Adblock: ON</button>
+          <button class="btn sm" id="bi-alpha" title="Alternar fundo transparente (PNG com alfa)">Alfa: OFF</button>
 
         </div>
         <canvas id="bi-canvas" width="1280" height="720" tabindex="0" aria-label="Prévia interativa da página"></canvas>
@@ -455,8 +537,19 @@ export function createBrowserSources({ S, comp, mixer, api, addVideoSource, remo
               const sc = Math.min(cw / item.canvas.width, ch / item.canvas.height);
               const dw = item.canvas.width * sc;
               const dh = item.canvas.height * sc;
-              ctx.fillStyle = '#111';
-              ctx.fillRect(0, 0, cw, ch);
+              if (item.transparent) {
+                // Xadrez sutil para deixar visível onde há transparência na prévia
+                const sz = 16;
+                ctx.fillStyle = '#1d2230';
+                ctx.fillRect(0, 0, cw, ch);
+                ctx.fillStyle = '#282f42';
+                for (let y = 0; y < ch; y += sz) {
+                  for (let x = ((y / sz) % 2) * sz; x < cw; x += sz * 2) ctx.fillRect(x, y, sz, sz);
+                }
+              } else {
+                ctx.fillStyle = '#111';
+                ctx.fillRect(0, 0, cw, ch);
+              }
               ctx.drawImage(item.canvas, (cw - dw) / 2, (ch - dh) / 2, dw, dh);
             }
             raf = requestAnimationFrame(draw);
@@ -582,6 +675,14 @@ export function createBrowserSources({ S, comp, mixer, api, addVideoSource, remo
           const syncAb = () => { ab.textContent = 'Adblock: ' + (item.adblock === false ? 'OFF' : 'ON'); ab.classList.toggle('primary', item.adblock !== false); ab.disabled = false; ab.title = 'Ativar/desativar bloqueio de anúncios'; };
           syncAb();
           ab.onclick = () => toggleAdblock(item, item.adblock === false).then(syncAb).catch((e) => toast('Browser: ' + e.message, 'err'));
+          const al = m.querySelector('#bi-alpha');
+          const syncAl = () => {
+            if (!al) return;
+            al.textContent = 'Alfa: ' + (item.transparent ? 'ON' : 'OFF');
+            al.classList.toggle('primary', !!item.transparent);
+          };
+          syncAl();
+          if (al) al.onclick = () => toggleTransparent(item, !item.transparent).then(syncAl).catch((e) => toast('Browser: ' + e.message, 'err'));
           m.querySelector('#bi-reload').onclick = async () => {
             try {
               if (item.backend === 'cef') {

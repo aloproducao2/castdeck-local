@@ -5243,6 +5243,12 @@
     "Plus de 4 sources peut solliciter fortement les PC sans GPU.",
     "Mehr als 4 Quellen können PCs ohne GPU stark belasten."
   ],
+  "Acima de GCs, DSK, enquetes e replay (inclusive no vertical 9:16). Quando mutado, o áudio nunca abre sozinho.": [
+    "Above graphics, DSK, polls and replay (including vertical 9:16). When muted, audio never opens automatically.",
+    "Sobre GCs, DSK, encuestas y replay (también en vertical 9:16). Cuando está silenciado, el audio nunca se abre solo.",
+    "Au-dessus des habillages, DSK, sondages et replay (y compris en vertical 9:16). En sourdine, l’audio ne s’ouvre jamais seul.",
+    "Über Grafiken, DSK, Umfragen und Replay (auch im Hochformat 9:16). Wenn stummgeschaltet, öffnet sich das Audio nie von selbst."
+  ],
   "Ações": [
     "Actions",
     "Acciones",
@@ -8602,6 +8608,12 @@
     "Bolsonaro",
     "Bolsonaro",
     "Bolsonaro"
+  ],
+  "Borda": [
+    "Border",
+    "Borde",
+    "Bordure",
+    "Rahmen"
   ],
   "Borda / Contorno": [
     "Border / Outline",
@@ -12500,7 +12512,7 @@
   "Cor da borda": [
     "Border color",
     "Color del borde",
-    "Couleur de bordure",
+    "Couleur de la bordure",
     "Rahmenfarbe"
   ],
   "Cor da faixa": [
@@ -16271,10 +16283,16 @@
     "Attente (s)",
     "Wartezeit (s)"
   ],
+  "Espessura": [
+    "Thickness",
+    "Grosor",
+    "Épaisseur",
+    "Stärke"
+  ],
   "Espessura da borda": [
     "Border thickness",
     "Grosor del borde",
-    "Épaisseur de bordure",
+    "Épaisseur de la bordure",
     "Rahmenstärke"
   ],
   "Esporte": [
@@ -18491,6 +18509,12 @@
     "Source CastDeck",
     "CastDeck-Quelle"
   ],
+  "Fonte fixa por cima da cena": [
+    "Fixed source on top of the scene",
+    "Fuente fija sobre la escena",
+    "Source fixe au-dessus de la scène",
+    "Feste Quelle über der Szene"
+  ],
   "Fonte isolada": [
     "Isolated source",
     "Fuente aislada",
@@ -18640,6 +18664,12 @@
     "Formato",
     "Format",
     "Format"
+  ],
+  "Formato / proporção": [
+    "Shape / aspect ratio",
+    "Formato / proporción",
+    "Format / proportions",
+    "Form / Seitenverhältnis"
   ],
   "Formato da chave": [
     "Key format",
@@ -31529,6 +31559,12 @@
     "Redimensionner (Maj = proportions · Alt = rogner)",
     "Skalieren (Umschalt = Seitenverhältnis · Alt = zuschneiden)"
   ],
+  "Redondo (círculo)": [
+    "Round (circle)",
+    "Redondo (círculo)",
+    "Rond (cercle)",
+    "Rund (Kreis)"
+  ],
   "Redução de ruído": [
     "Noise reduction",
     "Reducción de ruido",
@@ -34318,6 +34354,12 @@
     "Sumar voto",
     "Ajouter un vote",
     "Stimme hinzufügen"
+  ],
+  "Sombra": [
+    "Shadow",
+    "Sombra",
+    "Ombre",
+    "Schatten"
   ],
   "Sombra de leitura": [
     "Readability shadow",
@@ -38050,5 +38092,407 @@
     "Δ {0}px · {1}",
     "Δ {0}px · {1}",
     "Δ {0}px · {1}"
+  ],
+  "Áudio / Mixer": [
+    "Audio / Mixer",
+    "Audio / Mezclador",
+    "Audio / Mixeur",
+    "Audio / Mixer"
+  ],
+  "Fader": [
+    "Fader",
+    "Fader",
+    "Fader",
+    "Fader"
+  ],
+  "Mova um fader ou knob (CC) para mapear este controle de volume.": [
+    "Move a fader or knob (CC) to map this volume control.",
+    "Mueve un fader o perilla (CC) para asignar este control de volumen.",
+    "Bougez un fader ou potard (CC) pour assigner ce volume.",
+    "Bewege einen Fader oder Regler (CC), um diese Lautstärke zuzuweisen."
+  ],
+  "Mova o fader…": [
+    "Move fader…",
+    "Mueve el fader…",
+    "Bougez le fader…",
+    "Fader bewegen…"
+  ],
+  "Inverter direção do fader": [
+    "Invert fader direction",
+    "Invertir dirección del fader",
+    "Inverser le sens du fader",
+    "Fader-Richtung umkehren"
+  ],
+  "Mapeie pads, botões, knobs ou faders (CC 0–127) de qualquer controlador USB MIDI para corte, volumes, mudo, cenas, fontes, GCs e ações ao vivo.": [
+    "Map pads, buttons, knobs or faders (CC 0–127) from any USB MIDI controller to cut, volume, mute, scenes, sources, graphics and live actions.",
+    "Asigna pads, botones, perillas o faders (CC 0–127) de cualquier controlador USB MIDI a corte, volúmenes, silencio, escenas, fuentes, gráficos y acciones en vivo.",
+    "Assignez pads, boutons, potentiomètres ou faders (CC 0–127) de tout contrôleur USB MIDI aux coupes, volumes, muet, scènes, sources, habillages et actions en direct.",
+    "Weise Pads, Tasten, Regler oder Fader (CC 0–127) eines beliebigen USB-MIDI-Controllers für Schnitt, Lautstärke, Stummschaltung, Szenen, Quellen, Grafiken und Live-Aktionen zu."
+  ],
+  "Filtrar ações — ex.: volume, master, mudo, corte, cena, gc…": [
+    "Filter actions — e.g.: volume, master, mute, cut, scene, gc…",
+    "Filtrar acciones — ej.: volumen, master, silencio, corte, escena, gc…",
+    "Filtrer les actions — ex. : volume, master, muet, coupe, scène, gc…",
+    "Aktionen filtern — z. B.: Lautstärke, Master, Stumm, Schnitt, Szene, GC…"
+  ],
+  "Volume Master": [
+    "Master Volume",
+    "Volumen Máster",
+    "Volume Master",
+    "Master-Lautstärke"
+  ],
+  "Mutar Master": [
+    "Mute Master",
+    "Silenciar Máster",
+    "Couper le Master",
+    "Master stummschalten"
+  ],
+  "Desmutar Master": [
+    "Unmute Master",
+    "Activar Máster",
+    "Réactiver le Master",
+    "Master aktivieren"
+  ],
+  "Volume Monitor / Fone": [
+    "Monitor / Headphone Volume",
+    "Volumen Monitor / Auriculares",
+    "Volume Moniteur / Casque",
+    "Monitor- / Kopfhörerlautstärke"
+  ],
+  "Volume · Trilha sonora": [
+    "Volume · Soundtrack",
+    "Volumen · Música de fondo",
+    "Volume · Musique de fond",
+    "Lautstärke · Hintergrundmusik"
+  ],
+  "Volume · Pad de efeitos": [
+    "Volume · SFX Pad",
+    "Volumen · Pad de efectos",
+    "Volume · Pad d'effets",
+    "Lautstärke · Effekt-Pad"
+  ],
+  "MIDI mapeado": [
+    "MIDI mapped",
+    "MIDI asignado",
+    "MIDI assigné",
+    "MIDI zugewiesen"
+  ],
+  "MIDI ativo — conecte um controlador USB.": [
+    "MIDI active — connect a USB controller.",
+    "MIDI activo — conecta un controlador USB.",
+    "MIDI actif — connectez un contrôleur USB.",
+    "MIDI aktiv — USB-Controller verbinden."
+  ],
+  "Permissão MIDI negada ou indisponível.": [
+    "MIDI permission denied or unavailable.",
+    "Permiso MIDI denegado o no disponible.",
+    "Permission MIDI refusée ou indisponible.",
+    "MIDI-Berechtigung verweigert oder nicht verfügbar."
+  ],
+  "Nenhuma ação encontrada para": [
+    "No action found for",
+    "No se encontró ninguna acción para",
+    "Aucune action trouvée pour",
+    "Keine Aktion gefunden für"
+  ],
+  "Limpar mapeamento": [
+    "Clear mapping",
+    "Limpiar asignación",
+    "Effacer l'assignation",
+    "Zuweisung löschen"
+  ],
+  "Mapeamentos MIDI limpos.": [
+    "MIDI mappings cleared.",
+    "Asignaciones MIDI limpiadas.",
+    "Assignations MIDI effacées.",
+    "MIDI-Zuweisungen gelöscht."
+  ],
+  "Auto-preencher…": [
+    "Auto-fill…",
+    "Autocompletar…",
+    "Auto-remplir…",
+    "Auto-Ausfüllen…"
+  ],
+  "Conjunto de controles": [
+    "Control preset",
+    "Conjunto de controles",
+    "Ensemble de contrôles",
+    "Steuerungsset"
+  ],
+  "Essencial (Mesa + Áudio)": [
+    "Essential (Switcher + Audio)",
+    "Esencial (Mesa + Audio)",
+    "Essentiel (Mélangeur + Audio)",
+    "Basis (Mischer + Audio)"
+  ],
+  "Só Áudio / Mixer": [
+    "Audio / Mixer only",
+    "Solo Audio / Mezclador",
+    "Audio / Mixeur seul",
+    "Nur Audio / Mixer"
+  ],
+  "Mesa & Cenas": [
+    "Switcher & Scenes",
+    "Mesa y Escenas",
+    "Mélangeur et Scènes",
+    "Mischer & Szenen"
+  ],
+  "Lista filtrada atual": [
+    "Current filtered list",
+    "Lista filtrada actual",
+    "Liste filtrée actuelle",
+    "Aktuell gefilterte Liste"
+  ],
+  "Iniciar guia": [
+    "Start wizard",
+    "Iniciar asistente",
+    "Démarrer l'assistant",
+    "Assistent starten"
+  ],
+  "Preencher CH 1": [
+    "Fill CH 1",
+    "Rellenar CH 1",
+    "Remplir CH 1",
+    "CH 1 füllen"
+  ],
+  "Atribui CC/Nota sequenciais em CH 1 sem mover o controlador": [
+    "Assigns sequential CC/Note on CH 1 without moving the controller",
+    "Asigna CC/Nota secuenciales en CH 1 sin mover el controlador",
+    "Assigne CC/Note séquentiels sur CH 1 sans bouger le contrôleur",
+    "Weist fortlaufende CC/Noten auf CH 1 zu, ohne den Controller zu bewegen"
+  ],
+  "Substituir mapeamentos já existentes": [
+    "Replace existing mappings",
+    "Reemplazar asignaciones existentes",
+    "Remplacer les assignations existantes",
+    "Vorhandene Zuweisungen ersetzen"
+  ],
+  "No guia, basta pressionar/mover cada controle em sequência — avança sozinho.": [
+    "In the wizard, press/move each control in sequence — it advances automatically.",
+    "En el asistente, pulsa/mueve cada control en secuencia — avanza solo.",
+    "Dans l'assistant, appuyez/bougez chaque contrôle à la suite — avance tout seul.",
+    "Im Assistenten jeden Regler/Knopf der Reihe nach bewegen — geht automatisch weiter."
+  ],
+  "Todas as ações deste conjunto já estão mapeadas.": [
+    "All actions in this set are already mapped.",
+    "Todas las acciones de este conjunto ya están asignadas.",
+    "Toutes les actions de cet ensemble sont déjà assignées.",
+    "Alle Aktionen in diesem Set sind bereits zugewiesen."
+  ],
+  "controles MIDI preenchidos automaticamente (CH 1).": [
+    "MIDI controls auto-filled (CH 1).",
+    "controles MIDI rellenados automáticamente (CH 1).",
+    "contrôles MIDI remplis automatiquement (CH 1).",
+    "MIDI-Steuerelemente automatisch ausgefüllt (CH 1)."
+  ],
+  "Assistente concluído": [
+    "Wizard finished",
+    "Asistente finalizado",
+    "Assistant terminé",
+    "Assistent abgeschlossen"
+  ],
+  "mapeado(s).": [
+    "mapped.",
+    "asignado(s).",
+    "assigné(s).",
+    "zugewiesen."
+  ],
+  "Mova um fader ou knob (CC)…": [
+    "Move a fader or knob (CC)…",
+    "Mueve un fader o perilla (CC)…",
+    "Bougez un fader ou potard (CC)…",
+    "Fader oder Regler (CC) bewegen…"
+  ],
+  "Pressione um botão ou pad…": [
+    "Press a button or pad…",
+    "Pulsa un botón o pad…",
+    "Appuyez sur un bouton ou pad…",
+    "Taste oder Pad drücken…"
+  ],
+  "Pular": [
+    "Skip",
+    "Omitir",
+    "Passer",
+    "Überspringen"
+  ],
+  "Mapear botões/pads MIDI direto nos áudios do Pad": [
+    "Map MIDI buttons/pads directly onto Pad sounds",
+    "Asigna botones/pads MIDI directo en los audios del Pad",
+    "Assigner des boutons/pads MIDI directement sur les sons du Pad",
+    "MIDI-Tasten/Pads direkt auf die Pad-Sounds legen"
+  ],
+  "Aperte um pad…": [
+    "Press a pad…",
+    "Pulsa un pad…",
+    "Appuyez sur un pad…",
+    "Pad drücken…"
+  ],
+  "Auto-mapear": [
+    "Auto-map",
+    "Autoasignar",
+    "Auto-assigner",
+    "Auto-Zuweisen"
+  ],
+  "CH 1": [
+    "CH 1",
+    "CH 1",
+    "CH 1",
+    "CH 1"
+  ],
+  "Substituir": [
+    "Replace",
+    "Reemplazar",
+    "Remplacer",
+    "Ersetzen"
+  ],
+  "Clique num áudio para aprender": [
+    "Click a sound to learn",
+    "Haz clic en un audio para asignar",
+    "Cliquez sur un son pour apprendre",
+    "Klicke auf einen Sound zum Lernen"
+  ],
+  "Aperte um botão/pad no controlador…": [
+    "Press a button/pad on the controller…",
+    "Pulsa un botón/pad en el controlador…",
+    "Appuyez sur un bouton/pad du contrôleur…",
+    "Taste/Pad am Controller drücken…"
+  ],
+  "Todos os áudios visíveis já estão mapeados.": [
+    "All visible sounds are already mapped.",
+    "Todos los audios visibles ya están asignados.",
+    "Tous les sons visibles sont déjà assignés.",
+    "Alle sichtbaren Sounds sind bereits zugewiesen."
+  ],
+  "áudio(s) mapeado(s).": [
+    "sound(s) mapped.",
+    "audio(s) asignado(s).",
+    "son(s) assigné(s).",
+    "Sound(s) zugewiesen."
+  ],
+  "áudio(s) preenchidos em CH 1 (Nota 36+).": [
+    "sound(s) filled on CH 1 (Note 36+).",
+    "audio(s) rellenados en CH 1 (Nota 36+).",
+    "son(s) remplis sur CH 1 (Note 36+).",
+    "Sound(s) auf CH 1 (Note 36+) belegt."
+  ],
+  "mapeamento(s) MIDI removido(s).": [
+    "MIDI mapping(s) removed.",
+    "asignación(es) MIDI eliminada(s).",
+    "assignation(s) MIDI supprimée(s).",
+    "MIDI-Zuweisung(en) entfernt."
+  ],
+  "Mapeamentos MIDI do Pad limpos.": [
+    "Pad MIDI mappings cleared.",
+    "Asignaciones MIDI del Pad limpiadas.",
+    "Assignations MIDI du Pad effacées.",
+    "Pad-MIDI-Zuweisungen gelöscht."
+  ],
+  "Clique para desvincular MIDI": [
+    "Click to unlink MIDI",
+    "Clic para desvincular MIDI",
+    "Cliquer pour dissocier MIDI",
+    "Klicken, um MIDI zu trennen"
+  ],
+  "clique para mapear no MIDI": [
+    "click to map MIDI",
+    "clic para asignar MIDI",
+    "cliquer pour assigner MIDI",
+    "klicken zum MIDI-Zuweisen"
+  ],
+  "Posição fina": [
+    "Fine position",
+    "Posición fina",
+    "Position fine",
+    "Feinposition"
+  ],
+  "Orientação do PIP": [
+    "PIP orientation",
+    "Orientación del PIP",
+    "Orientation du PIP",
+    "PIP-Ausrichtung"
+  ],
+  "Copiar posição desta orientação para a outra": [
+    "Copy this orientation position to the other",
+    "Copiar la posición de esta orientación a la otra",
+    "Copier cette position vers l'autre orientation",
+    "Position auf die andere Ausrichtung kopieren"
+  ],
+  "Horizontal (X)": [
+    "Horizontal (X)",
+    "Horizontal (X)",
+    "Horizontal (X)",
+    "Horizontal (X)"
+  ],
+  "Vertical (Y)": [
+    "Vertical (Y)",
+    "Vertical (Y)",
+    "Vertical (Y)",
+    "Vertikal (Y)"
+  ],
+  "mapeados": [
+    "mapped",
+    "asignados",
+    "assignés",
+    "zugewiesen"
+  ],
+  "Só mapeados": [
+    "Mapped only",
+    "Solo asignados",
+    "Assignés seulement",
+    "Nur zugewiesen"
+  ],
+  "Nenhum controle mapeado ainda. Clique em Aprender ou use Auto-preencher…": [
+    "No control mapped yet. Click Learn or use Auto-fill…",
+    "Ningún control asignado aún. Pulsa Asignar o usa Autocompletar…",
+    "Aucun contrôle assigné. Cliquez sur Assigner ou Auto-remplir…",
+    "Noch keine Steuerung zugewiesen. Klicke auf Lernen oder Auto-Ausfüllen…"
+  ],
+  "Mesa, faders de volume (CC 0–127), mudo, cenas, fontes e GCs. Para áudios individuais do Pad, use Áudio → Pad → MIDI.": [
+    "Switcher, volume faders (CC 0–127), mute, scenes, sources and graphics. For individual Pad sounds, use Audio → Pad → MIDI.",
+    "Mesa, faders de volumen (CC 0–127), silencio, escenas, fuentes y gráficos. Para audios individuales del Pad, usa Audio → Pad → MIDI.",
+    "Mélangeur, faders de volume (CC 0–127), muet, scènes, sources et habillages. Pour les sons individuels du Pad, utilisez Audio → Pad → MIDI.",
+    "Mischer, Lautstärkefader (CC 0–127), Stumm, Szenen, Quellen und Grafiken. Für einzelne Pad-Sounds: Audio → Pad → MIDI."
+  ],
+  "Último sinal MIDI recebido": [
+    "Last MIDI signal received",
+    "Última señal MIDI recibida",
+    "Dernier signal MIDI reçu",
+    "Letztes empfangenes MIDI-Signal"
+  ],
+  "Posição e tamanho": [
+    "Position and size",
+    "Posición y tamaño",
+    "Position et taille",
+    "Position und Größe"
+  ],
+  "Copiar posição e tamanho desta orientação para a outra": [
+    "Copy position and size from this orientation to the other",
+    "Copiar posición y tamaño de esta orientación a la otra",
+    "Copier la position et la taille vers l'autre orientation",
+    "Position und Größe auf die andere Ausrichtung kopieren"
+  ],
+  "Fundo transparente (PNG com alfa — ideal para overlays e alertas)": [
+    "Transparent background (PNG with alpha — ideal for overlays and alerts)",
+    "Fondo transparente (PNG con alfa — ideal para overlays y alertas)",
+    "Fond transparent (PNG avec alpha — idéal pour overlays et alertes)",
+    "Transparenter Hintergrund (PNG mit Alpha — ideal für Overlays und Alerts)"
+  ],
+  "Fundo transparente ativado (PNG com alfa).": [
+    "Transparent background enabled (PNG with alpha).",
+    "Fondo transparente activado (PNG con alfa).",
+    "Fond transparent activé (PNG avec alpha).",
+    "Transparenter Hintergrund aktiviert (PNG mit Alpha)."
+  ],
+  "Fundo opaco ativado (JPEG rápido).": [
+    "Opaque background enabled (fast JPEG).",
+    "Fondo opaco activado (JPEG rápido).",
+    "Fond opaque activé (JPEG rapide).",
+    "Deckender Hintergrund aktiviert (schnelles JPEG)."
+  ],
+  "Alternar fundo transparente (PNG com alfa)": [
+    "Toggle transparent background (PNG with alpha)",
+    "Alternar fondo transparente (PNG con alfa)",
+    "Basculer le fond transparent (PNG avec alpha)",
+    "Transparenten Hintergrund umschalten (PNG mit Alpha)"
   ]
 }

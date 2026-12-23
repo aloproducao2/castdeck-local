@@ -792,7 +792,7 @@ async function buildStudio() {
   comp.setBrand(S.brand);
   comp.layout = S.layout;
   // letreiro: texto manual + manchetes dos feeds RSS ligados
-  news = createNews({ S, comp, save: saveStudio, onHeadline: (t) => gcDesigner?.onHeadline?.(t) });
+  news = createNews({ S, comp, save: saveStudio, onHeadline: (t) => gcDesigner?.onHeadline?.(t), onChange: () => { renderGcAirList(); updateTickerLiveUi(); } });
   journal = createJournal({ S, h, esc, $, $$, toast, icons, saveStudio, toggleBanner, renderGcBar, readImage, pickFile, news });
   gcDesigner = createGcDesigner({
     S,
@@ -9931,7 +9931,45 @@ function initAccordions() {
     new MutationObserver(() => accordionize(p)).observe(p, { childList: true });
   }
 }
-// Lista "No ar" do Grafismo: mostra GC, banner/placar e letreiro ativos no menu.
+// Atualiza o strip de prévia ao vivo e o estado visual do letreiro/RSS no painel Grafismo.
+function updateTickerLiveUi() {
+  const st = news?.summary?.();
+  const live = !!(st?.text || S.tickerOn || (S.brand.tickerOn && S.brand.tickerText));
+  for (const d of $$('.gf-nav-dot')) d.hidden = !live;
+  const pill = $('#tk-state-pill');
+  if (pill) {
+    pill.textContent = live ? 'NO AR' : 'Desligado';
+    pill.classList.toggle('is-on', live);
+  }
+  const prev = $('#tk-live-preview');
+  if (prev) {
+    if (st?.text) {
+      prev.classList.add('is-live');
+      const lbl = st.label ? `<span class="tk-preview-lbl">${esc(st.label)}</span>` : '';
+      prev.innerHTML = `${lbl}<span class="tk-preview-txt">${esc(st.text)}</span>`;
+    } else {
+      prev.classList.remove('is-live');
+      prev.innerHTML = '<span class="tk-preview-empty">Nada passando no letreiro agora. Digite um texto acima ou ative um feed RSS abaixo.</span>';
+    }
+  }
+  const sw = $('#tk-on');
+  if (sw && document.activeElement !== sw) sw.checked = !!(S.brand.tickerOn && S.brand.tickerText);
+}
+
+// Desliga o letreiro manual e pausa eventuais feeds RSS ativos.
+function stopAllTicker() {
+  const hadManual = !!(S.brand.tickerOn && S.brand.tickerText);
+  S.brand.tickerOn = false;
+  const pausedRss = news?.pauseAll?.() || 0;
+  news?.apply?.();
+  saveStudio();
+  renderGcBar();
+  updateTickerLiveUi();
+  if (pausedRss > 0 && hadManual) toast(`Letreiro e ${pausedRss} feed(s) RSS pausados.`);
+  else if (pausedRss > 0) toast(`${pausedRss} feed(s) RSS pausados.`);
+}
+
+// Lista "No ar" do Grafismo: mostra GC, banner/placar e letreiro/RSS ativos no menu.
 function renderGcAirList() {
   const items = [];
   if (S.activeBanner) {
@@ -9939,13 +9977,23 @@ function renderGcAirList() {
     const kind = id === 'gc:air' ? 'GC' : id.startsWith('sp:') ? 'Placar' : 'Banner';
     items.push({ kind, title: S.activeBannerTitle || kind, id });
   }
-  if (S.brand.tickerOn && S.brand.tickerText) items.push({ kind: 'Letreiro', title: S.brand.tickerText, id: 'ticker' });
+  const tkInfo = news?.summary?.();
+  const tickerLive = !!(S.tickerOn || tkInfo?.text || (S.brand.tickerOn && S.brand.tickerText));
+  if (tickerLive) {
+    const hasManual = !!(S.brand.tickerOn && S.brand.tickerText);
+    const hasRss = (tkInfo?.activeFeeds || 0) > 0 && (tkInfo?.totalItems || 0) > 0;
+    const kind = hasManual && hasRss ? 'Letreiro + RSS' : hasRss ? 'RSS' : 'Letreiro';
+    const title = tkInfo?.text || S.brand.tickerText || kind;
+    items.push({ kind, title, id: 'ticker' });
+  }
 
   const badges = $$('.gf-live-count');
   for (const b of badges) {
     b.textContent = String(items.length);
     b.hidden = items.length === 0;
   }
+  for (const d of $$('.gf-nav-dot')) d.hidden = !tickerLive;
+
   const box = $('#gf-air-list');
   if (!box) return;
   const clear = $('#gf-air-clear');
@@ -9957,7 +10005,7 @@ function renderGcAirList() {
         <span class="gf-air-title" title="${esc(it.title)}">${esc(it.title)}</span>
         <button type="button" class="btn ghost sm" data-air-off="${esc(it.id)}" title="Tirar do ar">✕ Tirar</button>
       </div>`).join('')
-    : '<div class="gf-air-empty">Nada no ar agora. Clique num GC para exibir.</div>';
+    : '<div class="gf-air-empty">Nada no ar agora. Clique num GC ou ative o letreiro.</div>';
 }
 
 function renderBannersPanel() {
@@ -9969,6 +10017,9 @@ function renderBannersPanel() {
   const view = views.includes(S.brand.gcPanelView) ? S.brand.gcPanelView : 'titles';
   const gtCount = (S.gcTemplates || []).filter((t) => t.kind === 'gt').length;
   const packCount = (S.gcPacks || []).length;
+  const tplCount = (S.gcTemplates || []).length;
+  const tkInfo = news?.summary?.();
+  const tickerLive = !!(S.tickerOn || tkInfo?.text || (S.brand.tickerOn && S.brand.tickerText));
 
   p.innerHTML = `
     <div class="gf-hub">
@@ -9978,10 +10029,10 @@ function renderBannersPanel() {
       </div>
 
       <nav class="gf-nav" aria-label="Seções do Grafismo">
-        <button type="button" data-gf-view="titles" class="${view === 'titles' ? 'on' : ''}">Títulos</button>
-        <button type="button" data-gf-view="bar" class="${view === 'bar' ? 'on' : ''}">Fita (${S.banners.length})</button>
+        <button type="button" data-gf-view="titles" class="${view === 'titles' ? 'on' : ''}">Templates (${tplCount})</button>
+        <button type="button" data-gf-view="bar" class="${view === 'bar' ? 'on' : ''}">Fita GC (${S.banners.length})</button>
         <button type="button" data-gf-view="packs" class="${view === 'packs' ? 'on' : ''}">Pacotes${packCount ? ` (${packCount})` : ''}</button>
-        <button type="button" data-gf-view="ticker" class="${view === 'ticker' ? 'on' : ''}">Letreiro</button>
+        <button type="button" data-gf-view="ticker" class="${view === 'ticker' ? 'on' : ''}">Letreiro & RSS <i class="gf-nav-dot" ${tickerLive ? '' : 'hidden'} aria-hidden="true"></i></button>
       </nav>
 
       <section class="gf-view" id="gf-view-titles" data-gf-view="titles" ${view === 'titles' ? '' : 'hidden'}>
@@ -9990,7 +10041,10 @@ function renderBannersPanel() {
       </section>
 
       <section class="gf-view" id="gf-view-bar" data-gf-view="bar" ${view === 'bar' ? '' : 'hidden'}>
-        <div class="gf-section-head"><div><b>Fita de GC</b><span class="hint"> ${S.banners.length} atalho(s) de 1 clique</span></div></div>
+        <div class="gf-section-head">
+          <div><b>Fita de GC</b><span class="hint"> ${S.banners.length} atalho(s) de 1 clique</span></div>
+          <button type="button" class="btn primary sm" id="bn-quick-new">${icons.plus} Novo GC</button>
+        </div>
         <div id="bn-list">${S.banners.length
       ? S.banners.map((bn, i) => `<div class="banner-item ${S.activeBanner === bn.id ? 'showing' : ''}" data-id="${bn.id}">
               <div class="row" style="gap:6px"><strong class="grow">${esc(bn.title)}</strong>${S.activeBanner === bn.id ? '<span class="pill live">NO AR</span>' : ''}</div>
@@ -10003,18 +10057,27 @@ function renderBannersPanel() {
                 <button class="btn ghost sm icon" data-dup="${bn.id}" title="Duplicar">⧉</button>
                 <button class="btn ghost sm icon" data-del="${bn.id}" title="Excluir">${icons.trash}</button>
               </div></div>`).join('')
-      : '<div class="empty">Nenhum atalho na fita. Cadastre um GC simples abaixo ou envie um título da biblioteca para a fita.</div>'}
+      : '<div class="empty">Nenhum atalho na fita. Clique em <b>Novo GC</b> para escolher um template ou criar um banner simples.</div>'}
         </div>
-        <details class="acc bn-new-acc" style="margin-top:8px" ${S.banners.length === 0 ? 'open' : ''}>
-          <summary>＋ Cadastrar GC simples na fita</summary>
+        <div class="gf-box" id="bn-rot-card" style="margin-top:10px">
+          <div class="gf-box-head">
+            <div>
+              <b>Alternar GCs automaticamente</b>
+              <span class="gf-state-pill ${rot.on ? 'is-on' : ''}" id="bn-rot-pill">${rot.on ? `Ligado · a cada ${rot.secs}s` : 'Desligado'}</span>
+            </div>
+            <label class="switch" title="Alternar automaticamente os GCs da fita"><input type="checkbox" id="bn-rot" ${rot.on ? 'checked' : ''}><span></span></label>
+          </div>
+          <label class="mixer-row" style="margin-top:4px"><span class="nm">Intervalo</span><input type="range" id="bn-rot-s" min="5" max="60" step="5" value="${rot.secs}"><span class="hint" id="bn-rot-v">${rot.secs}s</span></label>
+          ${S.banners.length < 2 ? '<p class="hint" style="margin:4px 0 0">Cadastre pelo menos 2 GCs na fita para alternar entre eles.</p>' : '<p class="hint" style="margin:4px 0 0">Passa um GC por vez na ordem da lista acima.</p>'}
+        </div>
+        <details class="acc bn-new-acc" style="margin-top:8px">
+          <summary>＋ Cadastrar banner simples aqui</summary>
           <div class="acc-body">
-            <p class="hint" style="margin:0 0 6px">Para títulos com campos e animações, use <b>Títulos → Cadastrar na barra de GC</b>.</p>
+            <p class="hint" style="margin:0 0 6px">Para modelos prontos com animação, use o botão <b>Novo GC</b> ou a aba <b>Templates</b>.</p>
             <div id="bn-new">${bannerFields({ style: 'bar', pos: 'bl' })}</div>
             <button class="btn primary" id="bn-add" style="width:100%">${icons.plus} Adicionar à fita</button>
           </div>
         </details>
-        <label class="check" style="justify-content:space-between;margin-top:10px"><span>Alternar GCs automaticamente</span><span class="switch"><input type="checkbox" id="bn-rot" ${rot.on ? 'checked' : ''}><span></span></span></label>
-        <label class="mixer-row"><span class="nm">A cada</span><input type="range" id="bn-rot-s" min="5" max="60" step="5" value="${rot.secs}"><span class="hint" id="bn-rot-v">${rot.secs}s</span></label>
       </section>
 
       <section class="gf-view" id="gf-view-packs" data-gf-view="packs" ${view === 'packs' ? '' : 'hidden'}>
@@ -10022,20 +10085,42 @@ function renderBannersPanel() {
       </section>
 
       <section class="gf-view" id="gf-view-ticker" data-gf-view="ticker" ${view === 'ticker' ? '' : 'hidden'}>
-        <div class="gf-section-head"><div><b>Letreiro e camadas</b><span class="hint"> ticker, RSS e ordem dos overlays</span></div></div>
-        <div class="gc-layerbar ${android ? 'is-disabled' : ''}" title="Comentários, enquetes e banners: atrás ou acima do DSK 1/2" style="margin-bottom:10px">
-          <div class="gc-layerbar-t">
-            <strong>Overlays sobre o DSK</strong>
-            <small>${android ? 'Indisponível no Android — o DSK não é renderizado aqui.' : 'Comentários, enquetes e GCs: atrás (padrão) ou acima do DSK.'}</small>
+        <div class="gf-box tk-box">
+          <div class="gf-box-head">
+            <div>
+              <b>Banner rotativo de texto (Letreiro)</b>
+              <span class="gf-state-pill ${tickerLive ? 'is-on' : ''}" id="tk-state-pill">${tickerLive ? 'NO AR' : 'Desligado'}</span>
+            </div>
+            <label class="switch" title="Ligar/desligar o texto manual no letreiro"><input type="checkbox" id="tk-on" ${S.brand.tickerOn && S.brand.tickerText ? 'checked' : ''}><span></span></label>
           </div>
-          <label class="switch" aria-label="Colocar comentários, enquetes e banners acima do DSK">
-            <input type="checkbox" id="gcl-front" ${layers.aboveDsk ? 'checked' : ''} ${android ? 'disabled' : ''}>
-            <span></span>
-          </label>
+          <div class="tk-preview-strip ${tkInfo?.text ? 'is-live' : ''}" id="tk-live-preview" aria-live="polite">
+            ${tkInfo?.text
+              ? `${tkInfo.label ? `<span class="tk-preview-lbl">${esc(tkInfo.label)}</span>` : ''}<span class="tk-preview-txt">${esc(tkInfo.text)}</span>`
+              : '<span class="tk-preview-empty">Nada passando no letreiro agora. Digite um texto acima ou ative um feed RSS abaixo.</span>'}
+          </div>
+          <label class="field" style="margin:6px 0 6px"><span>Texto manual do letreiro</span><textarea class="input" id="tk-text" placeholder="Ex.: Siga nossas redes @seucanal • Participe pelo chat ao vivo!" maxlength="400" rows="2">${esc(S.brand.tickerText || '')}</textarea></label>
+          <div class="row" style="gap:6px">
+            <button type="button" class="btn primary sm grow" id="tk-go">${S.brand.tickerOn && S.brand.tickerText ? '↻ Atualizar no ar' : '▶ Colocar no ar'}</button>
+            <button type="button" class="btn ghost sm" id="tk-clear">Limpar texto</button>
+          </div>
+          <p class="hint" style="margin:6px 0 0">O texto manual é combinado automaticamente com os feeds RSS ativos abaixo.</p>
         </div>
-        <label class="field"><span>Texto do letreiro</span><textarea class="input" id="tk-text" placeholder="Texto que rola na parte inferior da tela" maxlength="400">${esc(S.brand.tickerText || '')}</textarea></label>
-        <label class="check" style="justify-content:space-between;margin-top:6px"><span>Mostrar letreiro</span><span class="switch"><input type="checkbox" id="tk-on" ${S.brand.tickerOn ? 'checked' : ''}><span></span></span></label>
         ${news ? news.html() : ''}
+        <details class="acc" style="margin-top:8px">
+          <summary>Camadas de exibição (DSK)</summary>
+          <div class="acc-body">
+            <div class="gc-layerbar ${android ? 'is-disabled' : ''}" title="Comentários, enquetes e banners: atrás ou acima do DSK 1/2">
+              <div class="gc-layerbar-t">
+                <strong>Overlays sobre o DSK</strong>
+                <small>${android ? 'Indisponível no Android — o DSK não é renderizado aqui.' : 'Comentários, enquetes e GCs: atrás (padrão) ou acima do DSK.'}</small>
+              </div>
+              <label class="switch" aria-label="Colocar comentários, enquetes e banners acima do DSK">
+                <input type="checkbox" id="gcl-front" ${layers.aboveDsk ? 'checked' : ''} ${android ? 'disabled' : ''}>
+                <span></span>
+              </label>
+            </div>
+          </div>
+        </details>
       </section>
     </div>
   `;
@@ -10050,26 +10135,18 @@ function renderBannersPanel() {
   for (const b of $$('.gf-nav [data-gf-view]', p)) b.addEventListener('click', () => setView(b.dataset.gfView));
 
   renderGcAirList();
+  $('#bn-quick-new', p)?.addEventListener('click', () => gcQuick());
   $('#gf-import-gt', p)?.addEventListener('click', () => gcDesigner?.importGt?.());
   $('#gf-air-list', p)?.addEventListener('click', (e) => {
     const b = e.target.closest('[data-air-off]');
     if (!b) return;
     const id = b.dataset.airOff;
-    if (id === 'ticker') {
-      S.brand.tickerOn = false;
-      news?.apply?.();
-      saveStudio();
-      renderGcBar();
-    } else if (id) toggleBanner(id);
+    if (id === 'ticker') stopAllTicker();
+    else if (id) toggleBanner(id);
   });
   $('#gf-air-clear', p)?.addEventListener('click', () => {
     if (S.activeBanner) toggleBanner(S.activeBanner);
-    if (S.brand.tickerOn) {
-      S.brand.tickerOn = false;
-      news?.apply?.();
-      saveStudio();
-      renderGcBar();
-    }
+    stopAllTicker();
   });
 
   const gclFront = $('#gcl-front', p);
@@ -10090,6 +10167,7 @@ function renderBannersPanel() {
     }
     S.banners.push({ id: Math.random().toString(36).slice(2, 9), ...f });
     saveStudio();
+    renderGcBar();
     renderBannersPanel();
   };
   if ($('#bn-add', p)) $('#bn-add', p).onclick = add;
@@ -10130,23 +10208,64 @@ function renderBannersPanel() {
   const rotate = () => {
     S.brand.bannerRotate = { on: $('#bn-rot', p).checked, secs: +$('#bn-rot-s', p).value };
     if ($('#bn-rot-v', p)) $('#bn-rot-v', p).textContent = S.brand.bannerRotate.secs + 's';
+    const rp = $('#bn-rot-pill', p);
+    if (rp) {
+      rp.textContent = S.brand.bannerRotate.on ? `Ligado · a cada ${S.brand.bannerRotate.secs}s` : 'Desligado';
+      rp.classList.toggle('is-on', !!S.brand.bannerRotate.on);
+    }
     applyBannerRotation();
     saveStudio();
   };
   if ($('#bn-rot', p)) $('#bn-rot', p).onchange = rotate;
   if ($('#bn-rot-s', p)) $('#bn-rot-s', p).oninput = rotate;
+  const syncTkBtn = () => {
+    const go = $('#tk-go', p);
+    if (go) go.textContent = S.brand.tickerOn && S.brand.tickerText ? '↻ Atualizar no ar' : '▶ Colocar no ar';
+  };
   const tk = () => {
     S.brand.tickerText = $('#tk-text', p).value.trim();
     S.brand.tickerOn = $('#tk-on', p).checked && !!S.brand.tickerText;
     news.apply();
     saveStudio();
+    syncTkBtn();
+    updateTickerLiveUi();
   };
   if ($('#tk-text', p)) $('#tk-text', p).oninput = tk;
   if ($('#tk-on', p)) $('#tk-on', p).onchange = tk;
+  if ($('#tk-go', p)) {
+    $('#tk-go', p).onclick = () => {
+      const txt = $('#tk-text', p).value.trim();
+      if (!txt) {
+        $('#tk-text', p)?.focus();
+        return toast('Digite um texto para colocar no letreiro.', 'err');
+      }
+      S.brand.tickerText = txt;
+      S.brand.tickerOn = true;
+      if ($('#tk-on', p)) $('#tk-on', p).checked = true;
+      news.apply();
+      saveStudio();
+      syncTkBtn();
+      updateTickerLiveUi();
+      toast('Letreiro no ar.', 'ok');
+    };
+  }
+  if ($('#tk-clear', p)) {
+    $('#tk-clear', p).onclick = () => {
+      if ($('#tk-text', p)) $('#tk-text', p).value = '';
+      if ($('#tk-on', p)) $('#tk-on', p).checked = false;
+      S.brand.tickerText = '';
+      S.brand.tickerOn = false;
+      news.apply();
+      saveStudio();
+      syncTkBtn();
+      updateTickerLiveUi();
+    };
+  }
   news?.bind(p, renderBannersPanel);
   gcDesigner?.bind(p);
   gcDesigner?.bindPacks?.(p);
   setView(view, false);
+  updateTickerLiveUi();
 }
 
 async function editBanner(id) {
@@ -10467,24 +10586,64 @@ function tickDeck() {
   if (tabOpen('playout')) updatePlayout();
 }
 
-async function gcQuick() {
+async function gcQuick(initialMode = 'tpl') {
+  if (gcDesigner?.openQuickCreator) {
+    return gcDesigner.openQuickCreator({
+      initialMode,
+      simpleFieldsHtml: (b) => bannerFields(b),
+      readSimpleFields: (root) => readBannerFields(root),
+      onSave: (item, { showNow } = {}) => {
+        S.banners.push(item);
+        saveStudio();
+        renderGcBar();
+        if (tabOpen('banners')) renderBannersPanel();
+        if (showNow) {
+          if (S.activeBanner) toggleBanner(S.activeBanner);
+          toggleBanner(item.id);
+          toast(`GC “${item.title}” cadastrado e no ar.`, 'ok');
+        } else {
+          toast(`GC “${item.title}” cadastrado na fita.`, 'ok');
+        }
+      },
+      onShowTemp: (item) => {
+        if (S.activeBanner) toggleBanner(S.activeBanner);
+        toggleBanner('quick:gc', item);
+        toast(`GC “${item.title}” exibido agora (não cadastrado).`);
+      },
+    });
+  }
+  // Fallback mínimo caso o Template Studio ainda não esteja carregado
   const res = await modal(
-    `<h3>Banner rápido</h3><p class="sub">Vai ao ar na hora por 10 segundos.</p>
-     <label class="field"><span>Título</span><input class="input" id="gq-t" maxlength="90"></label>
-     <label class="field"><span>Subtítulo (opcional)</span><input class="input" id="gq-s" maxlength="120"></label>
-     <div class="modal-actions"><button class="btn" data-close>Cancelar</button><button class="btn primary" id="gq-go">Colocar no ar</button></div>`,
+    `<h3>Novo GC</h3><div id="gq-simple">${bannerFields({ style: 'bar', pos: 'bl', dur: 10 })}</div>
+     <div class="modal-actions">
+       <button class="btn ghost sm" id="gq-temp" style="margin-right:auto">Só mostrar agora</button>
+       <button class="btn" data-close>Cancelar</button>
+       <button class="btn primary" id="gq-save">✓ Cadastrar GC</button>
+     </div>`,
     {
       onMount(m, close) {
-        const go = () => $('#gq-t', m).value.trim() && close({ title: $('#gq-t', m).value.trim(), subtitle: $('#gq-s', m).value.trim() });
-        $('#gq-go', m).onclick = go;
-        m.addEventListener('keydown', (e) => e.key === 'Enter' && go());
-        $('#gq-t', m).focus();
+        const go = (action) => {
+          const f = readBannerFields($('#gq-simple', m));
+          if (!f.title) return $('#bf-title', m)?.focus();
+          close({ action, f });
+        };
+        $('#gq-save', m).onclick = () => go('save');
+        $('#gq-temp', m).onclick = () => go('temp');
+        $('#bf-title', m)?.focus();
       },
     },
   );
   if (!res) return;
-  if (S.activeBanner) toggleBanner(S.activeBanner);
-  toggleBanner('quick:gc', { ...res, style: 'bar', pos: 'bl', dur: 10 });
+  if (res.action === 'temp') {
+    if (S.activeBanner) toggleBanner(S.activeBanner);
+    toggleBanner('quick:gc', res.f);
+    return;
+  }
+  S.banners.push({ id: 'bn-' + Math.random().toString(36).slice(2, 9), ...res.f });
+  saveStudio();
+  renderGcBar();
+  if (tabOpen('banners')) renderBannersPanel();
+  toast(`GC “${res.f.title}” cadastrado na fita.`, 'ok');
 }
 
 // alterna entre os banners salvos (um por vez) a cada N segundos

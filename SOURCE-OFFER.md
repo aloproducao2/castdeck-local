@@ -10,7 +10,7 @@ pela rede a terceiros, nÃ£o obriga a publicar modificaÃ§Ãµes.
 
 - RepositÃ³rio: **https://github.com/aloproducao2/castdeck-local**
 - PÃ¡gina oficial: **https://cast.flue.live/downloads/source/**
-- Versão desta árvore: `2.1.81`
+- VersÃ£o desta Ã¡rvore: `2.1.81`
 - Pacote de fonte: `castdeck-2.1.81-source.zip` (gerado por `git archive` do mesmo commit/tag)
 
 Cada pacote inclui, no mÃ­nimo:
@@ -31,7 +31,7 @@ da data da distribuiÃ§Ã£o do binÃ¡rio:
 > correspondente Ã  versÃ£o distribuÃ­da do CastDeck. A fonte pode ser obtida em
 > https://cast.flue.live/downloads/source/ ou solicitada pelo contato do site.
 
-Versão desta árvore: `2.1.81`. Tag `v2.1.81`, pacote de fonte `castdeck-2.1.81-source.zip` (gerado por
+VersÃ£o desta Ã¡rvore: `2.1.81`. Tag `v2.1.81`, pacote de fonte `castdeck-2.1.81-source.zip` (gerado por
 `git archive` deste commit). O SHA-256, o tamanho e a data do pacote publicado sÃ£o registrados na release do
 GitHub (`https://github.com/aloproducao2/castdeck-local/releases`) e na pÃ¡gina de fonte no momento da publicaÃ§Ã£o.
 

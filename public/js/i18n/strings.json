@@ -38494,5 +38494,347 @@
     "Alternar fondo transparente (PNG con alfa)",
     "Basculer le fond transparent (PNG avec alpha)",
     "Transparenten Hintergrund umschalten (PNG mit Alpha)"
+  ],
+  "Arraste para ajustar a altura dos painéis (duplo clique restaura)": [
+    "Drag to adjust panels height (double-click to reset)",
+    "Arrastra para ajustar la altura de los paneles (doble clic restaura)",
+    "Faites glisser pour ajuster la hauteur des panneaux (double-clic réinitialise)",
+    "Ziehen, um die Panel-Höhe anzupassen (Doppelklick setzt zurück)"
+  ],
+  "Arraste para redimensionar Cenas × Fontes (duplo clique restaura)": [
+    "Drag to resize Scenes × Sources (double-click to reset)",
+    "Arrastra para redimensionar Escenas × Fuentes (doble clic restaura)",
+    "Faites glisser pour redimensionner Scènes × Sources (double-clic réinitialise)",
+    "Ziehen, um Szenen × Quellen anzupassen (Doppelklick setzt zurück)"
+  ],
+  "Arraste para redimensionar Fontes × GCs & Gráficos (duplo clique restaura)": [
+    "Drag to resize Sources × Graphics (double-click to reset)",
+    "Arrastra para redimensionar Fuentes × Gráficos (doble clic restaura)",
+    "Faites glisser pour redimensionner Sources × Graphiques (double-clic réinitialise)",
+    "Ziehen, um Quellen × Grafiken anzupassen (Doppelklick setzt zurück)"
+  ],
+  "Ajustar altura dos painéis de cenas": [
+    "Adjust scenes panels height",
+    "Ajustar altura de paneles de escenas",
+    "Ajuster la hauteur des panneaux de scènes",
+    "Höhe der Szenen-Panels anpassen"
+  ],
+  "Redimensionar Cenas e Fontes": [
+    "Resize Scenes and Sources",
+    "Redimensionar Escenas y Fuentes",
+    "Redimensionner Scènes et Sources",
+    "Szenen und Quellen anpassen"
+  ],
+  "Redimensionar Fontes e GCs": [
+    "Resize Sources and Graphics",
+    "Redimensionar Fuentes y Gráficos",
+    "Redimensionner Sources et Graphiques",
+    "Quellen und Grafiken anpassen"
+  ],
+  "Painéis de cenas": [
+    "Scenes panels",
+    "Paneles de escenas",
+    "Panneaux de scènes",
+    "Szenen-Panels"
+  ],
+  "Painel Fontes": [
+    "Sources panel",
+    "Panel Fuentes",
+    "Panneau Sources",
+    "Quellen-Panel"
+  ],
+  "Painel GCs & Gráficos": [
+    "Graphics panel",
+    "Panel Gráficos",
+    "Panneau Graphiques",
+    "Grafik-Panel"
+  ],
+  "tamanho restaurado": [
+    "size reset",
+    "tamaño restaurado",
+    "taille réinitialisée",
+    "Größe zurückgesetzt"
+  ],
+  "Novo GC": [
+    "New Lower Third",
+    "Nuevo GC",
+    "Nouveau bandeau",
+    "Neue Bauchbinde"
+  ],
+  "Escolha um template pronto ou use um banner simples da plataforma.": [
+    "Choose a ready-made template or use a simple built-in banner.",
+    "Elige una plantilla lista o usa un banner simple de la plataforma.",
+    "Choisissez un modèle prêt ou utilisez un bandeau simple de la plateforme.",
+    "Wähle eine fertige Vorlage oder nutze ein einfaches Plattform-Banner."
+  ],
+  "Banner simples": [
+    "Simple banner",
+    "Banner simple",
+    "Bandeau simple",
+    "Einfaches Banner"
+  ],
+  "Buscar template por nome ou categoria…": [
+    "Search templates by name or category…",
+    "Buscar plantilla por nombre o categoría…",
+    "Rechercher un modèle par nom ou catégorie…",
+    "Vorlage nach Name oder Kategorie suchen…"
+  ],
+  "Nenhum template encontrado para essa busca.": [
+    "No templates match this search.",
+    "No se encontraron plantillas para esta búsqueda.",
+    "Aucun modèle trouvé pour cette recherche.",
+    "Keine Vorlage für diese Suche gefunden."
+  ],
+  "Nenhum template disponível ainda. Use a aba": [
+    "No templates available yet. Use the",
+    "Aún no hay plantillas disponibles. Usa la pestaña",
+    "Aucun modèle disponible pour le moment. Utilisez l’onglet",
+    "Noch keine Vorlagen verfügbar. Nutze den Tab"
+  ],
+  "ou crie um no painel Grafismo.": [
+    "tab or create one in the Graphics panel.",
+    "o crea una en el panel de Gráficos.",
+    "ou créez-en un dans le panneau Graphisme.",
+    "oder erstelle eine im Grafik-Panel."
+  ],
+  "Salvar na fita": [
+    "Save to strip",
+    "Guardar en la tira",
+    "Enregistrer dans le bandeau",
+    "In Leiste speichern"
+  ],
+  "Banner rotativo de texto (Letreiro)": [
+    "Scrolling text banner (Ticker)",
+    "Banner rotativo de texto (Ticker)",
+    "Bandeau de texte défilant (Ticker)",
+    "Lauftext-Banner (Ticker)"
+  ],
+  "Texto manual do letreiro": [
+    "Manual ticker text",
+    "Texto manual del ticker",
+    "Texte manuel du bandeau",
+    "Manueller Lauftext"
+  ],
+  "Ex.: Siga nossas redes @seucanal • Participe pelo chat ao vivo!": [
+    "E.g.: Follow @yourchannel • Join the live chat!",
+    "Ej.: Sigue @tucanal • ¡Participa en el chat en vivo!",
+    "Ex. : Suivez @votrechaine • Participez au chat en direct !",
+    "Z. B.: Folge @deinkanal • Schreib im Live-Chat!"
+  ],
+  "Limpar texto": [
+    "Clear text",
+    "Limpiar texto",
+    "Effacer le texte",
+    "Text leeren"
+  ],
+  "O texto manual é combinado automaticamente com os feeds RSS ativos abaixo.": [
+    "Manual text is automatically combined with active RSS feeds below.",
+    "El texto manual se combina automáticamente con los feeds RSS activos abajo.",
+    "Le texte manuel est automatiquement combiné avec les flux RSS actifs ci-dessous.",
+    "Manueller Text wird automatisch mit den aktiven RSS-Feeds unten kombiniert."
+  ],
+  "Nada passando no letreiro agora. Digite um texto acima ou ative um feed RSS abaixo.": [
+    "Nothing scrolling on the ticker right now. Type text above or enable an RSS feed below.",
+    "No hay nada en el ticker ahora. Escribe un texto arriba o activa un feed RSS abajo.",
+    "Rien ne défile actuellement. Saisissez un texte ci-dessus ou activez un flux RSS ci-dessous.",
+    "Aktuell läuft kein Lauftext. Text oben eingeben oder RSS-Feed unten aktivieren."
+  ],
+  "Notícias automáticas (RSS)": [
+    "Automatic news (RSS)",
+    "Noticias automáticas (RSS)",
+    "Actualités automatiques (RSS)",
+    "Automatische Nachrichten (RSS)"
+  ],
+  "As manchetes dos feeds ligados rolam sozinhas junto com o letreiro.": [
+    "Headlines from enabled feeds scroll automatically with the ticker.",
+    "Los titulares de los feeds activos se desplazan solos junto al ticker.",
+    "Les titres des flux activés défilent automatiquement avec le bandeau.",
+    "Schlagzeilen aktiver Feeds laufen automatisch mit dem Ticker mit."
+  ],
+  "↻ Atualizar todos": [
+    "↻ Refresh all",
+    "↻ Actualizar todos",
+    "↻ Tout actualiser",
+    "↻ Alle aktualisieren"
+  ],
+  "↻ Atualizando…": [
+    "↻ Refreshing…",
+    "↻ Actualizando…",
+    "↻ Actualisation…",
+    "↻ Aktualisiere…"
+  ],
+  "Atualizar todos os feeds ativos agora": [
+    "Refresh all active feeds now",
+    "Actualizar todos los feeds activos ahora",
+    "Actualiser tous les flux actifs maintenant",
+    "Alle aktiven Feeds jetzt aktualisieren"
+  ],
+  "Ajustes da rolagem": [
+    "Scroll settings",
+    "Ajustes de desplazamiento",
+    "Réglages du défilement",
+    "Scroll-Einstellungen"
+  ],
+  "Bem lento": [
+    "Very slow",
+    "Muy lento",
+    "Très lent",
+    "Sehr langsam"
+  ],
+  "Lento": [
+    "Slow",
+    "Lento",
+    "Lent",
+    "Langsam"
+  ],
+  "Rápido": [
+    "Fast",
+    "Rápido",
+    "Rapide",
+    "Schnell"
+  ],
+  "Muito rápido": [
+    "Very fast",
+    "Muy rápido",
+    "Très rapide",
+    "Sehr schnell"
+  ],
+  "Sem feeds": [
+    "No feeds",
+    "Sin feeds",
+    "Aucun flux",
+    "Keine Feeds"
+  ],
+  "Feeds RSS atualizados.": [
+    "RSS feeds refreshed.",
+    "Feeds RSS actualizados.",
+    "Flux RSS actualisés.",
+    "RSS-Feeds aktualisiert."
+  ],
+  "Letreiro no ar.": [
+    "Ticker is live.",
+    "Ticker al aire.",
+    "Bandeau à l’antenne.",
+    "Ticker ist live."
+  ],
+  "Digite um texto para colocar no letreiro.": [
+    "Enter text to put on the ticker.",
+    "Escribe un texto para poner en el ticker.",
+    "Saisissez un texte pour le bandeau.",
+    "Gib Text für den Ticker ein."
+  ],
+  "Cadastre pelo menos 2 GCs na fita para alternar entre eles.": [
+    "Add at least 2 lower thirds to the strip to rotate through them.",
+    "Agrega al menos 2 GCs en la tira para alternarlos.",
+    "Ajoutez au moins 2 bandeaux dans la liste pour les alterner.",
+    "Füge mindestens 2 Bauchbinden hinzu, um zu wechseln."
+  ],
+  "Passa um GC por vez na ordem da lista acima.": [
+    "Cycles one lower third at a time in the order above.",
+    "Muestra un GC a la vez en el orden de la lista superior.",
+    "Fait défiler un bandeau à la fois dans l’ordre ci-dessus.",
+    "Zeigt eine Bauchbinde nach der anderen in obiger Reihenfolge."
+  ],
+  "＋ Cadastrar banner simples aqui": [
+    "＋ Add simple banner here",
+    "＋ Registrar banner simple aquí",
+    "＋ Ajouter un bandeau simple ici",
+    "＋ Einfaches Banner hier anlegen"
+  ],
+  "Camadas de exibição (DSK)": [
+    "Display layers (DSK)",
+    "Capas de visualización (DSK)",
+    "Couches d’affichage (DSK)",
+    "Anzeigeebenen (DSK)"
+  ],
+  "Letreiro & RSS": [
+    "Ticker & RSS",
+    "Ticker y RSS",
+    "Bandeau & RSS",
+    "Ticker & RSS"
+  ],
+  "Nada no ar agora. Clique num GC ou ative o letreiro.": [
+    "Nothing on air right now. Click a lower third or turn on the ticker.",
+    "Nada al aire ahora. Haz clic en un GC o activa el ticker.",
+    "Rien à l’antenne pour le moment. Cliquez sur un bandeau ou activez le texte défilant.",
+    "Aktuell nichts on air. Bauchbinde anklicken oder Ticker aktivieren."
+  ],
+  "Nenhum feed cadastrado. Use um atalho abaixo ou cole um link RSS.": [
+    "No feeds added. Use a shortcut below or paste an RSS URL.",
+    "No hay feeds registrados. Usa un atajo abajo o pega un enlace RSS.",
+    "Aucun flux enregistré. Utilisez un raccourci ci-dessous ou collez un lien RSS.",
+    "Kein Feed vorhanden. Unten eine Vorlage wählen oder RSS-Link einfügen."
+  ],
+  "Escolha o modelo, configure todos os campos e cadastre direto para usar.": [
+    "Pick a template, configure every field, and register it straight away.",
+    "Elige el modelo, configura todos los campos y regístralo directo para usar.",
+    "Choisissez un modèle, configurez tous les champs et enregistrez-le directement.",
+    "Vorlage wählen, alle Felder einstellen und direkt zum Nutzen speichern."
+  ],
+  "Buscar modelo…": [
+    "Search template…",
+    "Buscar modelo…",
+    "Rechercher un modèle…",
+    "Modell suchen…"
+  ],
+  "Nativo da plataforma": [
+    "Built-in native",
+    "Nativo de la plataforma",
+    "Natif de la plateforme",
+    "Integriert (nativ)"
+  ],
+  "Nenhum modelo encontrado.": [
+    "No templates found.",
+    "No se encontraron modelos.",
+    "Aucun modèle trouvé.",
+    "Keine Vorlagen gefunden."
+  ],
+  "Só mostrar agora": [
+    "Show once only",
+    "Solo mostrar ahora",
+    "Afficher seulement maintenant",
+    "Nur jetzt anzeigen"
+  ],
+  "Exibe uma vez no ar sem cadastrar na fita": [
+    "Displays once on air without saving to the strip",
+    "Muestra una vez al aire sin guardar en la tira",
+    "Affiche une fois à l’antenne sans enregistrer dans le bandeau",
+    "Zeigt einmalig live an, ohne in der Leiste zu speichern"
+  ],
+  "Cadastrar e mostrar": [
+    "Register & show",
+    "Registrar y mostrar",
+    "Enregistrer et afficher",
+    "Speichern & zeigen"
+  ],
+  "✓ Cadastrar GC": [
+    "✓ Register GC",
+    "✓ Registrar GC",
+    "✓ Enregistrer le GC",
+    "✓ GC speichern"
+  ],
+  "＋ Cadastrar na fita": [
+    "＋ Register to strip",
+    "＋ Registrar en la tira",
+    "＋ Enregistrer dans le bandeau",
+    "＋ In Leiste speichern"
+  ],
+  "✎ Design": [
+    "✎ Design",
+    "✎ Diseño",
+    "✎ Design",
+    "✎ Design"
+  ],
+  "Preencha o título antes de cadastrar.": [
+    "Enter a title before registering.",
+    "Completa el título antes de registrar.",
+    "Saisissez un titre avant d’enregistrer.",
+    "Gib einen Titel ein, bevor du speicherst."
+  ],
+  "Abrir editor visual deste template": [
+    "Open visual editor for this template",
+    "Abrir editor visual de esta plantilla",
+    "Ouvrir l’éditeur visuel de ce modèle",
+    "Visuellen Editor für diese Vorlage öffnen"
   ]
 }

@@ -791,7 +791,7 @@ export function createGcDesigner({ S, comp, modal, esc, icons, toast, saveStudio
       state.className = 'gc-op-state' + (active ? ' on' : '');
     }
     const air = findEl('gc-air');
-    if (air) air.textContent = active ? 'Atualizar no ar' : 'Colocar no ar';
+    if (air) air.textContent = active ? 'Atualizar no ar' : 'Só mostrar agora';
     const off = findEl('gc-op-off');
     if (off) off.disabled = !active;
     const airline = findEl('gc-airline');
@@ -1279,12 +1279,12 @@ export function createGcDesigner({ S, comp, modal, esc, icons, toast, saveStudio
             </div>
             <div class="gc-warn" id="gc-warn" hidden>Preencha o nome (ou a manchete) antes de ir ao ar.</div>
             <div class="row" style="gap:6px;margin-top:6px">
-              <button class="btn primary grow" id="gc-air">Colocar no ar</button>
-              <button class="btn danger" id="gc-op-off" disabled>Tirar</button>
+              <button class="btn primary grow" id="gc-save-banner" title="Cadastra este GC pronto na lista e na barra fina abaixo do vídeo">＋ Cadastrar na fita</button>
+              <button class="btn ghost sm" id="gc-edit">✎ Editar design</button>
             </div>
             <div class="row" style="gap:6px;margin-top:6px">
-              <button class="btn grow" id="gc-save-banner" title="Cadastra este GC pronto na lista e na barra fina abaixo do vídeo">＋ Cadastrar na barra de GC</button>
-              <button class="btn ghost sm" id="gc-edit">✎ Editar design</button>
+              <button class="btn ghost grow" id="gc-air" title="Exibe uma vez no ar sem cadastrar na fita">Só mostrar agora</button>
+              <button class="btn danger sm" id="gc-op-off" disabled>Tirar</button>
             </div>
           </div>
         </div>
@@ -3078,5 +3078,350 @@ export function createGcDesigner({ S, comp, modal, esc, icons, toast, saveStudio
     return true;
   }
 
-  return { operatorHtml, bind, openDesigner, renderPreview, stop, onGuestJoin, onHeadline, galleryHtml, bindGallery, selectTemplate, fillGuest, fillHeadline, importGt: openGtImporter, packsHtml, bindPacks };
+  function drawSimplePreview(cv, simple = {}, { vert = false, liveBg = false } = {}) {
+    const W = vert ? 360 : 640;
+    const H = vert ? 640 : 360;
+    if (cv.width !== W) cv.width = W;
+    if (cv.height !== H) cv.height = H;
+    cv.classList.toggle('is-vertical', vert);
+    const ctx = cv.getContext('2d');
+    if (!ctx) return;
+    ctx.clearRect(0, 0, W, H);
+    drawPreviewBackground(ctx, W, H, liveBg);
+    const colorHex = simple.color || brandColor();
+    const mock = {
+      ctx, W, H,
+      banner: {
+        title: String(simple.title || 'Título do banner'),
+        subtitle: String(simple.subtitle || ''),
+        style: simple.style || 'bar',
+        pos: simple.pos || 'bl',
+        color: colorHex,
+        t0: 0,
+        hiding: false,
+      },
+      _bz: null,
+    };
+    drawBanner(mock, hexToRgb(colorHex), 2000, 0, 0);
+  }
+
+  // Tela unificada "Novo GC": escolhe template OU banner simples, configura tudo com prévia ao vivo
+  // e cadastra na fita sem trocar de painel. "Só mostrar agora" fica como ação secundária discreta.
+  async function openQuickCreator({ simpleFieldsHtml, readSimpleFields, onSave, onShowTemp, initialMode = 'tpl' } = {}) {
+    const hasTemplates = S.gcTemplates.length > 0;
+    let mode = hasTemplates && initialMode !== 'simple' ? 'tpl' : 'simple';
+    let localVert = previewVertical;
+    let localLiveBg = false;
+    const simpleState = { title: '', subtitle: '', style: 'bar', pos: 'bl', dur: 10, color: null };
+
+    const tplListHtml = S.gcTemplates.map((t) => `
+      <button type="button" class="gc-studio-item ${mode === 'tpl' && t.id === selId ? 'on' : ''}" data-gcs-tpl="${escAttr(t.id)}" data-name="${escAttr((t.name + ' ' + (t.category || '')).toLowerCase())}">
+        <canvas class="gc-studio-thumb" data-gcs-thumb="${escAttr(t.id)}" width="128" height="72"></canvas>
+        <span class="gc-studio-item-meta">
+          <b>${esc(t.name)}</b>
+          <small>${t.kind === 'gt' ? esc(gtCompatibilityLabel(t.gt)) : esc(t.category || 'Personalizado')}</small>
+        </span>
+      </button>`).join('');
+
+    const res = await modal(
+      `<div class="gc-studio">
+        <div class="gc-studio-head">
+          <div>
+            <h3>Novo GC</h3>
+            <p class="sub">Escolha o modelo, configure todos os campos e cadastre direto para usar.</p>
+          </div>
+        </div>
+        <div class="gc-studio-body">
+          <aside class="gc-studio-lib" aria-label="Modelos de GC">
+            <input type="search" class="input" id="gcs-search" placeholder="Buscar modelo…" autocomplete="off" aria-label="Buscar modelo">
+            <button type="button" class="gc-studio-item gc-studio-simple ${mode === 'simple' ? 'on' : ''}" data-gcs-simple>
+              <span class="gc-studio-simple-ico" aria-hidden="true">▬</span>
+              <span class="gc-studio-item-meta">
+                <b>Banner simples</b>
+                <small>Nativo da plataforma</small>
+              </span>
+            </button>
+            <div class="gc-studio-list" id="gcs-list">${tplListHtml}</div>
+            <div class="empty" id="gcs-empty" hidden>Nenhum modelo encontrado.</div>
+            <button type="button" class="btn ghost sm" id="gcs-new-tpl">${icons.plus} Novo template</button>
+          </aside>
+          <section class="gc-studio-work">
+            <div class="gc-studio-bar">
+              <div class="gc-studio-selinfo">
+                <b id="gcs-cur-name"></b>
+                <span class="hint" id="gcs-cur-meta"></span>
+              </div>
+              <div class="row" style="gap:4px">
+                <button type="button" class="btn ghost sm" id="gcs-bg" title="Alternar fundo entre vídeo do PGM e grade">${localLiveBg ? '🎥 PGM' : '⬛ Grade'}</button>
+                <button type="button" class="btn ghost sm" id="gcs-orient" title="Alternar prévia 16:9 / 9:16">${localVert ? '9:16' : '16:9'}</button>
+                <button type="button" class="btn ghost sm" id="gcs-edit" title="Abrir editor visual deste template">✎ Design</button>
+              </div>
+            </div>
+            <div class="gc-studio-prev-wrap">
+              <canvas id="gcs-prev" width="${localVert ? 360 : 640}" height="${localVert ? 640 : 360}" class="${localVert ? 'is-vertical' : ''}"></canvas>
+            </div>
+            <div class="gc-auto-row" id="gcs-auto-row">
+              <button type="button" class="btn ghost sm" id="gcs-fill-guest">Do convidado</button>
+              <button type="button" class="btn ghost sm" id="gcs-fill-rss" title="Puxa a manchete mais recente dos feeds RSS">Puxar RSS</button>
+            </div>
+            <div id="gcs-fields" class="gc-studio-fields"></div>
+            <div class="gc-warn" id="gcs-warn" hidden></div>
+          </section>
+        </div>
+        <div class="gc-studio-foot">
+          <button type="button" class="btn ghost sm" id="gcs-temp" title="Exibe uma vez no ar sem cadastrar na fita">Só mostrar agora</button>
+          <div class="row" style="gap:6px">
+            <button type="button" class="btn" data-close>Cancelar</button>
+            <button type="button" class="btn" id="gcs-save-air">Cadastrar e mostrar</button>
+            <button type="button" class="btn primary" id="gcs-save">✓ Cadastrar GC</button>
+          </div>
+        </div>
+      </div>`,
+      {
+        onMount(m, close) {
+          const q = (s) => m.querySelector(s);
+          const qa = (s) => [...m.querySelectorAll(s)];
+          const cv = q('#gcs-prev');
+          const fieldsBox = q('#gcs-fields');
+          const warnBox = q('#gcs-warn');
+
+          // Miniaturas dos templates no seletor lateral
+          qa('[data-gcs-thumb]').forEach((thumb) => {
+            const t = S.gcTemplates.find((x) => x.id === thumb.dataset.gcsThumb);
+            if (t) drawThumb(thumb, t);
+          });
+
+          const drawLocal = () => {
+            if (!cv) return;
+            if (mode === 'simple') {
+              drawSimplePreview(cv, simpleState, { vert: localVert, liveBg: localLiveBg });
+              if (warnBox) warnBox.hidden = true;
+            } else {
+              const curTpl = sel();
+              const W = localVert ? 360 : 640;
+              const H = localVert ? 640 : 360;
+              if (cv.width !== W) cv.width = W;
+              if (cv.height !== H) cv.height = H;
+              cv.classList.toggle('is-vertical', localVert);
+              draw(cv, curTpl, -1, { vert: localVert, liveBg: localLiveBg, elapsed: 4000 });
+              if (warnBox) warnBox.hidden = true;
+            }
+            const oBtn = q('#gcs-orient');
+            if (oBtn) oBtn.textContent = localVert ? '9:16' : '16:9';
+            const bBtn = q('#gcs-bg');
+            if (bBtn) bBtn.textContent = localLiveBg ? '🎥 PGM' : '⬛ Grade';
+          };
+
+          const bindLocalTplFields = (scope) => {
+            for (const el of scope.querySelectorAll('[data-gc-extra]')) {
+              el.addEventListener('input', () => {
+                const k = el.dataset.gcExtra;
+                if (k) { data[k] = el.value; drawLocal(); }
+              });
+            }
+            for (const el of scope.querySelectorAll('[data-gc-check]')) {
+              el.addEventListener('change', () => {
+                const k = el.dataset.gcCheck;
+                if (k) { data[k] = el.checked ? '1' : '0'; drawLocal(); if (k === 'showWeather' && el.checked) ensureWeather(); }
+              });
+            }
+            for (const el of scope.querySelectorAll('[data-gc-color]')) {
+              el.addEventListener('input', () => {
+                const k = el.dataset.gcColor;
+                if (k) { data[k] = el.value; drawLocal(); }
+              });
+            }
+            const logoFile = scope.querySelector('#gc-logo-file');
+            if (logoFile) logoFile.addEventListener('change', () => {
+              const f = logoFile.files?.[0];
+              if (!f) return;
+              const r = new FileReader();
+              r.onload = () => { data.logo = String(r.result || ''); drawLocal(); };
+              r.readAsDataURL(f);
+            });
+            scope.querySelector('#gc-logo-brand')?.addEventListener('click', () => { data.logo = ''; drawLocal(); });
+            for (const [id, key] of [['#gc-name', 'name'], ['#gc-role', 'role'], ['#gc-tag', 'tag'], ['#gc-headline', 'headline']]) {
+              const el = scope.querySelector(id);
+              if (el) el.addEventListener('input', () => { data[key] = el.value; drawLocal(); });
+            }
+            const durSel = scope.querySelector('#gcs-dur');
+            if (durSel) durSel.addEventListener('change', () => { data.dur = Number(durSel.value) || 0; });
+            const tpl = sel();
+            if (isGt(tpl)) {
+              for (const el of scope.querySelectorAll('[data-gt-field]')) {
+                el.addEventListener('input', () => {
+                  const f = (tpl.gt.fields || []).find((x) => x.id === el.dataset.gtField);
+                  if (f) { gtValues(tpl)[f.id] = el.value; drawLocal(); }
+                });
+              }
+              for (const b of scope.querySelectorAll('[data-gt-image]')) {
+                b.addEventListener('click', () => {
+                  const inp = document.createElement('input');
+                  inp.type = 'file';
+                  inp.accept = 'image/*';
+                  inp.onchange = () => {
+                    const file = inp.files?.[0];
+                    if (!file) return;
+                    const r = new FileReader();
+                    r.onload = () => { gtValues(tpl)[b.dataset.gtImage] = String(r.result || ''); drawLocal(); };
+                    r.readAsDataURL(file);
+                  };
+                  inp.click();
+                });
+              }
+              const page = scope.querySelector('#gc-gt-page');
+              if (page) page.addEventListener('change', () => { tpl.gtPage = Number(page.value) || 0; drawLocal(); });
+            }
+          };
+
+          const renderForm = () => {
+            const nameEl = q('#gcs-cur-name');
+            const metaEl = q('#gcs-cur-meta');
+            const autoRow = q('#gcs-auto-row');
+            const editBtn = q('#gcs-edit');
+            qa('.gc-studio-item').forEach((b) => {
+              if (b.hasAttribute('data-gcs-simple')) b.classList.toggle('on', mode === 'simple');
+              else b.classList.toggle('on', mode === 'tpl' && b.dataset.gcsTpl === selId);
+            });
+            if (mode === 'simple') {
+              if (nameEl) nameEl.textContent = 'Banner simples';
+              if (metaEl) metaEl.textContent = 'Nativo da plataforma';
+              if (autoRow) autoRow.hidden = true;
+              if (editBtn) editBtn.hidden = true;
+              fieldsBox.innerHTML = simpleFieldsHtml ? simpleFieldsHtml(simpleState) : `
+                <label class="field"><span>Título</span><input class="input" id="bf-title" maxlength="90" value="${escAttr(simpleState.title)}"></label>
+                <label class="field"><span>Subtítulo (opcional)</span><input class="input" id="bf-sub" maxlength="120" value="${escAttr(simpleState.subtitle)}"></label>`;
+              const syncSimple = () => {
+                if (readSimpleFields) Object.assign(simpleState, readSimpleFields(fieldsBox));
+                else {
+                  simpleState.title = fieldsBox.querySelector('#bf-title')?.value.trim() || '';
+                  simpleState.subtitle = fieldsBox.querySelector('#bf-sub')?.value.trim() || '';
+                }
+                drawLocal();
+              };
+              fieldsBox.querySelectorAll('input, select, textarea').forEach((el) => {
+                el.addEventListener('input', syncSimple);
+                el.addEventListener('change', syncSimple);
+              });
+            } else {
+              const curTpl = sel();
+              if (nameEl) nameEl.textContent = curTpl.name;
+              if (metaEl) metaEl.textContent = `${curTpl.kind === 'gt' ? gtCompatibilityLabel(curTpl.gt) : (curTpl.category || 'Personalizado')} · ${curTpl.verticalLayers?.length ? '16:9 + 9:16' : '16:9'}`;
+              if (autoRow) autoRow.hidden = false;
+              if (editBtn) editBtn.hidden = isGt(curTpl);
+              fieldsBox.innerHTML = `${dynFieldsHtml(curTpl)}
+                <label class="field"><span>Tempo no ar</span><select class="input" id="gcs-dur">${[0, 5, 8, 10, 15, 30, 60].map((n) => `<option value="${n}" ${Number(data.dur) === n ? 'selected' : ''}>${n ? n + ' s' : 'Manual'}</option>`).join('')}</select></label>`;
+              bindLocalTplFields(fieldsBox);
+            }
+            drawLocal();
+          };
+
+          const collectItem = () => {
+            if (mode === 'simple') {
+              const f = readSimpleFields ? readSimpleFields(fieldsBox) : {
+                title: fieldsBox.querySelector('#bf-title')?.value.trim() || '',
+                subtitle: fieldsBox.querySelector('#bf-sub')?.value.trim() || '',
+                style: 'bar', pos: 'bl', dur: 10, color: null,
+              };
+              if (!String(f.title || '').trim()) {
+                if (warnBox) { warnBox.hidden = false; warnBox.textContent = 'Preencha o título antes de cadastrar.'; }
+                fieldsBox.querySelector('#bf-title')?.focus();
+                return null;
+              }
+              return { id: 'bn-' + Math.random().toString(36).slice(2, 9), ...f };
+            }
+            const curTpl = sel();
+            const item = buildBannerItem(curTpl);
+            if (!String(item.title || '').trim()) {
+              if (warnBox) { warnBox.hidden = false; warnBox.textContent = 'Preencha o título/nome do GC antes de cadastrar.'; }
+              fieldsBox.querySelector('#gc-name, #gc-headline, [data-gt-field]')?.focus();
+              return null;
+            }
+            return item;
+          };
+
+          // Ações
+          const finish = (action) => {
+            const item = collectItem();
+            if (!item) return;
+            close({ action, mode, item });
+          };
+          q('#gcs-save').onclick = () => finish('save');
+          q('#gcs-save-air').onclick = () => finish('save-air');
+          q('#gcs-temp').onclick = () => finish('temp');
+          m.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' && e.target.matches('input') && e.target.id !== 'gcs-search') {
+              e.preventDefault();
+              finish('save');
+            }
+          });
+
+          // Navegação entre modelos
+          q('[data-gcs-simple]')?.addEventListener('click', () => {
+            mode = 'simple';
+            renderForm();
+            fieldsBox.querySelector('#bf-title')?.focus();
+          });
+          qa('[data-gcs-tpl]').forEach((b) => b.addEventListener('click', () => {
+            mode = 'tpl';
+            selId = b.dataset.gcsTpl;
+            S.brand.lastGcTemplate = selId;
+            saveStudio();
+            renderForm();
+          }));
+
+          // Busca na biblioteca lateral
+          const searchInp = q('#gcs-search');
+          const emptyEl = q('#gcs-empty');
+          if (searchInp) searchInp.addEventListener('input', () => {
+            const term = searchInp.value.trim().toLowerCase();
+            let shown = 0;
+            qa('[data-gcs-tpl]').forEach((b) => {
+              const hit = !term || (b.dataset.name || '').includes(term);
+              b.hidden = !hit;
+              if (hit) shown++;
+            });
+            if (emptyEl) emptyEl.hidden = shown > 0;
+          });
+
+          // Prévia e atalhos
+          q('#gcs-orient').onclick = () => { localVert = !localVert; drawLocal(); };
+          q('#gcs-bg').onclick = () => { localLiveBg = !localLiveBg; drawLocal(); };
+          q('#gcs-fill-guest')?.addEventListener('click', () => { fillGuest(); renderForm(); });
+          q('#gcs-fill-rss')?.addEventListener('click', () => { fillHeadline(); renderForm(); });
+          q('#gcs-edit')?.addEventListener('click', () => {
+            const id = selId;
+            close(null);
+            setTimeout(() => openDesigner(id), 0);
+          });
+          q('#gcs-new-tpl')?.addEventListener('click', () => {
+            close(null);
+            setTimeout(() => newTemplateWizard(), 0);
+          });
+
+          renderForm();
+          if (mode === 'simple') fieldsBox.querySelector('#bf-title')?.focus();
+        },
+      },
+    );
+    if (!res) return null;
+    if (res.action === 'temp') {
+      if (onShowTemp) onShowTemp(res.item);
+      else {
+        comp.showBanner({ ...res.item, data: { ...(res.item.data || {}), logo: res.item.data?.logo || S.brand.logo || null } });
+      }
+      return res;
+    }
+    const showNow = res.action === 'save-air';
+    if (onSave) onSave(res.item, { showNow });
+    else {
+      S.banners.push(res.item);
+      saveStudio();
+      render();
+      toast(`GC “${res.item.title}” cadastrado!`, 'ok');
+    }
+    return res;
+  }
+
+  return { operatorHtml, bind, openDesigner, renderPreview, stop, onGuestJoin, onHeadline, galleryHtml, bindGallery, selectTemplate, fillGuest, fillHeadline, importGt: openGtImporter, packsHtml, bindPacks, openQuickCreator };
 }

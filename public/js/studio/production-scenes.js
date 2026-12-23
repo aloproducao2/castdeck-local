@@ -2119,6 +2119,7 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
     }).join('');
 
     dock.innerHTML = `
+      <div class="sw-obs-rz-row" id="rz-obs-h" role="separator" aria-orientation="horizontal" tabindex="0" title="${t('Arraste para ajustar a altura dos painéis (duplo clique restaura)')}" aria-label="${t('Ajustar altura dos painéis de cenas')}"></div>
       <div class="sw-obs-pane sw-obs-scenes">
         <div class="sw-obs-head">
           <div class="sw-obs-title"><b>${t('Cenas')}</b><span class="sw-obs-cnt">${arr.length}</span></div>
@@ -2139,6 +2140,7 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
           </button>
         </div>
       </div>
+      <div class="sw-obs-rz-col" id="rz-obs-src" role="separator" aria-orientation="vertical" tabindex="0" title="${t('Arraste para redimensionar Cenas × Fontes (duplo clique restaura)')}" aria-label="${t('Redimensionar Cenas e Fontes')}"></div>
       <div class="sw-obs-pane sw-obs-sources">
         <div class="sw-obs-head">
           <div class="sw-obs-title"><b>${t('Fontes')}</b>${sel ? `<span class="osc-col-sub">${esc(sel.name)}</span>` : ''}</div>
@@ -2149,6 +2151,7 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
         </div>
         <div class="sw-obs-src-list">${sourcesHtml(sel)}</div>
       </div>
+      <div class="sw-obs-rz-col" id="rz-obs-gfx" role="separator" aria-orientation="vertical" tabindex="0" title="${t('Arraste para redimensionar Fontes × GCs & Gráficos (duplo clique restaura)')}" aria-label="${t('Redimensionar Fontes e GCs')}"></div>
       <div class="sw-obs-pane sw-obs-gfx" id="sw-obs-gfx">${gfxPaneInnerHtml(sel)}</div>`;
 
     // Reanexa os canvas existentes (sem flicker ao trocar seleção ou fonte)
@@ -2158,7 +2161,108 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
       const entry = ensureThumb(sc);
       wrap.prepend(entry.canvas);
     }
+    applyObsDockSizes(dock);
+    bindObsDockResizers(dock);
     bind(dock);
+  }
+
+  const DOCK_SIZE_KEY = 'castdeck.obsDock.sizes.v1';
+  const loadObsDockSizes = () => {
+    try {
+      const raw = JSON.parse(localStorage.getItem(DOCK_SIZE_KEY) || '{}');
+      return raw && typeof raw === 'object' ? raw : {};
+    } catch { return {}; }
+  };
+  const saveObsDockSizes = (sizes) => {
+    try { localStorage.setItem(DOCK_SIZE_KEY, JSON.stringify(sizes)); } catch {}
+  };
+  const clampNum = (v, min, max) => Math.max(min, Math.min(max, v));
+  function applyObsDockSizes(dock) {
+    if (!dock) return;
+    const sz = loadObsDockSizes();
+    dock.style.setProperty('--obs-src-w', sz.srcW ? `${sz.srcW}px` : '');
+    dock.style.setProperty('--obs-gfx-w', sz.gfxW ? `${sz.gfxW}px` : '');
+    dock.style.setProperty('--obs-dock-h', sz.h ? `${sz.h}px` : '');
+  }
+  function bindObsDockResizers(dock) {
+    if (!dock) return;
+    const attach = (el, { key, axis, calc, readCur, min, max, label }) => {
+      if (!el) return;
+      const update = (val) => {
+        const sz = loadObsDockSizes();
+        sz[key] = Math.round(clampNum(val, min(), max()));
+        saveObsDockSizes(sz);
+        applyObsDockSizes(dock);
+        window.dispatchEvent(new Event('resize'));
+      };
+      el.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const startX = e.clientX;
+        const startY = e.clientY;
+        const startVal = readCur();
+        el.setPointerCapture?.(e.pointerId);
+        document.body.classList.add('resizing', axis === 'row' ? 'rz-row' : 'rz-col');
+        el.classList.add('drag');
+        const move = (ev) => update(calc(ev, startX, startY, startVal));
+        const up = () => {
+          el.removeEventListener('pointermove', move);
+          el.removeEventListener('pointerup', up);
+          el.removeEventListener('pointercancel', up);
+          document.body.classList.remove('resizing', 'rz-row', 'rz-col');
+          el.classList.remove('drag');
+        };
+        el.addEventListener('pointermove', move);
+        el.addEventListener('pointerup', up);
+        el.addEventListener('pointercancel', up);
+      });
+      el.addEventListener('dblclick', (e) => {
+        e.stopPropagation();
+        const sz = loadObsDockSizes();
+        delete sz[key];
+        saveObsDockSizes(sz);
+        applyObsDockSizes(dock);
+        window.dispatchEvent(new Event('resize'));
+        toast?.(`${label}: ${t('tamanho restaurado')}`, 'info');
+      });
+      el.addEventListener('keydown', (e) => {
+        const delta = axis === 'row'
+          ? (e.key === 'ArrowUp' ? 20 : e.key === 'ArrowDown' ? -20 : 0)
+          : (e.key === 'ArrowLeft' ? 20 : e.key === 'ArrowRight' ? -20 : 0);
+        if (!delta) return;
+        e.preventDefault();
+        update(readCur() + delta);
+      });
+    };
+
+    attach(dock.querySelector('#rz-obs-h'), {
+      key: 'h',
+      axis: 'row',
+      min: () => 150,
+      max: () => Math.max(260, Math.round(innerHeight * 0.68)),
+      readCur: () => dock.getBoundingClientRect().height || 260,
+      calc: (ev, _sx, sy, sv) => sv + (sy - ev.clientY),
+      label: t('Painéis de cenas'),
+    });
+    attach(dock.querySelector('#rz-obs-src'), {
+      key: 'srcW',
+      axis: 'col',
+      min: () => 150,
+      max: () => Math.max(260, Math.min(580, Math.round(dock.clientWidth * 0.5))),
+      readCur: () => dock.querySelector('.sw-obs-sources')?.getBoundingClientRect().width || 240,
+      calc: (ev, sx, _sy, sv) => sv + (sx - ev.clientX),
+      label: t('Painel Fontes'),
+    });
+    attach(dock.querySelector('#rz-obs-gfx'), {
+      key: 'gfxW',
+      axis: 'col',
+      min: () => 180,
+      max: () => Math.max(300, Math.min(680, Math.round(dock.clientWidth * 0.55))),
+      readCur: () => dock.querySelector('.sw-obs-gfx')?.getBoundingClientRect().width || 320,
+      calc: (ev, sx, _sy, sv) => sv + (sx - ev.clientX),
+      label: t('Painel GCs & Gráficos'),
+    });
   }
 
   let lastVuAt = 0;

@@ -57,8 +57,15 @@ const ICO_LOCK_CLOSED = '<svg viewBox="0 0 24 24" width="13" height="13" fill="n
 const ICO_PIN = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>';
 const ICO_PALETTE = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>';
 const ICO_STOP = '<svg viewBox="0 0 24 24" width="11" height="11" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>';
+const ICO_SLIDERS = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>';
+const ICO_AUD_V = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="4" x2="6" y2="20"/><rect x="4" y="10" width="4" height="4" rx="1" fill="currentColor"/><line x1="12" y1="4" x2="12" y2="20"/><rect x="10" y="6" width="4" height="4" rx="1" fill="currentColor"/><line x1="18" y1="4" x2="18" y2="20"/><rect x="16" y="13" width="4" height="4" rx="1" fill="currentColor"/></svg>';
+const ICO_AUD_H = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6"/><rect x="10" y="4" width="4" height="4" rx="1" fill="currentColor"/><line x1="4" y1="12" x2="20" y2="12"/><rect x="6" y="10" width="4" height="4" rx="1" fill="currentColor"/><line x1="4" y1="18" x2="20" y2="18"/><rect x="13" y="16" width="4" height="4" rx="1" fill="currentColor"/></svg>';
+const AUD_BUS_IDS = ['A', 'B', 'C', 'D', 'E', 'F', 'G'];
+const AUD_MODE_KEY = 'castdeck.obsDock.audMode.v1';
 
-export function createProductionScenes({ S, comp, $, toast, modal, promptDialog, confirmDialog, saveStudio, setStage, setLayout, setSolo, toggleBanner, setTakeNull, renderTiles, renderStagebar, renderLayouts, syncTally, getSwitcher, getMixer, openAddSourcePanel, getBackgroundOptions, uploadSceneBg, gfx, isRebound, onChange, onSelectChange }) {
+const audDbPos = (db) => (db <= -60 ? 0 : db >= 0 ? 1 : db < -20 ? ((db + 60) / 40) * 0.4 : 0.4 + ((db + 20) / 20) * 0.6);
+
+export function createProductionScenes({ S, comp, $, toast, modal, promptDialog, confirmDialog, saveStudio, setStage, setLayout, setSolo, toggleBanner, setTakeNull, renderTiles, renderStagebar, renderLayouts, syncTally, getSwitcher, getMixer, openAudioTab, toggleHostMic, openAddSourcePanel, getBackgroundOptions, uploadSceneBg, gfx, isRebound, onChange, onSelectChange }) {
   const list = () => (S.brand.scenes ||= []);
   let renderTimer = 0;
   let applying = false; // evita que syncActive() sobrescreva a cena durante troca/edição
@@ -2152,7 +2159,9 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
         <div class="sw-obs-src-list">${sourcesHtml(sel)}</div>
       </div>
       <div class="sw-obs-rz-col" id="rz-obs-gfx" role="separator" aria-orientation="vertical" tabindex="0" title="${t('Arraste para redimensionar Fontes × GCs & Gráficos (duplo clique restaura)')}" aria-label="${t('Redimensionar Fontes e GCs')}"></div>
-      <div class="sw-obs-pane sw-obs-gfx" id="sw-obs-gfx">${gfxPaneInnerHtml(sel)}</div>`;
+      <div class="sw-obs-pane sw-obs-gfx" id="sw-obs-gfx">${gfxPaneInnerHtml(sel)}</div>
+      <div class="sw-obs-rz-col" id="rz-obs-aud" role="separator" aria-orientation="vertical" tabindex="0" title="${t('Arraste para redimensionar GCs × Mixer de Áudio (duplo clique restaura)')}" aria-label="${t('Redimensionar GCs e Mixer de Áudio')}"></div>
+      <div class="sw-obs-pane sw-obs-aud ${audMode === 'vertical' ? 'is-vertical' : ''}" id="sw-obs-audio">${audioPaneInnerHtml()}</div>`;
 
     // Reanexa os canvas existentes (sem flicker ao trocar seleção ou fonte)
     for (const sc of arr) {
@@ -2182,6 +2191,7 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
     const sz = loadObsDockSizes();
     dock.style.setProperty('--obs-src-w', sz.srcW ? `${sz.srcW}px` : '');
     dock.style.setProperty('--obs-gfx-w', sz.gfxW ? `${sz.gfxW}px` : '');
+    dock.style.setProperty('--obs-aud-w', sz.audW ? `${sz.audW}px` : '');
     dock.style.setProperty('--obs-dock-h', sz.h ? `${sz.h}px` : '');
   }
   function bindObsDockResizers(dock) {
@@ -2257,12 +2267,287 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
     attach(dock.querySelector('#rz-obs-gfx'), {
       key: 'gfxW',
       axis: 'col',
-      min: () => 180,
-      max: () => Math.max(300, Math.min(680, Math.round(dock.clientWidth * 0.55))),
-      readCur: () => dock.querySelector('.sw-obs-gfx')?.getBoundingClientRect().width || 320,
+      min: () => 165,
+      max: () => Math.max(280, Math.min(620, Math.round(dock.clientWidth * 0.45))),
+      readCur: () => dock.querySelector('.sw-obs-gfx')?.getBoundingClientRect().width || 250,
       calc: (ev, sx, _sy, sv) => sv + (sx - ev.clientX),
       label: t('Painel GCs & Gráficos'),
     });
+    attach(dock.querySelector('#rz-obs-aud'), {
+      key: 'audW',
+      axis: 'col',
+      min: () => 185,
+      max: () => Math.max(280, Math.min(560, Math.round(dock.clientWidth * 0.45))),
+      readCur: () => dock.querySelector('.sw-obs-aud')?.getBoundingClientRect().width || 270,
+      calc: (ev, sx, _sy, sv) => sv + (sx - ev.clientX),
+      label: t('Mixer de Áudio'),
+    });
+  }
+
+  let lastAudSig = '';
+  let audMode = (() => {
+    try { return localStorage.getItem(AUD_MODE_KEY) === 'vertical' ? 'vertical' : 'horizontal'; }
+    catch { return 'horizontal'; }
+  })();
+  const setAudMode = (next) => {
+    audMode = next === 'vertical' ? 'vertical' : 'horizontal';
+    try { localStorage.setItem(AUD_MODE_KEY, audMode); } catch {}
+    refreshAudio();
+  };
+  function audioDockChannels() {
+    const mx = getMixer?.();
+    if (!mx?.sources) return [];
+    const rows = [];
+    if (mx.sources.has('host:mic')) rows.push({ id: 'host:mic', name: S.local?.name || 'Host', tag: 'MIC', max: 200 });
+    for (const a of S.local?.audioSources || []) {
+      if (mx.sources.has(a.id)) rows.push({ id: a.id, name: a.name, tag: a.tag || 'IN', max: 200 });
+    }
+    if (mx.sources.has('music:ambient')) rows.push({ id: 'music:ambient', name: t('Trilha'), tag: 'BGM', max: 100, ambient: true });
+    if (mx.sources.has('pad:sfx')) rows.push({ id: 'pad:sfx', name: t('Pad / Efeitos'), tag: 'PAD', max: 100, ambient: true });
+    for (const s of S.sources.values()) {
+      if (s.ingest && s.ownerId === 'host') {
+        const tag = s.ingestKind === 'miracast' ? 'MIRA' : s.ingestKind === 'airplay' ? 'AIR' : (s.ingestKind === 'omt' || /^OMT\b/i.test(s.label || '')) ? 'OMT' : (s.ingestKind === 'ndi' || /^NDI\b/i.test(s.label || '')) ? 'NDI' : 'NET';
+        if (mx.sources.has(s.id + ':audio')) rows.push({ id: s.id + ':audio', name: s.label, tag, max: 200 });
+      }
+      if (s.id === 'uvc:1' && mx.sources.has('uvc:1:audio')) rows.push({ id: 'uvc:1:audio', name: s.label, tag: 'USB', max: 200 });
+      if (s.ownerId !== 'host' && s.kind === 'camera' && mx.sources.has(s.id + ':audio')) rows.push({ id: s.id + ':audio', name: s.label, tag: S.guests.get(s.ownerId)?.cohost ? 'COH' : 'CONV', max: 200 });
+      if (s.extraCam && mx.sources.has(s.id + ':audio')) rows.push({ id: s.id + ':audio', name: s.label, tag: 'CAM', max: 200 });
+      if (s.kind === 'screen' && mx.sources.has(s.id + ':audio')) rows.push({ id: s.id + ':audio', name: s.label, tag: s.isWindow ? 'WIN' : 'TELA', max: 200 });
+      if (s.kind === 'media' && mx.sources.has(s.id)) rows.push({ id: s.id, name: s.label, tag: 'MÍD', max: 200 });
+      if (s.kind === 'browser' && mx.sources.has(s.id + ':audio')) rows.push({ id: s.id + ':audio', name: s.label, tag: 'WEB', max: 200 });
+    }
+    for (const id of ['dsk:1', 'dsk:2']) {
+      if (mx.sources.has(id)) rows.push({ id, name: `DSK ${id.slice(4)}`, tag: 'DSK', max: 200 });
+    }
+    const seen = new Set();
+    return rows.filter((r) => {
+      if (seen.has(r.id)) return false;
+      seen.add(r.id);
+      return true;
+    });
+  }
+
+  function audRouteButtonsHtml(r, mx, s) {
+    const isAmbient = !!r.ambient;
+    const pgmOn = !!s && !!mx?.isInProgram?.(r.id);
+    const pgmLocked = typeof s?.route?.program === 'boolean';
+    const monOn = !!s && !!mx?.isMonitored?.(r.id);
+    const solo = !!s?.solo;
+    const muted = r.id === 'host:mic' ? !S.local?.micOn : !!s?.muted;
+    const hasCc = !isAmbient && typeof mx?.ccOf === 'function';
+    const ccOn = hasCc && !!mx.ccOf(r.id);
+    const ifb = mx?.ifbState?.(r.id) || { active: false, manual: false, program: false, available: false };
+    const sends = AUD_BUS_IDS.map((b) => `<button type="button" class="sw-aud-send ${s && mx?.getSend?.(r.id, b) ? 'on' : ''}" data-act="aud-send" data-aud-id="${esc(r.id)}" data-aud-bus="${b}" ${s ? '' : 'disabled'} title="${t('Enviar para o bus')} ${b}">${b}</button>`).join('');
+    return `
+      <div class="sw-aud-routes">
+        <button type="button" class="sw-aud-rt is-pgm ${pgmOn ? 'on' : ''} ${pgmLocked ? 'locked' : ''}" data-act="aud-pgm" data-aud-id="${esc(r.id)}" ${s ? '' : 'disabled'} aria-pressed="${pgmOn}" title="${isAmbient ? t('Ligar ou tirar do PGM') : t('Forçar PGM (duplo clique: segue o palco)')}">PGM</button>
+        <button type="button" class="sw-aud-rt is-mon ${monOn ? 'on' : ''}" data-act="aud-mon" data-aud-id="${esc(r.id)}" ${s ? '' : 'disabled'} aria-pressed="${monOn}" title="${t('Monitoramento no fone (MON)')}">MON</button>
+        <button type="button" class="sw-aud-rt is-solo ${solo ? 'on' : ''}" data-act="aud-solo" data-aud-id="${esc(r.id)}" ${s ? '' : 'disabled'} aria-pressed="${solo}" title="${t('Solo no fone')}">S</button>
+        <button type="button" class="sw-aud-rt is-mute ${muted ? 'on' : ''}" data-act="aud-mute" data-aud-id="${esc(r.id)}" aria-pressed="${muted}" title="${muted ? t('Ativar som') : t('Silenciar canal')}">M</button>
+        ${hasCc ? `<button type="button" class="sw-aud-rt is-cc ${ccOn ? 'on' : ''} ${mx?.captionOn ? '' : 'idle'}" data-act="aud-cc" data-aud-id="${esc(r.id)}" aria-pressed="${ccOn}" title="${t('Enviar para legenda (duplo clique: só este)')}">CC</button>` : ''}
+        <button type="button" class="sw-aud-rt is-ifb ${ifb.active ? 'on' : ''} ${ifb.manual ? 'manual' : ''} ${ifb.program ? 'program' : ''} ${ifb.available ? '' : 'unavail'}" data-act="aud-ifb" data-aud-id="${esc(r.id)}" ${s ? '' : 'disabled'} aria-pressed="${ifb.active}" title="${t('Enviar para IFB / comunicação')}">IFB</button>
+      </div>
+      <div class="sw-aud-sends" title="${t('Enviar para buses A–G')}">${sends}</div>`;
+  }
+
+  function audioPaneInnerHtml() {
+    const mx = getMixer?.();
+    const rows = audioDockChannels();
+    const isV = audMode === 'vertical';
+    lastAudSig = `${audMode}|` + rows.map((r) => `${r.id}:${r.name}`).join('|');
+    const mVol = mx?.master ?? 1;
+    const mPct = Math.round(mVol * 100);
+    const mFill = Math.max(0, Math.min(100, (mPct / 150) * 100)).toFixed(1);
+    const mMuted = !!mx?.masterMuted;
+    const mDim = !!mx?.dim;
+
+    const chHtml = rows.length
+      ? rows.map((r) => {
+        const s = mx?.sources?.get(r.id);
+        const vol = s?.volume ?? 1;
+        const pct = Math.round(vol * 100);
+        const fill = Math.max(0, Math.min(100, (pct / r.max) * 100)).toFixed(1);
+        const muted = r.id === 'host:mic' ? !S.local?.micOn : !!s?.muted;
+        const solo = !!s?.solo;
+        const onAir = !!s && !!mx?.isOnAir?.(r.id);
+        if (isV) {
+          return `
+            <div class="sw-aud-vch ${muted ? 'muted' : ''} ${onAir ? 'on-air' : ''} ${solo ? 'solo-on' : ''}" data-aud-ch="${esc(r.id)}" ${r.ambient ? 'data-aud-amb="1"' : ''}>
+              <div class="sw-aud-vhead">
+                <span class="sw-aud-tag">${esc(r.tag)}</span>
+                <span class="sw-aud-air" ${onAir ? '' : 'hidden'} title="${t('No ar')}"></span>
+              </div>
+              <span class="sw-aud-vnm" title="${esc(r.name)}">${esc(r.name)}</span>
+              <div class="sw-aud-vstage">
+                <div class="sw-aud-vu is-vert" aria-hidden="true"><i data-aud-vu="${esc(r.id)}"></i></div>
+                <div class="sw-aud-vfwrap">
+                  <input type="range" class="sw-aud-fader is-vert" min="0" max="${r.max}" step="1" value="${pct}" data-aud-fader="${esc(r.id)}" style="--fpct:${fill}%" aria-orientation="vertical" title="${t('Volume (duplo clique: 100%)')}" aria-label="${esc(r.name)}">
+                </div>
+              </div>
+              <span class="sw-aud-pct" data-aud-pct="${esc(r.id)}">${pct}%</span>
+              ${audRouteButtonsHtml(r, mx, s)}
+            </div>`;
+        }
+        return `
+          <div class="sw-aud-ch ${muted ? 'muted' : ''} ${onAir ? 'on-air' : ''} ${solo ? 'solo-on' : ''}" data-aud-ch="${esc(r.id)}" ${r.ambient ? 'data-aud-amb="1"' : ''}>
+            <div class="sw-aud-top">
+              <span class="sw-aud-tag">${esc(r.tag)}</span>
+              <span class="sw-aud-nm" title="${esc(r.name)}">${esc(r.name)}</span>
+              <span class="sw-aud-air" ${onAir ? '' : 'hidden'} title="${t('No ar')}"></span>
+              <span class="sw-aud-pct" data-aud-pct="${esc(r.id)}">${pct}%</span>
+            </div>
+            <div class="sw-aud-bot">
+              <div class="sw-aud-vu" aria-hidden="true"><i data-aud-vu="${esc(r.id)}"></i></div>
+              <input type="range" class="sw-aud-fader" min="0" max="${r.max}" step="1" value="${pct}" data-aud-fader="${esc(r.id)}" style="--fpct:${fill}%" title="${t('Volume (duplo clique: 100%)')}" aria-label="${esc(r.name)}">
+            </div>
+            ${audRouteButtonsHtml(r, mx, s)}
+          </div>`;
+      }).join('')
+      : `<div class="sw-aud-empty">${t('Nenhuma fonte de áudio ativa.')}</div>`;
+
+    const masterHtml = isV
+      ? `<div class="sw-aud-vch sw-aud-vmaster ${mMuted ? 'muted' : ''}" data-aud-master>
+          <div class="sw-aud-vhead"><span class="sw-aud-pgm">PGM</span></div>
+          <span class="sw-aud-vnm">${t('Master')}</span>
+          <div class="sw-aud-vstage">
+            <div class="sw-aud-vmvu" aria-hidden="true">
+              <div class="sw-aud-vu is-vert"><i data-aud-ml></i></div>
+              <div class="sw-aud-vu is-vert"><i data-aud-mr></i></div>
+            </div>
+            <div class="sw-aud-vfwrap">
+              <input type="range" class="sw-aud-fader is-master is-vert" min="0" max="150" step="1" value="${mPct}" data-aud-fader="__master" style="--fpct:${mFill}%" aria-orientation="vertical" title="${t('Volume Master (duplo clique: 100%)')}" aria-label="Master">
+            </div>
+          </div>
+          <span class="sw-aud-pct" data-aud-pct="__master">${mPct}%</span>
+          <div class="sw-aud-routes">
+            <button type="button" class="sw-aud-rt is-mute ${mMuted ? 'on' : ''}" data-act="aud-mute" data-aud-id="__master" title="${t('Mutar Master')}">M</button>
+            <button type="button" class="sw-aud-rt is-dim ${mDim ? 'on' : ''}" data-act="aud-dim" title="${t('Dim: abaixa o Master (~14 dB)')}">DIM</button>
+          </div>
+        </div>`
+      : `<div class="sw-aud-master ${mMuted ? 'muted' : ''}" data-aud-master>
+          <div class="sw-aud-top">
+            <span class="sw-aud-pgm">PGM</span>
+            <span class="sw-aud-nm">${t('Master')}</span>
+            <span class="sw-aud-pct" data-aud-pct="__master">${mPct}%</span>
+            <button type="button" class="sw-aud-rt is-dim ${mDim ? 'on' : ''}" data-act="aud-dim" title="${t('Dim: abaixa o Master (~14 dB)')}">DIM</button>
+            <button type="button" class="sw-aud-rt is-mute ${mMuted ? 'on' : ''}" data-act="aud-mute" data-aud-id="__master" title="${t('Mutar Master')}">M</button>
+          </div>
+          <div class="sw-aud-mvu" aria-hidden="true">
+            <div class="sw-aud-vu"><i data-aud-ml></i></div>
+            <div class="sw-aud-vu"><i data-aud-mr></i></div>
+          </div>
+          <input type="range" class="sw-aud-fader is-master" min="0" max="150" step="1" value="${mPct}" data-aud-fader="__master" style="--fpct:${mFill}%" title="${t('Volume Master (duplo clique: 100%)')}" aria-label="Master">
+        </div>`;
+
+    return `
+      <div class="sw-obs-head">
+        <div class="sw-obs-title"><b>${t('Áudio')}</b><span class="sw-obs-cnt">${rows.length}</span></div>
+        <div class="osc-scene-tools">
+          <button type="button" class="${isV ? 'active' : ''}" data-act="aud-mode" title="${isV ? t('Voltar para modo horizontal') : t('Mudar para mesa vertical')}" aria-pressed="${isV}" aria-label="${isV ? t('Modo horizontal') : t('Modo vertical')}">${isV ? ICO_AUD_H : ICO_AUD_V}</button>
+          <button type="button" data-act="aud-open" title="${t('Abrir mesa completa de áudio')}" aria-label="${t('Abrir mesa completa de áudio')}">${ICO_SLIDERS}</button>
+        </div>
+      </div>
+      ${isV ? `<div class="sw-aud-vwrap">${masterHtml}<div class="sw-aud-vlist">${chHtml}</div></div>` : `${masterHtml}<div class="sw-aud-list">${chHtml}</div>`}`;
+  }
+
+  function refreshAudio() {
+    const dock = $('#sw-obs-dock');
+    const pane = dock?.querySelector('#sw-obs-audio');
+    if (!pane) return;
+    pane.classList.toggle('is-vertical', audMode === 'vertical');
+    pane.innerHTML = audioPaneInnerHtml();
+  }
+
+  function tickDockAudio(dock) {
+    const mx = getMixer?.();
+    const pane = dock?.querySelector('#sw-obs-audio');
+    if (!mx || !pane) return;
+    pane.classList.toggle('is-vertical', audMode === 'vertical');
+    const rows = audioDockChannels();
+    const sig = `${audMode}|` + rows.map((r) => `${r.id}:${r.name}`).join('|');
+    if (sig !== lastAudSig && !pane.contains(document.activeElement)) {
+      pane.innerHTML = audioPaneInnerHtml();
+      return;
+    }
+    const isV = audMode === 'vertical';
+    const scaleFn = (v) => (isV ? `scaleY(${v.toFixed(3)})` : `scaleX(${v.toFixed(3)})`);
+    if (typeof mx.programDb === 'function') {
+      const [l, r] = mx.programDb();
+      const ml = pane.querySelector('[data-aud-ml]');
+      const mr = pane.querySelector('[data-aud-mr]');
+      if (ml) ml.style.transform = scaleFn(audDbPos(l.peak));
+      if (mr) mr.style.transform = scaleFn(audDbPos(r.peak));
+    }
+    const mWrap = pane.querySelector('[data-aud-master]');
+    if (mWrap) {
+      mWrap.classList.toggle('muted', !!mx.masterMuted);
+      const mb = mWrap.querySelector('[data-act="aud-mute"]');
+      if (mb) mb.classList.toggle('on', !!mx.masterMuted);
+      const db = mWrap.querySelector('[data-act="aud-dim"]');
+      if (db) db.classList.toggle('on', !!mx.dim);
+      const mf = mWrap.querySelector('[data-aud-fader="__master"]');
+      const mp = Math.round((mx.master ?? 1) * 100);
+      if (mf && document.activeElement !== mf) {
+        mf.value = mp;
+        mf.style.setProperty('--fpct', `${Math.max(0, Math.min(100, (mp / 150) * 100)).toFixed(1)}%`);
+      }
+      const mpEl = mWrap.querySelector('[data-aud-pct="__master"]');
+      if (mpEl && document.activeElement !== mf) mpEl.textContent = `${mp}%`;
+    }
+    for (const r of rows) {
+      const rowEl = pane.querySelector(`[data-aud-ch="${CSS.escape(r.id)}"]`);
+      if (!rowEl) continue;
+      const s = mx.sources.get(r.id);
+      const muted = r.id === 'host:mic' ? !S.local?.micOn : !!s?.muted;
+      const solo = !!s?.solo;
+      const onAir = !!s && !!mx.isOnAir?.(r.id);
+      const pgmOn = !!s && !!mx.isInProgram?.(r.id);
+      const pgmLocked = typeof s?.route?.program === 'boolean';
+      const monOn = !!s && !!mx.isMonitored?.(r.id);
+      const vu = rowEl.querySelector('[data-aud-vu]');
+      if (vu && typeof mx.levelDb === 'function') {
+        const lvl = muted ? 0 : audDbPos(mx.levelDb(r.id).peak);
+        vu.style.transform = scaleFn(lvl);
+      }
+      rowEl.classList.toggle('muted', muted);
+      rowEl.classList.toggle('on-air', onAir);
+      rowEl.classList.toggle('solo-on', solo);
+      const airEl = rowEl.querySelector('.sw-aud-air');
+      if (airEl) airEl.hidden = !onAir;
+      const setBtn = (sel, on, extra) => {
+        const el = rowEl.querySelector(sel);
+        if (!el) return;
+        el.classList.toggle('on', !!on);
+        el.setAttribute('aria-pressed', String(!!on));
+        if (extra) extra(el);
+      };
+      setBtn('[data-act="aud-mute"]', muted);
+      setBtn('[data-act="aud-solo"]', solo);
+      setBtn('[data-act="aud-pgm"]', pgmOn, (el) => el.classList.toggle('locked', pgmLocked));
+      setBtn('[data-act="aud-mon"]', monOn);
+      if (!r.ambient && typeof mx.ccOf === 'function') {
+        setBtn('[data-act="aud-cc"]', mx.ccOf(r.id), (el) => el.classList.toggle('idle', !mx.captionOn));
+      }
+      if (typeof mx.ifbState === 'function') {
+        const ifb = mx.ifbState(r.id);
+        setBtn('[data-act="aud-ifb"]', ifb.active, (el) => {
+          el.classList.toggle('manual', !!ifb.manual);
+          el.classList.toggle('program', !!ifb.program);
+          el.classList.toggle('unavail', !ifb.available);
+        });
+      }
+      for (const sb of rowEl.querySelectorAll('[data-act="aud-send"]')) {
+        sb.classList.toggle('on', !!s && !!mx.getSend?.(r.id, sb.dataset.audBus));
+      }
+      const f = rowEl.querySelector('[data-aud-fader]');
+      const pct = Math.round((s?.volume ?? 1) * 100);
+      if (f && document.activeElement !== f) {
+        f.value = pct;
+        f.style.setProperty('--fpct', `${Math.max(0, Math.min(100, (pct / r.max) * 100)).toFixed(1)}%`);
+      }
+      const pctEl = rowEl.querySelector('[data-aud-pct]');
+      if (pctEl && document.activeElement !== f) pctEl.textContent = `${pct}%`;
+    }
   }
 
   let lastVuAt = 0;
@@ -2282,6 +2567,7 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
         const lvl = sc.muted ? 0 : scenePeakLevel(sc);
         bar.style.transform = `scaleX(${lvl.toFixed(3)})`;
       }
+      tickDockAudio(dock);
     }
   }
 
@@ -2386,6 +2672,52 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
   }
 
   function bind(box) {
+    if (!box.dataset.audBound) {
+      box.dataset.audBound = '1';
+      box.addEventListener('input', (e) => {
+        const f = e.target.closest('[data-aud-fader]');
+        if (!f) return;
+        const mx = getMixer?.();
+        const id = f.dataset.audFader;
+        const max = +f.max || 100;
+        const pct = Math.max(0, Math.min(max, Math.round(+f.value || 0)));
+        const v = pct / 100;
+        f.style.setProperty('--fpct', `${Math.max(0, Math.min(100, (pct / max) * 100)).toFixed(1)}%`);
+        const pctEl = box.querySelector(`[data-aud-pct="${CSS.escape(id)}"]`);
+        if (pctEl) pctEl.textContent = `${pct}%`;
+        if (id === '__master') mx?.setMaster?.(v);
+        else mx?.setVolume?.(id, v);
+      });
+      box.addEventListener('dblclick', (e) => {
+        const f = e.target.closest('[data-aud-fader]');
+        if (f) {
+          f.value = 100;
+          f.dispatchEvent(new Event('input', { bubbles: true }));
+          return;
+        }
+        const pgm = e.target.closest('[data-act="aud-pgm"]');
+        if (pgm && !pgm.closest('[data-aud-amb="1"]')) {
+          const mx = getMixer?.();
+          const id = pgm.dataset.audId;
+          if (mx && id && mx.sources.get(id)) {
+            mx.setProgram(id, null, { save: true });
+            tickDockAudio(box);
+            toast?.(t('PGM voltou a seguir o palco.'));
+          }
+          return;
+        }
+        const cc = e.target.closest('[data-act="aud-cc"]');
+        if (cc) {
+          const mx = getMixer?.();
+          const id = cc.dataset.audId;
+          if (mx && id && typeof mx.soloCc === 'function') {
+            mx.soloCc(id);
+            tickDockAudio(box);
+            toast?.(t('Legenda: só este canal vai para a legenda.'));
+          }
+        }
+      });
+    }
     box.onclick = (e) => {
       const b = e.target.closest('[data-act]');
       const sel = selectedScene();
@@ -2413,6 +2745,103 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
         if (act === 'ov-dsk') { e.stopPropagation(); gfx?.getDsk?.()?.toggle?.(+b.dataset.dskI, { cut: e.shiftKey }); refreshGfx(); return; }
         if (act === 'ov-cc') { e.stopPropagation(); gfx?.getCaptions?.()?.toggleShow?.(); refreshGfx(); return; }
         if (act === 'ov-clear') { e.stopPropagation(); gfx?.clearOverlays?.(); refreshGfx(); return; }
+        if (act === 'aud-open') { e.stopPropagation(); openAudioTab?.(); return; }
+        if (act === 'aud-mode') { e.stopPropagation(); setAudMode(audMode === 'vertical' ? 'horizontal' : 'vertical'); return; }
+        if (act === 'aud-dim') {
+          e.stopPropagation();
+          const mx = getMixer?.();
+          if (mx) { mx.setDim?.(!mx.dim); tickDockAudio(box); }
+          return;
+        }
+        if (act === 'aud-pgm') {
+          e.stopPropagation();
+          const mx = getMixer?.();
+          const id = b.dataset.audId;
+          if (mx && id && mx.sources.get(id)) {
+            mx.setProgram?.(id, !mx.isInProgram?.(id), { save: true });
+            tickDockAudio(box);
+          }
+          return;
+        }
+        if (act === 'aud-mon') {
+          e.stopPropagation();
+          const mx = getMixer?.();
+          const id = b.dataset.audId;
+          if (mx && id && mx.sources.get(id)) {
+            mx.setMonitor?.(id, !mx.isMonitored?.(id), { save: true });
+            tickDockAudio(box);
+          }
+          return;
+        }
+        if (act === 'aud-solo') {
+          e.stopPropagation();
+          const mx = getMixer?.();
+          const id = b.dataset.audId;
+          const s = mx?.sources?.get(id);
+          if (mx && s) {
+            mx.setSolo?.(id, !s.solo);
+            tickDockAudio(box);
+          }
+          return;
+        }
+        if (act === 'aud-cc') {
+          e.stopPropagation();
+          const mx = getMixer?.();
+          const id = b.dataset.audId;
+          if (mx && id && typeof mx.ccOf === 'function') {
+            mx.setCc?.(id, !mx.ccOf(id));
+            tickDockAudio(box);
+          }
+          return;
+        }
+        if (act === 'aud-ifb') {
+          e.stopPropagation();
+          const mx = getMixer?.();
+          const id = b.dataset.audId;
+          if (!mx || !id || !mx.sources.get(id)) return;
+          const st = mx.ifbState?.(id);
+          if (!st?.available) {
+            toast?.(t('IFB sem destino ativo. Ligue o IFB no Intercom e conecte uma câmera.'), 'warn');
+            return;
+          }
+          if (st.active) {
+            if (st.manual) mx.setIfbSend?.(id, false);
+            else mx.setIfbMute?.(id, true);
+          } else {
+            mx.setIfbMute?.(id, false);
+            if (st.inProgram) mx.setIfbSend?.(id, false);
+            else mx.setIfbSend?.(id, true);
+          }
+          tickDockAudio(box);
+          return;
+        }
+        if (act === 'aud-send') {
+          e.stopPropagation();
+          const mx = getMixer?.();
+          const id = b.dataset.audId;
+          const bus = b.dataset.audBus;
+          if (mx && id && bus && mx.sources.get(id)) {
+            const next = !mx.getSend?.(id, bus);
+            mx.setSend?.(id, bus, next);
+            b.classList.toggle('on', next);
+          }
+          return;
+        }
+        if (act === 'aud-mute') {
+          e.stopPropagation();
+          const mx = getMixer?.();
+          const id = b.dataset.audId;
+          if (!mx || !id) return;
+          if (id === '__master') mx.setMasterMuted?.(!mx.masterMuted);
+          else if (id === 'host:mic') {
+            if (toggleHostMic) toggleHostMic();
+            else mx.setMuted?.(id, !mx.sources.get(id)?.muted);
+          } else {
+            mx.setMuted?.(id, !mx.sources.get(id)?.muted);
+          }
+          tickDockAudio(box);
+          return;
+        }
         if (act === 'enable-sw') {
           const sw = getSwitcher?.();
           if (sw?.setMode) sw.setMode(true);
@@ -2802,6 +3231,7 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
     render: () => render(),
     renderDock,
     renderThumbs,
+    refreshAudio,
     ensure,
     apply: applyScene,
     cut,

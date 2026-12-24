@@ -3018,6 +3018,8 @@ async function buildStudio() {
     syncTally: () => switcher?.syncTally(),
     getSwitcher: () => switcher,
     getMixer: () => mixer,
+    openAudioTab: () => openSideTab('audio'),
+    toggleHostMic: () => $('#c-mic')?.onclick?.(),
     isRebound: (id) => isShortcutRebound(id),
     openAddSourcePanel: (scene) => { pendingAddScene = scene?.id ? { sceneId: scene.id, at: Date.now() } : null; openAddCamera(); },
     getBackgroundOptions: () => {

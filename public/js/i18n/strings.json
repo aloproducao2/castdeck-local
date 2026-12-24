@@ -38836,5 +38836,113 @@
     "Abrir editor visual de esta plantilla",
     "Ouvrir l’éditeur visuel de ce modèle",
     "Visuellen Editor für diese Vorlage öffnen"
+  ],
+  "Arraste para redimensionar GCs × Mixer de Áudio (duplo clique restaura)": [
+    "Drag to resize Graphics × Audio Mixer (double-click resets)",
+    "Arrastra para redimensionar GCs × Mezclador de Audio (doble clic restablece)",
+    "Glissez pour redimensionner Bandeaux × Mixeur audio (double-clic réinitialise)",
+    "Ziehen, um Grafiken × Audiomixer anzupassen (Doppelklick setzt zurück)"
+  ],
+  "Redimensionar GCs e Mixer de Áudio": [
+    "Resize Graphics and Audio Mixer",
+    "Redimensionar GCs y Mezclador de Audio",
+    "Redimensionner Bandeaux et Mixeur audio",
+    "Grafiken und Audiomixer anpassen"
+  ],
+  "Abrir mesa completa de áudio": [
+    "Open full audio mixer",
+    "Abrir mezclador completo",
+    "Ouvrir la console audio complète",
+    "Vollständigen Audiomixer öffnen"
+  ],
+  "Nenhuma fonte de áudio ativa.": [
+    "No active audio sources.",
+    "No hay fuentes de audio activas.",
+    "Aucune source audio active.",
+    "Keine aktiven Audioquellen."
+  ],
+  "Volume Master (duplo clique: 100%)": [
+    "Master volume (double-click: 100%)",
+    "Volumen Master (doble clic: 100%)",
+    "Volume Master (double-clic : 100%)",
+    "Master-Lautstärke (Doppelklick: 100%)"
+  ],
+  "Volume (duplo clique: 100%)": [
+    "Volume (double-click: 100%)",
+    "Volumen (doble clic: 100%)",
+    "Volume (double-clic : 100%)",
+    "Lautstärke (Doppelklick: 100%)"
+  ],
+  "Silenciar canal": [
+    "Mute channel",
+    "Silenciar canal",
+    "Couper le canal",
+    "Kanal stummschalten"
+  ],
+  "Mudar para mesa vertical": [
+    "Switch to vertical console",
+    "Cambiar a mesa vertical",
+    "Passer en console verticale",
+    "Zu vertikaler Konsole wechseln"
+  ],
+  "Voltar para modo horizontal": [
+    "Switch back to horizontal mode",
+    "Volver al modo horizontal",
+    "Revenir en mode horizontal",
+    "Zur horizontalen Ansicht wechseln"
+  ],
+  "Modo vertical": [
+    "Vertical mode",
+    "Modo vertical",
+    "Mode vertical",
+    "Vertikaler Modus"
+  ],
+  "Modo horizontal": [
+    "Horizontal mode",
+    "Modo horizontal",
+    "Mode horizontal",
+    "Horizontaler Modus"
+  ],
+  "Ligar ou tirar do PGM": [
+    "Toggle PGM output",
+    "Activar o quitar del PGM",
+    "Activer ou retirer du PGM",
+    "PGM ein-/ausschalten"
+  ],
+  "Forçar PGM (duplo clique: segue o palco)": [
+    "Force PGM (double-click: follow stage)",
+    "Forzar PGM (doble clic: sigue el escenario)",
+    "Forcer le PGM (double-clic : suit la scène)",
+    "PGM erzwingen (Doppelklick: folgt Bühne)"
+  ],
+  "Monitoramento no fone (MON)": [
+    "Headphone monitoring (MON)",
+    "Monitoreo en auriculares (MON)",
+    "Écoute casque (MON)",
+    "Kopfhörer-Monitoring (MON)"
+  ],
+  "Enviar para legenda (duplo clique: só este)": [
+    "Send to captions (double-click: solo this)",
+    "Enviar a subtítulos (doble clic: solo este)",
+    "Envoyer aux sous-titres (double-clic : seul)",
+    "An Untertitel senden (Doppelklick: nur diesen)"
+  ],
+  "Enviar para IFB / comunicação": [
+    "Send to IFB / intercom",
+    "Enviar a IFB / intercom",
+    "Envoyer vers IFB / intercom",
+    "An IFB / Intercom senden"
+  ],
+  "Enviar para buses A–G": [
+    "Send to buses A–G",
+    "Enviar a buses A–G",
+    "Envoyer vers les bus A–G",
+    "An Busse A–G senden"
+  ],
+  "Dim: abaixa o Master (~14 dB)": [
+    "Dim: lower Master (~14 dB)",
+    "Dim: baja el Master (~14 dB)",
+    "Dim : baisse le Master (~14 dB)",
+    "Dim: Master absenken (~14 dB)"
   ]
 }

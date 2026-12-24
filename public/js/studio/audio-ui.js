@@ -162,12 +162,13 @@ export function createAudioPanel({
 
   function faderHtml(key, v, max = 200) {
     const pct = Math.round(v * 100);
+    const fill = Math.max(0, Math.min(100, (pct / max) * 100)).toFixed(1);
     const ticks = max > 100
       ? ['+6', '0', '−6', '−12', '−24', '−∞']
       : ['0', '−3', '−6', '−12', '−24', '−∞'];
     return `<div class="fader" data-fader="${esc(key)}">
         <div class="fader-track-wrap">
-          <span class="fader-rail"><input type="range" min="0" max="${max}" step="1" value="${pct}" title="Duplo clique: volta para 100%" aria-orientation="${audioView === 'vertical' ? 'vertical' : 'horizontal'}" orient="${audioView === 'vertical' ? 'vertical' : 'horizontal'}"></span>
+          <span class="fader-rail" style="--fpct:${fill}%"><input type="range" min="0" max="${max}" step="1" value="${pct}" title="Duplo clique: volta para 100%" aria-orientation="${audioView === 'vertical' ? 'vertical' : 'horizontal'}" orient="${audioView === 'vertical' ? 'vertical' : 'horizontal'}"></span>
           <div class="fader-ticks" aria-hidden="true">${ticks.map((t) => `<span>${t}</span>`).join('')}</div>
         </div>
         <div class="fader-readout">
@@ -309,10 +310,10 @@ export function createAudioPanel({
 
               return `<section class="ch ${muted ? 'muted' : ''} ${!hasSound ? 'ch-no-audio ch-waiting-audio' : ''} ${nrOn ? 'nr-on' : ''} ${onAir ? 'on-air' : ''} ${solo ? 'solo-on' : ''}" data-ch="${esc(r.id)}" ${isAmbient ? 'data-ambient="1"' : ''}>
               <div class="ch-top">
+                <span class="ch-led ${hasSound ? 'ok' : 'wait'}" title="${hasSound ? 'Áudio ativo' : 'Aguardando áudio'}" aria-label="${hasSound ? 'Áudio ativo' : 'Aguardando áudio'}"></span>
                 <span class="ch-tag">${r.tag}</span><span class="ch-name" title="${esc(r.name)}">${esc(r.name)}</span>
                 <span class="ch-air" title="Este canal está no ar (palco/take/DSK)" ${onAir ? '' : 'hidden'}>NO AR</span>
                 <span class="ch-route" title="Rota de PGM fixa (duplo clique em PGM volta ao palco)" ${pgmLocked && !isAmbient ? '' : 'hidden'}>${pgmOn ? 'PGM FIXO' : 'FORA PGM'}</span>
-                ${hasSound ? '<span class="badge ok" style="font-size:10px;padding:2px 6px">Áudio ativo</span>' : '<span class="badge warn" style="font-size:10px;padding:2px 6px">Aguardando áudio</span>'}
                 <div class="ch-actions">
                   ${!isAmbient && typeof mixer.ccOf === 'function' ? `<button class="ch-cc ${mixer.ccOf(r.id) ? 'on' : ''} ${mixer.captionOn ? '' : 'idle'}" data-cc title="${mixer.captionOn ? 'Legenda: enviar este áudio para a legenda ao vivo (clique liga/desliga; duplo clique = só este canal)' : 'Legenda: escolha se este áudio vai para a legenda. Ligue a legenda na aba Legendas do painel.'}" aria-pressed="${mixer.ccOf(r.id)}">CC</button>` : '<span class="ch-slot" aria-hidden="true"></span>'}
                   <button class="ch-ifb ${ifb.active ? 'on' : ''} ${ifb.manual ? 'manual' : ''} ${ifb.program ? 'program' : ''} ${ifb.available ? '' : 'unavailable'}" data-ifb ${s ? '' : 'disabled'} aria-pressed="${ifb.active}" title="${ifbTitle}">IFB</button>
@@ -416,6 +417,11 @@ export function createAudioPanel({
     const [range, num] = box.querySelectorAll('input');
     if (range && active !== range) range.value = pct;
     if (num && active !== num) num.value = pct;
+    const rail = box.querySelector('.fader-rail');
+    if (rail && range) {
+      const max = +range.max || 100;
+      rail.style.setProperty('--fpct', `${Math.max(0, Math.min(100, (pct / max) * 100)).toFixed(1)}%`);
+    }
     const fdb = box.querySelector('.fdb');
     if (fdb) fdb.textContent = `${fmtDb(v)} dB`;
   }

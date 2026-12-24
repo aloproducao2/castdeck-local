@@ -20,6 +20,10 @@ import { LongpipeFx, LP_DEFAULT } from './longpipe-fx.js';
 import { Broadcaster } from './broadcaster.js';
 import { createAudioGroups, audioBusLabel as audioBusName, normalizeAudioBus, AUDIO_BUS_IDS, PROGRAM_BUS } from './audio-groups.js';
 import { createOnAir } from './onair.js';
+import { createLiveSafety } from './live-safety.js';
+import { createMacros } from './macros.js';
+import { openTemplatesModal } from './studio-templates.js';
+import { createTeleprompter } from './teleprompter.js';
 import { createPlugins } from './plugins.js';
 import { createSocial } from './social-ui.js';
 import { createNews } from './news.js';
@@ -132,7 +136,14 @@ let renderFps = 0;
 let renderFrames = 0;
 let renderWindowStart = 0;
 let vview, vStream, vBroadcaster; // saída vertical 9:16 (simultânea à horizontal)
+let liveSafety, macrosMod, prompterMod;
 const onAir = createOnAir({
+  getDiagnostics: () => ({
+    encoder: S.status?.encoder || S.system?.encoder || '',
+    memMb: performance?.memory?.usedJSHeapSize ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null,
+    recentErrors: window.__castdeckErrors || [],
+  }),
+  openRecordings: () => { try { api('/recordings/open', { method: 'POST' }).catch(() => {}); } catch {} },
   S,
   // chips de saúde: Reconectar/Parar UM destino, sem derrubar os outros
   onDestAction: (action, id) => {
@@ -285,6 +296,7 @@ const TAB_GROUPS = [
     ],
   },
 ];
+const KEYFRAME_OPTS = [[1, '1s'], [2, '2s (padrão)'], [3, '3s'], [4, '4s']];
 const BITRATE_OPTS = [
   [0, 'Automático (padrão do perfil)'],
   [2500, '2.5 Mbps (Conexão modesta)'],
@@ -1000,7 +1012,7 @@ async function buildStudio() {
       return c?.captureStream ? c.captureStream(30) : null;
     },
   });
-  projectors = createProjectors({ S, getStreams: () => ({ programStream, vStream }), getMixer: () => mixer, getVfx: () => vfx, $, esc, toast, modal, icons });
+  projectors = createProjectors({ S, getStreams: () => ({ programStream, vStream }), getMixer: () => mixer, getVfx: () => vfx, getComp: () => comp, getProductionScenes: () => productionScenes, $, esc, toast, modal, icons });
   ndiOut = createNdiOutput({
     onStatus: ({ state, detail }) => {
       ndiState = state;
@@ -2679,6 +2691,10 @@ async function buildStudio() {
       { id: 'act:midi', title: 'Controle MIDI (mapear pads/botões/faders)', hint: 'Ação · MIDI', kw: 'midi controlador usb aprender learn pad knob fader', run: () => midiCtrl?.open?.() },
       { id: 'act:hotkeys', title: 'Editar atalhos de teclado', hint: 'Ação · Atalhos', kw: 'atalhos teclas personalizar obs vmix hotkey', run: () => openHotkeyEditor() },
       { id: 'act:shortcuts', title: 'Ver atalhos de teclado (?)', hint: 'Ajuda', kw: 'atalhos teclado ajuda', run: () => openShortcuts() },
+      { id: 'act:macros', title: 'Macros & Sequências de 1 clique', hint: 'Ação · Automação', kw: 'macro sequencia automacao abertura intervalo', run: () => macrosMod?.openManager?.() },
+      { id: 'act:templates', title: 'Templates de Estúdio (Podcast, Jornal, Igreja, Game)', hint: 'Ação · Início rápido', kw: 'template modelo pronto podcast jornal igreja game esporte', run: () => openTemplatesModal({ S, $, esc, toast, modal, confirmDialog, saveStudio, onApplied: () => { productionScenes?.render?.(); }, openVertical: () => $('#btn-vertical')?.click() }) },
+      { id: 'act:prompter', title: 'Abrir Teleprompter / Pauta', hint: 'Ação · Apresentador', kw: 'teleprompter pauta roteiro texto apresentador', run: () => prompterMod?.open?.() },
+      { id: 'act:diag', title: 'Exportar Diagnóstico (.txt)', hint: 'Ação · Suporte', kw: 'diagnostico log suporte txt erros', run: () => onAir.exportDiagnosticTxt?.() },
     ].map((a) => ({ ...a, grupo: 'Ações' }));
 
     const cmdPaineis = TAB_GROUPS.flatMap((g) => g.tabs.map(([id, label, _icon, hint]) => ({
@@ -2703,7 +2719,34 @@ async function buildStudio() {
         run: () => runShortcut(a.id),
         grupo: CMD_CAT_LABEL[a.cat] || 'Ações',
       }));
-    const cmdItens = [...cmdAcoes, ...cmdPaineis, ...cmdAtalhos];
+    const cmdCenas = (productionScenes?.list?.() || S.brand.scenes || []).map((sc) => ({
+      id: 'psc:' + sc.id,
+      title: sc.name,
+      hint: 'Cena · Enter coloca no ar',
+      kw: 'cena ' + sc.name,
+      run: () => productionScenes?.activateById ? productionScenes.activateById(sc.id, { cut: false }) : null,
+      grupo: 'Cenas',
+    }));
+    const cmdGcs = (S.banners || []).map((bn) => ({
+      id: 'gc:' + bn.id,
+      title: bn.title,
+      hint: (S.activeBanner === bn.id ? 'NO AR · ' : '') + (bn.subtitle || 'GC / Banner'),
+      kw: 'gc banner ' + bn.title + ' ' + (bn.subtitle || ''),
+      run: () => {
+        if (S.activeBanner === bn.id) toggleBanner(bn.id);
+        else { if (S.activeBanner) toggleBanner(S.activeBanner); toggleBanner(bn.id); }
+      },
+      grupo: 'GCs',
+    }));
+    const cmdMacros = (macrosMod?.list?.() || []).map((mac) => ({
+      id: 'mac:' + mac.id,
+      title: mac.name,
+      hint: 'Macro · ' + (mac.steps?.length || 0) + ' passos',
+      kw: 'macro sequencia ' + mac.name,
+      run: () => macrosMod?.run?.(mac.id),
+      grupo: 'Macros',
+    }));
+    const cmdItens = [...cmdAcoes, ...cmdMacros, ...cmdCenas, ...cmdGcs, ...cmdPaineis, ...cmdAtalhos];
     const cmdPorId = new Map(cmdItens.map((it) => [it.id, it]));
     const cmdRecentes = cmdMru().map((id) => cmdPorId.get(id)).filter(Boolean).slice(0, 6);
 
@@ -3049,6 +3092,11 @@ async function buildStudio() {
       setSafeMode(!safeOn);
     });
     $('#btn-cmd')?.addEventListener('click', openCommandPalette);
+    liveSafety = createLiveSafety({ S, mixer, $, esc, toast, toggleHostMic: () => $('#c-mic')?.click(), setSafeMode, isSafeOn: () => safeOn, openAudioTab: () => openSideTab('audio') });
+    liveSafety.mount();
+    macrosMod = createMacros({ S, $, esc, toast, modal, confirmDialog, saveStudio, getProductionScenes: () => productionScenes, toggleBanner, mixer, playPad: (idx) => { try { document.querySelectorAll('#panel-music .pad-btn, #pad-grid .pad-btn')[idx]?.click(); } catch {} }, setSafeMode });
+    prompterMod = createTeleprompter({ S, $, esc, toast, modal, saveStudio });
+    window.__castdeck = Object.assign(window.__castdeck || {}, { openMacros: () => macrosMod?.openManager?.(), openTemplates: () => openTemplatesModal({ S, $, esc, toast, modal, confirmDialog, saveStudio, onApplied: () => productionScenes?.render?.(), openVertical: () => $('#btn-vertical')?.click() }), openTeleprompter: () => prompterMod?.open?.(), liveSafety });
     document.addEventListener('keydown', (e) => {
       if (e.repeat) return;
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
@@ -3124,6 +3172,7 @@ async function buildStudio() {
     getSwitcher: () => switcher,
     getMixer: () => mixer,
     openAudioTab: () => openSideTab('audio'),
+    openProjector: (src) => projectors?.openDialog?.(src),
     toggleHostMic: () => $('#c-mic')?.onclick?.(),
     isRebound: (id) => isShortcutRebound(id),
     controls: {
@@ -4664,7 +4713,10 @@ function showUndoToast(text, action) {
 function pushStudioState() {
   if (!sig) return;
   const onStage = [...new Set(S.stage.map((id) => S.sources.get(id)?.ownerId).filter((o) => o && o !== 'host'))];
-  sig.send({ type: 'studio-state', state: { live: !!S.live, recording: !!S.live?.record, onStage } });
+  const pvwSc = S.previewSceneId ? (S.brand.scenes || []).find((x) => x.id === S.previewSceneId) : null;
+  const pvwIds = pvwSc ? (pvwSc.stage || []).map((it) => typeof it === 'string' ? it : it?.id).filter(Boolean) : (S.preview ? [S.preview] : []);
+  const preview = [...new Set(pvwIds.map((id) => S.sources.get(id)?.ownerId).filter((o) => o && o !== 'host' && !onStage.includes(o)))];
+  sig.send({ type: 'studio-state', state: { live: !!S.live, recording: !!S.live?.record, onStage, preview } });
 }
 
 // =====================================================================
@@ -8840,6 +8892,19 @@ function resolveGuest(g) {
       g.streams.set(camStream.id, camStream);
     }
   }
+  if (st.intercom === true) {
+    // Participantes do /intercom/:id ficam APENAS no painel Intercom (nunca viram fonte de vídeo/PGM).
+    if (S.sources.has(camId)) removeSource(camId);
+    if (S.sources.has(scrId)) removeSource(scrId);
+    const listen = S.intercom?.listen?.[g.id] !== false;
+    syncAudio(camId + ':audio', camStream, g.id, camId);
+    if (mixer.sources.has(camId + ':audio')) {
+      mixer.setRoute(camId + ':audio', { program: false, monitor: listen }, { save: false });
+    }
+    if (tabOpen('intercom')) renderIntercomPanel();
+    paintIntercomMini?.();
+    return;
+  }
   addVideoSource(camId, camStream, {
     kind: 'camera',
     label: g.name,
@@ -8881,9 +8946,13 @@ function removeGuest(id, silent) {
   mixer.removeGuestOutput(id);
   mixer.removeIntercomOutput(id);
   mixer.removeIfbOutput(id);
+  mixer.remove(`${id}:cam:audio`);
+  mixer.remove(`${id}:screen:audio`);
   removeSource(`${id}:cam`);
   removeSource(`${id}:screen`);
   S.guests.delete(id);
+  if (tabOpen('intercom')) renderIntercomPanel();
+  paintIntercomMini?.();
   renderTiles();
   renderControls();
   if (!silent) pushStudioState();
@@ -10857,7 +10926,7 @@ function updateUnread() {
 }
 
 function intercomGuests() {
-  return [...S.guests.values()].filter((g) => !g.removed && (g.cam || S.sources.has(`${g.id}:cam:audio`) || S.sources.has(`${g.id}:cam`)));
+  return [...S.guests.values()].filter((g) => !g.removed && (g.cam || g.state?.intercom === true || S.sources.has(`${g.id}:cam:audio`) || S.sources.has(`${g.id}:cam`)));
 }
 
 function intercomGroups() {
@@ -10929,6 +10998,7 @@ function intercomToggleSolo(id) {
 }
 
 function intercomSetTalk(ids, on) {
+  if (on) mixer?.resume?.();
   for (const id of ids) {
     if (S.intercom.solo && id !== S.intercom.solo) continue;
     if (on) S.intercom.talk[id] = true;
@@ -10942,18 +11012,25 @@ function intercomSetTalk(ids, on) {
   }
 }
 
-function intercomReleaseAll() {
+function intercomReleaseAll({ force = false } = {}) {
+  if (!force && S.intercom?.latch) return;
   intercomSetTalk(Object.keys(S.intercom.talk), false);
   document.querySelectorAll('#panel-intercom .ic-key.on, #panel-intercom .ic-ptt.on, #panel-intercom .ic-person-ptt.on').forEach((b) => b.classList.remove('on'));
   document.querySelectorAll('#panel-intercom .ic-person.ic-talking').forEach((b) => b.classList.remove('ic-talking'));
 }
 
-window.addEventListener('blur', intercomReleaseAll);
-document.addEventListener('visibilitychange', () => { if (document.hidden) intercomReleaseAll(); });
+window.addEventListener('blur', () => intercomReleaseAll({ force: false }));
+document.addEventListener('visibilitychange', () => { if (document.hidden) intercomReleaseAll({ force: false }); });
 setInterval(() => {
   const bar = $('#ic-mic-bar');
   if (!bar || !tabOpen('intercom')) return;
-  const db = mixer?.levelDb?.('host:mic')?.peak ?? -90;
+  const pttActive = Object.keys(S.intercom?.talk || {}).length > 0;
+  if (!pttActive) {
+    bar.style.width = '0%';
+    return;
+  }
+  const pre = mixer?.micPreLevelDb?.();
+  const db = Number.isFinite(pre?.peak) ? pre.peak : (mixer?.levelDb?.('host:mic')?.peak ?? -90);
   const pct = Math.max(0, Math.min(100, ((db + 60) / 60) * 100));
   bar.style.width = `${pct}%`;
 }, 120);
@@ -11032,7 +11109,7 @@ function ensureIntercomMini() {
   ptt.addEventListener('lostpointercapture', off);
   el.querySelector('#icm-latch').onclick = () => {
     S.intercom.latch = !S.intercom.latch;
-    if (!S.intercom.latch) intercomReleaseAll();
+    if (!S.intercom.latch) intercomReleaseAll({ force: true });
     paintIntercomMini();
     if (tabOpen('intercom')) renderIntercomPanel();
   };
@@ -11218,20 +11295,20 @@ function renderIntercomPanel() {
     b.onclick = () => intercomToggleSolo(b.dataset.icSolo);
   });
   $('#ic-solo-off', p)?.addEventListener('click', () => intercomToggleSolo(S.intercom.solo));
-  $('#ic-group-new', p)?.addEventListener('click', () => {
-    const name = window.prompt('Nome do novo grupo do intercom:', 'Equipe');
+  $('#ic-group-new', p)?.addEventListener('click', async () => {
+    const name = await promptDialog('Nome do novo grupo do intercom:', 'Equipe', { ok: 'Criar', maxLength: 30 });
     if (!name || !name.trim()) return;
     intercomGroups().push({ id: 'g' + Date.now().toString(36), name: name.trim().slice(0, 30) });
     saveStudio?.();
     renderIntercomPanel();
   });
   p.querySelectorAll('[data-ic-group-name]').forEach((b) => {
-    b.addEventListener('dblclick', (e) => {
+    b.addEventListener('dblclick', async (e) => {
       e.preventDefault();
       e.stopPropagation();
       const grp = intercomGroups().find((x) => x.id === b.dataset.icGroupName);
       if (!grp) return;
-      const name = window.prompt('Nome do grupo:', grp.name);
+      const name = await promptDialog('Nome do grupo:', grp.name, { ok: 'Salvar', maxLength: 30 });
       if (!name || !name.trim()) return;
       grp.name = name.trim().slice(0, 30);
       saveStudio?.();
@@ -11290,6 +11367,7 @@ function renderIntercomPanel() {
       const on = S.intercom.listen[id] === false;
       S.intercom.listen[id] = on;
       mixer.setIntercomListen(intercomSourceId({ id }), on);
+      saveStudio?.();
       b.classList.toggle('on', on);
       b.textContent = on ? 'Ouvindo' : 'Ouvir';
       b.setAttribute('aria-pressed', String(on));
@@ -11297,13 +11375,24 @@ function renderIntercomPanel() {
   });
   const applyIfb = () => {
     S.intercom.ifb = !!$('#ic-ifb', p)?.checked;
-    S.intercom.ifbLevel = Number($('#ic-ifb-level', p)?.value) || 0.18;
+    const raw = $('#ic-ifb-level', p)?.value;
+    const num = Number(raw);
+    S.intercom.ifbLevel = Number.isFinite(num) ? Math.max(0, Math.min(1, num)) : 0.18;
     // Câmeras WebRTC usam addIfbOutput (mix-minus), não o intercom clássico.
     mixer.setIfbLevel(S.intercom.ifb ? S.intercom.ifbLevel : 0);
-    for (const g of intercomGuests()) {
-      if (!g.cam) mixer.setIntercomProgram(g.id, false, 0);
-    }
   };
+  const pgmKey = $('#ic-pgm', p);
+  if (pgmKey) {
+    pgmKey.classList.toggle('on', !!mixer.listenProgram);
+    pgmKey.setAttribute('aria-pressed', String(!!mixer.listenProgram));
+    pgmKey.onclick = () => {
+      const next = !mixer.listenProgram;
+      mixer.setListenProgram(next);
+      pgmKey.classList.toggle('on', next);
+      pgmKey.setAttribute('aria-pressed', String(next));
+      toast(next ? 'Ouvindo o áudio do programa (PGM) no retorno.' : 'Retorno normal (sem ouvir seu próprio microfone).', 'info');
+    };
+  }
   $('#ic-ifb', p).onchange = applyIfb;
   $('#ic-ifb-level', p).oninput = applyIfb;
   applyIfb();
@@ -11366,13 +11455,13 @@ function renderIntercomPanel() {
   };
   $('#ic-latch', p).onclick = () => {
     S.intercom.latch = !S.intercom.latch;
-    if (!S.intercom.latch) intercomReleaseAll();
+    if (!S.intercom.latch) intercomReleaseAll({ force: true });
     toast(S.intercom.latch ? 'PTT travado: clique para abrir/fechar o microfone.' : 'PTT momentâneo restaurado.', 'info');
     renderIntercomPanel();
   };
-  $('#ic-unlatch', p).onclick = () => { intercomReleaseAll(); toast('Microfones do intercom destravados.'); };
+  $('#ic-unlatch', p).onclick = () => { intercomReleaseAll({ force: true }); toast('Microfones do intercom destravados.'); };
   $('#ic-mute-all', p).onclick = () => {
-    intercomReleaseAll();
+    intercomReleaseAll({ force: true });
     for (const g of intercomGuests()) sig?.send({ type: 'control', to: g.id, action: 'mute' });
     toast('Intercom silenciado para todos.', 'info');
   };
@@ -11940,6 +12029,7 @@ async function startVertical({ destinationIds, record, linked = false }) {
         presetInfo: S.system.presets[id],
         encoder: verticalEncoder,
         videoKbps: S.bitrate || S.system.presets[id]?.videoKbps,
+        keyframeSec: Number(S.brand.keyframeSec) || 2,
       });
       syncAudioGroupsState();
       if (!audioGroups.hasVertical()) throw new Error('Não foi possível iniciar a saída vertical.');
@@ -12125,6 +12215,7 @@ async function startLocalOutput() {
       presetInfo: S.system.presets[S.preset],
       encoder: S.encoder,
       videoKbps: S.bitrate || S.system.presets[S.preset].videoKbps,
+        keyframeSec: Number(S.brand.keyframeSec) || 2,
     });
     S.status = st;
     outputs?.refresh?.();
@@ -12435,6 +12526,7 @@ async function startRecording({ vertical }) {
         presetInfo: S.system.presets[S.preset],
         encoder: S.encoder,
         videoKbps: S.bitrate || S.system.presets[S.preset].videoKbps,
+        keyframeSec: Number(S.brand.keyframeSec) || 2,
       });
       syncAudioGroupsState();
       if (!audioGroups.hasHorizontal()) throw new Error('Não foi possível iniciar a gravação local.');
@@ -12456,6 +12548,7 @@ async function startRecording({ vertical }) {
         presetInfo: S.system.presets[S.preset],
         encoder: S.encoder,
         videoKbps: S.bitrate || S.system.presets[S.preset].videoKbps,
+        keyframeSec: Number(S.brand.keyframeSec) || 2,
       });
       S.status = st;
     }
@@ -12514,6 +12607,7 @@ async function stopRecord() {
 
 async function stopRecordNow() {
   if (!S.recording) return false;
+  const _recSum = { kind: 'Gravação', startedAt: S.recording.startedAt, avgBitrate: S.status?.bitrate || '', drops: S.status?.dropFrames || 0, files: (S.status?.outputs || []).filter((o) => o.kind === 'record' && o.file).map((o) => o.file) };
   if (audioGroups?.hasHorizontal()) {
     const vl = vLinked();
     audioGroups.stopRecord(false);
@@ -12544,6 +12638,7 @@ async function stopRecordNow() {
   if (tabOpen('output')) renderOutputPanel();
   pushStudioState();
   toast('Gravação finalizada e salva em MP4', 'ok');
+  onAir.showPostLiveSummary?.(_recSum);
   return true;
 }
 
@@ -12622,6 +12717,9 @@ async function openGoLive() {
       .join('')}</select></label>
       <label class="field grow"><span>Encoder</span><select class="input" id="gl-enc">${S.system.ffmpeg.encoders
       .map((e) => `<option value="${e.id}" ${e.id === S.encoder ? 'selected' : ''}>${esc(e.label)}</option>`)
+      .join('')}</select></label>
+      <label class="field grow"><span>Keyframe (GOP)</span><select class="input" id="gl-gop">${KEYFRAME_OPTS
+      .map(([v, l]) => `<option value="${v}" ${v === (Number(S.brand.keyframeSec) || 2) ? 'selected' : ''}>${esc(l)}</option>`)
       .join('')}</select></label>
     </div>
     <div class="gl-check" id="gl-check"></div>
@@ -12747,7 +12845,7 @@ async function openGoLive() {
           if (advanced) $$('.gl-dest-audio', m).forEach((sel) => { destAudio[sel.dataset.glAudio] = normalizeAudioBus(sel.value); });
           const recordBusH = advanced ? normalizeAudioBus($('#gl-rec-audio-h', m)?.value) : 'program';
           const recordBusV = advanced ? normalizeAudioBus($('#gl-rec-audio-v', m)?.value || recordBusH) : 'program';
-          close({ destinationIds, vDestinationIds, record, preset: $('#gl-preset', m).value, bitrate: Number($('#gl-bitrate', m).value) || 0, encoder: $('#gl-enc', m).value, vertical, countdown: !!$('#gl-count', m)?.checked, advanced, destAudio, recordBusH, recordBusV });
+          close({ destinationIds, vDestinationIds, record, preset: $('#gl-preset', m).value, bitrate: Number($('#gl-bitrate', m).value) || 0, encoder: $('#gl-enc', m).value, keyframeSec: Number($('#gl-gop', m)?.value) || 2, vertical, countdown: !!$('#gl-count', m)?.checked, advanced, destAudio, recordBusH, recordBusV });
         };
       },
     },
@@ -12759,6 +12857,7 @@ async function openGoLive() {
     applyPreset();
   }
   S.encoder = result.encoder;
+  S.brand.keyframeSec = [1, 2, 3, 4].includes(result.keyframeSec) ? result.keyframeSec : 2;
   if (!vBusy) S.brand.liveVert = result.vertical;
   S.brand.liveRec = result.record;
   if (result.vertical) S.brand.vdest = result.vDestinationIds;
@@ -12865,6 +12964,7 @@ async function startLive({ destinationIds, record, vertical }) {
         presetInfo: S.system.presets[S.preset],
         encoder: S.encoder,
         videoKbps: S.bitrate || S.system.presets[S.preset].videoKbps,
+        keyframeSec: Number(S.brand.keyframeSec) || 2,
       });
       syncAudioGroupsState();
       if (!audioGroups.hasHorizontal()) throw new Error('Não foi possível iniciar a transmissão.');
@@ -12898,6 +12998,7 @@ async function startLive({ destinationIds, record, vertical }) {
         presetInfo: S.system.presets[S.preset],
         encoder: S.encoder,
         videoKbps: S.bitrate || S.system.presets[S.preset].videoKbps,
+        keyframeSec: Number(S.brand.keyframeSec) || 2,
       });
       S.status = st;
       if (record) {
@@ -12967,6 +13068,7 @@ async function stopLive() {
 
 async function stopLiveNow() {
   if (!S.streaming) return false;
+  const _liveSum = { kind: 'Transmissão', startedAt: S.streaming.startedAt, avgBitrate: S.status?.bitrate || '', drops: (S.status?.outputs || []).reduce((a, o) => a + (Number(o.restarts) || 0) + (Number(o.drops) || 0), 0), files: (S.status?.outputs || []).filter((o) => o.kind === 'record' && o.file).map((o) => o.file) };
   const vl = vLinked();
   if (audioGroups?.hasHorizontal()) {
     audioGroups.stopDestinations(false);
@@ -12997,12 +13099,14 @@ async function stopLiveNow() {
   if (tabOpen('output')) renderOutputPanel();
   pushStudioState();
   toast('Transmissão ao vivo encerrada', 'ok');
+  onAir.showPostLiveSummary?.(_liveSum);
   return true;
 }
 
 // botões REC/LIVE, selos no programa e pílula de saúde: tudo em onair.js
 function renderLiveStats() {
   onAir.render();
+  liveSafety?.syncLiveState?.();
 }
 setInterval(() => (S.streaming || S.recording || S.vlive) && renderLiveStats(), 1000);
 

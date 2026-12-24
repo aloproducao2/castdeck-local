@@ -39604,5 +39604,683 @@
     "IFB sin destino activo. Activa IFB en Intercom y conecta una cámara.",
     "IFB sans cible active. Activez l’IFB dans l’Intercom et connectez une caméra.",
     "IFB ohne aktives Ziel. IFB im Intercom aktivieren und eine Kamera verbinden."
+  ],
+  "Keyframe (GOP)": [
+    "Keyframe (GOP)",
+    "Keyframe (GOP)",
+    "Image clé (GOP)",
+    "Keyframe (GOP)"
+  ],
+  "2s (padrão)": [
+    "2s (default)",
+    "2s (predet.)",
+    "2s (défaut)",
+    "2s (Standard)"
+  ],
+  "Projetar esta cena…": [
+    "Project this scene…",
+    "Proyectar esta escena…",
+    "Projeter cette scène…",
+    "Diese Szene projizieren…"
+  ],
+  "Ou projetar uma cena": [
+    "Or project a scene",
+    "O proyectar una escena",
+    "Ou projeter une scène",
+    "Oder eine Szene projizieren"
+  ],
+  "Nenhuma cena cadastrada ainda.": [
+    "No scenes created yet.",
+    "Aún no hay escenas creadas.",
+    "Aucune scène créée pour le moment.",
+    "Noch keine Szenen erstellt."
+  ],
+  "Mostra o programa, uma cena ou qualquer fonte isolada em tela cheia em outro monitor, sem tirar nada do estúdio (como o projetor do OBS).": [
+    "Shows the program, a scene, or any isolated source fullscreen on another monitor without taking anything off the studio (like OBS projector).",
+    "Muestra el programa, una escena o cualquier fuente aislada en pantalla completa en otro monitor, sin sacar nada del estudio (como el proyector de OBS).",
+    "Affiche le programme, une scène ou toute source isolée en plein écran sur un autre moniteur sans rien retirer du studio (comme le projecteur d’OBS).",
+    "Zeigt Programm, eine Szene oder eine einzelne Quelle im Vollbild auf einem anderen Monitor, ohne etwas aus dem Studio zu entfernen (wie OBS-Projektor)."
+  ],
+  "Esta cena foi removida ou não tem sinal disponível no momento.": [
+    "This scene was removed or has no signal available right now.",
+    "Esta escena fue eliminada o no tiene señal disponible en este momento.",
+    "Cette scène a été supprimée ou n’a aucun signal disponible pour le moment.",
+    "Diese Szene wurde entfernt oder hat derzeit kein Signal."
+  ],
+  "Espelha tela e áudio de um celular Android direto nas Fontes do CastDeck com controle por mouse, teclado e botões remotos (USB ou Wi-Fi).": [
+    "Mirrors screen and audio from an Android phone directly into CastDeck Sources with mouse, keyboard, and remote buttons (USB or Wi-Fi).",
+    "Duplica pantalla y audio de un celular Android directo en las Fuentes de CastDeck con control por ratón, teclado y botones remotos (USB o Wi-Fi).",
+    "Diffuse l’écran et l’audio d’un téléphone Android directement dans les Sources de CastDeck avec souris, clavier et boutons à distance (USB ou Wi-Fi).",
+    "Spiegelt Bildschirm und Audio eines Android-Handys direkt in die CastDeck-Quellen mit Maus-, Tastatur- und Fernsteuerung (USB oder WLAN)."
+  ],
+  "Atualizar dispositivos": [
+    "Refresh devices",
+    "Actualizar dispositivos",
+    "Actualiser les appareils",
+    "Geräte aktualisieren"
+  ],
+  "Falha no controle remoto.": [
+    "Remote control failed.",
+    "Error en el control remoto.",
+    "Échec de la télécommande.",
+    "Fernsteuerung fehlgeschlagen."
+  ],
+  "Copiar comando": [
+    "Copy command",
+    "Copiar comando",
+    "Copier la commande",
+    "Befehl kopieren"
+  ],
+  "Comando copiado!": [
+    "Command copied!",
+    "¡Comando copiado!",
+    "Commande copiée !",
+    "Befehl kopiert!"
+  ],
+  "Autorize no celular": [
+    "Authorize on phone",
+    "Autoriza en el celular",
+    "Autoriser sur le téléphone",
+    "Auf Handy autorisieren"
+  ],
+  "Ativar conexão sem fio na mesma rede Wi-Fi": [
+    "Enable wireless connection on the same Wi-Fi network",
+    "Activar conexión inalámbrica en la misma red Wi-Fi",
+    "Activer la connexion sans fil sur le même réseau Wi-Fi",
+    "Drahtlose Verbindung im selben WLAN aktivieren"
+  ],
+  "Ativar Wi-Fi": [
+    "Enable Wi-Fi",
+    "Activar Wi-Fi",
+    "Activer Wi-Fi",
+    "WLAN aktivieren"
+  ],
+  "Capturas ativas": [
+    "Active captures",
+    "Capturas activas",
+    "Captures actives",
+    "Aktive Aufnahmen"
+  ],
+  "NO AR / FONTE ATIVA": [
+    "ON AIR / ACTIVE SOURCE",
+    "AL AIRE / FUENTE ACTIVA",
+    "À L’ANTENNE / SOURCE ACTIVE",
+    "AUF SENDUNG / AKTIVE QUELLE"
+  ],
+  "Janela de controle aberta": [
+    "Control window open",
+    "Ventana de control abierta",
+    "Fenêtre de contrôle ouverte",
+    "Steuerfenster geöffnet"
+  ],
+  "Acordar": [
+    "Wake",
+    "Despertar",
+    "Réveiller",
+    "Aufwecken"
+  ],
+  "Girar": [
+    "Rotate",
+    "Girar",
+    "Pivoter",
+    "Drehen"
+  ],
+  "Digitar texto no celular…": [
+    "Type text on phone…",
+    "Escribir texto en el celular…",
+    "Saisir du texte sur le téléphone…",
+    "Text auf Handy eingeben…"
+  ],
+  "abrir link no celular": [
+    "open link on phone",
+    "abrir enlace en el celular",
+    "ouvrir le lien sur le téléphone",
+    "Link auf Handy öffnen"
+  ],
+  "Dispositivos Android": [
+    "Android devices",
+    "Dispositivos Android",
+    "Appareils Android",
+    "Android-Geräte"
+  ],
+  "Conectar via Wi-Fi (ex.: 192.168.1.25:5555)": [
+    "Connect via Wi-Fi (e.g. 192.168.1.25:5555)",
+    "Conectar por Wi-Fi (ej.: 192.168.1.25:5555)",
+    "Connecter en Wi-Fi (ex. : 192.168.1.25:5555)",
+    "Per WLAN verbinden (z. B. 192.168.1.25:5555)"
+  ],
+  "Conectar IP": [
+    "Connect IP",
+    "Conectar IP",
+    "Connecter IP",
+    "IP verbinden"
+  ],
+  "Opções de captura e controle": [
+    "Capture and control options",
+    "Opciones de captura y control",
+    "Options de capture et contrôle",
+    "Aufnahme- und Steueroptionen"
+  ],
+  "Ex.: Celular do João": [
+    "E.g. John’s Phone",
+    "Ej.: Celular de Juan",
+    "Ex. : Téléphone de Jean",
+    "Z. B. Max’ Handy"
+  ],
+  "Resolução máx.": [
+    "Max resolution",
+    "Resolución máx.",
+    "Résolution max.",
+    "Max. Auflösung"
+  ],
+  "Nativa": [
+    "Native",
+    "Nativa",
+    "Native",
+    "Nativ"
+  ],
+  "Janela de controle (mouse/teclado)": [
+    "Control window (mouse/keyboard)",
+    "Ventana de control (ratón/teclado)",
+    "Fenêtre de contrôle (souris/clavier)",
+    "Steuerfenster (Maus/Tastatur)"
+  ],
+  "Permitir controlar o celular": [
+    "Allow controlling phone",
+    "Permitir controlar el celular",
+    "Autoriser le contrôle du téléphone",
+    "Handy-Steuerung erlauben"
+  ],
+  "Capturar áudio interno": [
+    "Capture internal audio",
+    "Capturar audio interno",
+    "Capturer l’audio interne",
+    "Internes Audio aufnehmen"
+  ],
+  "Manter tela ligada": [
+    "Keep screen awake",
+    "Mantener pantalla encendida",
+    "Garder l’écran allumé",
+    "Bildschirm aktiv lassen"
+  ],
+  "Desligar tela física do celular": [
+    "Turn off phone physical screen",
+    "Apagar pantalla física del celular",
+    "Éteindre l’écran physique du téléphone",
+    "Physischen Bildschirm ausschalten"
+  ],
+  "Mostrar toques": [
+    "Show touches",
+    "Mostrar toques",
+    "Afficher les appuis",
+    "Berührungen anzeigen"
+  ],
+  "Janela sempre no topo": [
+    "Window always on top",
+    "Ventana siempre encima",
+    "Fenêtre toujours au-dessus",
+    "Fenster immer im Vordergrund"
+  ],
+  "Iniciar captura do celular": [
+    "Start phone capture",
+    "Iniciar captura del celular",
+    "Démarrer la capture du téléphone",
+    "Handy-Aufnahme starten"
+  ],
+  "Wi-Fi conectado": [
+    "Wi-Fi connected",
+    "Wi-Fi conectado",
+    "Wi-Fi connecté",
+    "WLAN verbunden"
+  ],
+  "Falha ao ativar Wi-Fi.": [
+    "Failed to enable Wi-Fi.",
+    "Error al activar Wi-Fi.",
+    "Échec de l’activation Wi-Fi.",
+    "WLAN konnte nicht aktiviert werden."
+  ],
+  "Falha ao desconectar.": [
+    "Failed to disconnect.",
+    "Error al desconectar.",
+    "Échec de la déconnexion.",
+    "Trennen fehlgeschlagen."
+  ],
+  "Informe o IP:porta do celular.": [
+    "Enter the phone IP:port.",
+    "Ingresa la IP:puerto del celular.",
+    "Indiquez l’IP:port du téléphone.",
+    "IP:Port des Handys eingeben."
+  ],
+  "Falha ao conectar via Wi-Fi.": [
+    "Failed to connect via Wi-Fi.",
+    "Error al conectar por Wi-Fi.",
+    "Échec de connexion Wi-Fi.",
+    "WLAN-Verbindung fehlgeschlagen."
+  ],
+  "Falha ao encerrar captura.": [
+    "Failed to stop capture.",
+    "Error al detener captura.",
+    "Échec de l’arrêt de capture.",
+    "Aufnahme konnte nicht gestoppt werden."
+  ],
+  "Nos bastidores": [
+    "Backstage",
+    "En bastidores",
+    "En coulisses",
+    "Im Backstage"
+  ],
+  "Aberta": [
+    "Open",
+    "Abierta",
+    "Ouverte",
+    "Offen"
+  ],
+  "Cabo USB": [
+    "USB cable",
+    "Cable USB",
+    "Câble USB",
+    "USB-Kabel"
+  ],
+  "Na lista do navegador, escolha a janela": [
+    "In the browser list, choose the window",
+    "En la lista del navegador, elige la ventana",
+    "Dans la liste du navigateur, choisissez la fenêtre",
+    "Wählen Sie in der Browserliste das Fenster"
+  ],
+  "e marque": [
+    "and check",
+    "y marca",
+    "et cochez",
+    "und aktivieren Sie"
+  ],
+  "Compartilhar áudio": [
+    "Share audio",
+    "Compartir audio",
+    "Partager l’audio",
+    "Audio teilen"
+  ],
+  "Trazer áudio do celular": [
+    "Include phone audio",
+    "Traer audio del celular",
+    "Inclure l’audio du téléphone",
+    "Handy-Audio übertragen"
+  ],
+  "Permitir controlar": [
+    "Allow control",
+    "Permitir controlar",
+    "Autoriser le contrôle",
+    "Steuerung erlauben"
+  ],
+  "Desligar tela física": [
+    "Turn off physical screen",
+    "Apagar pantalla física",
+    "Éteindre l’écran physique",
+    "Physischen Bildschirm aus"
+  ],
+  "Falha ao fechar janela.": [
+    "Failed to close window.",
+    "Error al cerrar la ventana.",
+    "Échec de la fermeture de la fenêtre.",
+    "Fenster konnte nicht geschlossen werden."
+  ],
+  "Protegido": [
+    "Protected",
+    "Protegido",
+    "Protégé",
+    "Geschützt"
+  ],
+  "Destravado": [
+    "Unlocked",
+    "Desbloqueado",
+    "Déverrouillé",
+    "Entsperrt"
+  ],
+  "Proteção Ao Vivo ATIVA (auto): ações destrutivas exigem confirmação. Clique para destravar.": [
+    "Live Protection ACTIVE (auto): destructive actions require confirmation. Click to unlock.",
+    "Protección en Vivo ACTIVA (auto): acciones destructivas requieren confirmación. Clic para desbloquear.",
+    "Protection En Direct ACTIVE (auto) : les actions destructives demandent confirmation. Cliquez pour déverrouiller.",
+    "Live-Schutz AKTIV (auto): kritische Aktionen erfordern Bestätigung. Klicken zum Entsperren."
+  ],
+  "Proteção manual ATIVA: ações destrutivas exigem confirmação. Clique para destravar.": [
+    "Manual protection ACTIVE: destructive actions require confirmation. Click to unlock.",
+    "Protección manual ACTIVA: acciones destructivas requieren confirmación. Clic para desbloquear.",
+    "Protection manuelle ACTIVE : les actions destructives demandent confirmation. Cliquez pour déverrouiller.",
+    "Manueller Schutz AKTIV: kritische Aktionen erfordern Bestätigung. Klicken zum Entsperren."
+  ],
+  "Cadeado de Proteção Ao Vivo: trava exclusões e trocas críticas no ar. Clique para travar.": [
+    "Live Protection Lock: blocks deletions and critical changes on air. Click to lock.",
+    "Candado de Protección en Vivo: bloquea eliminaciones y cambios críticos al aire. Clic para bloquear.",
+    "Verrou Protection En Direct : bloque les suppressions et changements critiques à l’antenne. Cliquez pour verrouiller.",
+    "Live-Schutz-Sperre: sperrt Löschungen und kritische Änderungen auf Sendung. Klicken zum Sperren."
+  ],
+  "Proteção Ao Vivo ativada.": [
+    "Live Protection enabled.",
+    "Protección en Vivo activada.",
+    "Protection En Direct activée.",
+    "Live-Schutz aktiviert."
+  ],
+  "Proteção Ao Vivo destravada nesta transmissão. Tenha cuidado!": [
+    "Live Protection unlocked for this broadcast. Be careful!",
+    "Protección en Vivo desbloqueada para esta transmisión. ¡Ten cuidado!",
+    "Protection En Direct déverrouillée pour cette diffusion. Prudence !",
+    "Live-Schutz für diese Sendung entsperrt. Vorsicht!"
+  ],
+  "Proteção manual ativada.": [
+    "Manual protection enabled.",
+    "Protección manual activada.",
+    "Protection manuelle activée.",
+    "Manueller Schutz aktiviert."
+  ],
+  "Proteção manual desativada.": [
+    "Manual protection disabled.",
+    "Protección manual desactivada.",
+    "Protection manuelle désactivée.",
+    "Manueller Schutz deaktiviert."
+  ],
+  "Você está NO AR — Proteção Ao Vivo ativa.": [
+    "You are ON AIR — Live Protection active.",
+    "Estás AL AIRE — Protección en Vivo activa.",
+    "Vous êtes À L’ANTENNE — Protection En Direct active.",
+    "Du bist AUF SENDUNG — Live-Schutz aktiv."
+  ],
+  "Proteção anti-acidente ativa.": [
+    "Anti-accident protection active.",
+    "Protección anti-accidentes activa.",
+    "Protection anti-accident active.",
+    "Unfallschutz aktiv."
+  ],
+  "Deseja mesmo executar": [
+    "Do you really want to run",
+    "¿Seguro que deseas ejecutar",
+    "Voulez-vous vraiment exécuter",
+    "Möchtest du wirklich ausführen"
+  ],
+  "Confirmar mesmo assim": [
+    "Confirm anyway",
+    "Confirmar de todos modos",
+    "Confirmer quand même",
+    "Trotzdem bestätigen"
+  ],
+  "Microfone ligado!": [
+    "Microphone on!",
+    "¡Micrófono activado!",
+    "Microphone activé !",
+    "Mikrofon an!"
+  ],
+  "Microfone reduzido para": [
+    "Microphone reduced to",
+    "Micrófono reducido a",
+    "Microphone réduit à",
+    "Mikrofon reduziert auf"
+  ],
+  "e nivelador ativado.": [
+    "and voice leveler enabled.",
+    "y nivelador activado.",
+    "et égaliseur vocal activé.",
+    "und Pegelregler aktiviert."
+  ],
+  "Master reduzido para": [
+    "Master reduced to",
+    "Master reducido a",
+    "Master réduit à",
+    "Master reduziert auf"
+  ],
+  "Cena segura automática ativada (se a câmera cair por 3s).": [
+    "Auto Safe Scene enabled (if camera drops for 3s).",
+    "Escena segura automática activada (si la cámara cae por 3s).",
+    "Scène sûre automatique activée (si la caméra coupe 3s).",
+    "Automatische Sichere Szene aktiv (wenn Kamera 3s ausfällt)."
+  ],
+  "Cena segura automática desativada.": [
+    "Auto Safe Scene disabled.",
+    "Escena segura automática desactivada.",
+    "Scène sûre automatique désactivée.",
+    "Automatische Sichere Szene deaktiviert."
+  ],
+  "Dispensar por 30 s": [
+    "Dismiss for 30 s",
+    "Ocultar por 30 s",
+    "Masquer pendant 30 s",
+    "Für 30 s ausblenden"
+  ],
+  "Dispensar": [
+    "Dismiss",
+    "Ocultar",
+    "Masquer",
+    "Ausblenden"
+  ],
+  "Você está falando no mudo!": [
+    "You are speaking while muted!",
+    "¡Estás hablando en silencio!",
+    "Vous parlez en mode muet !",
+    "Du sprichst stummgeschaltet!"
+  ],
+  "Áudio clipando (0 dB)!": [
+    "Audio clipping (0 dB)!",
+    "¡Audio saturando (0 dB)!",
+    "Audio saturé (0 dB) !",
+    "Audio übersteuert (0 dB)!"
+  ],
+  "Reduzir −3 dB": [
+    "Reduce −3 dB",
+    "Reducir −3 dB",
+    "Réduire −3 dB",
+    "−3 dB senken"
+  ],
+  "Silêncio no programa (8s+)": [
+    "Program silence (8s+)",
+    "Silencio en el programa (8s+)",
+    "Silence sur le programme (8s+)",
+    "Stille im Programm (8s+)"
+  ],
+  "Ver áudio": [
+    "Check audio",
+    "Ver audio",
+    "Voir audio",
+    "Audio prüfen"
+  ],
+  "Câmera caiu no ar — Cena Segura ativada automaticamente.": [
+    "Camera dropped on air — Safe Scene activated automatically.",
+    "Cámara caída al aire — Escena Segura activada automáticamente.",
+    "Caméra coupée à l’antenne — Scène sûre activée automatiquement.",
+    "Kamera ausgefallen — Sichere Szene automatisch aktiviert."
+  ],
+  "Sem vídeo no ar!": [
+    "No video on air!",
+    "¡Sin video al aire!",
+    "Pas de vidéo à l’antenne !",
+    "Kein Video auf Sendung!"
+  ],
+  "Ativar troca automática para Cena Segura se a câmera cair": [
+    "Auto-switch to Safe Scene if camera drops",
+    "Cambiar automáticamente a Escena Segura si cae la cámara",
+    "Basculer vers Scène sûre si la caméra coupe",
+    "Bei Kameraausfall automatisch zu Sicherer Szene wechseln"
+  ],
+  "Auto: ON": [
+    "Auto: ON",
+    "Auto: ON",
+    "Auto : ON",
+    "Auto: AN"
+  ],
+  "Título | Subtítulo (Enter sobe)": [
+    "Title | Subtitle (Enter to air)",
+    "Título | Subtítulo (Enter publica)",
+    "Titre | Sous-titre (Entrée diffuse)",
+    "Titel | Untertitel (Enter live)"
+  ],
+  "Digite Título | Subtítulo e aperte Enter para subir o GC na hora": [
+    "Type Title | Subtitle and press Enter to take lower-third live",
+    "Escribe Título | Subtítulo y pulsa Enter para sacar el GC al instante",
+    "Saisissez Titre | Sous-titre et appuyez sur Entrée pour diffuser",
+    "Titel | Untertitel tippen und Enter drücken"
+  ],
+  "Subir GC agora": [
+    "Show lower-third now",
+    "Mostrar GC ahora",
+    "Diffuser le bandeau",
+    "Bauchbinde jetzt zeigen"
+  ],
+  "Histórico rápido (últimos 5)": [
+    "Quick history (last 5)",
+    "Historial rápido (últimos 5)",
+    "Historique rapide (5 derniers)",
+    "Schnellverlauf (letzte 5)"
+  ],
+  "Macros & Sequências": [
+    "Macros & Sequences",
+    "Macros y Secuencias",
+    "Macros et Séquences",
+    "Makros & Sequenzen"
+  ],
+  "Nova Macro": [
+    "New Macro",
+    "Nueva Macro",
+    "Nouvelle Macro",
+    "Neues Makro"
+  ],
+  "Editar Macro": [
+    "Edit Macro",
+    "Editar Macro",
+    "Modifier la Macro",
+    "Makro bearbeiten"
+  ],
+  "Salvar macro": [
+    "Save macro",
+    "Guardar macro",
+    "Enregistrer la macro",
+    "Makro speichern"
+  ],
+  "Adicionar passo": [
+    "Add step",
+    "Agregar paso",
+    "Ajouter une étape",
+    "Schritt hinzufügen"
+  ],
+  "Executando macro": [
+    "Running macro",
+    "Ejecutando macro",
+    "Exécution de la macro",
+    "Makro läuft"
+  ],
+  "Macro salva": [
+    "Macro saved",
+    "Macro guardada",
+    "Macro enregistrée",
+    "Makro gespeichert"
+  ],
+  "Apagar macro": [
+    "Delete macro",
+    "Eliminar macro",
+    "Supprimer la macro",
+    "Makro löschen"
+  ],
+  "Rodar": [
+    "Run",
+    "Ejecutar",
+    "Lancer",
+    "Starten"
+  ],
+  "passos": [
+    "steps",
+    "pasos",
+    "étapes",
+    "Schritte"
+  ],
+  "Nenhuma macro criada ainda. Crie uma sequência como \"Abertura\" ou \"Intervalo\".": [
+    "No macros yet. Create a sequence like \"Intro\" or \"Break\".",
+    "Aún no hay macros. Crea una secuencia como \"Apertura\" o \"Pausa\".",
+    "Aucune macro. Créez une séquence comme « Ouverture » ou « Pause ».",
+    "Noch keine Makros. Erstelle eine Sequenz wie „Intro“ oder „Pause“."
+  ],
+  "Automatize sequências de 1 clique (corte, espera, GC, trilha, Pad). Também disponíveis no Ctrl+K, atalhos e MIDI.": [
+    "Automate 1-click sequences (cut, wait, GC, music, Pad). Also available via Ctrl+K, hotkeys, and MIDI.",
+    "Automatiza secuencias de 1 clic (corte, espera, GC, música, Pad). También en Ctrl+K, atajos y MIDI.",
+    "Automatisez des séquences en 1 clic (coupe, attente, GC, musique, Pad). Aussi dans Ctrl+K, raccourcis et MIDI.",
+    "1-Klick-Sequenzen automatisieren (Schnitt, Pause, GC, Musik, Pad). Auch über Ctrl+K, Hotkeys und MIDI."
+  ],
+  "Templates de Estúdio": [
+    "Studio Templates",
+    "Plantillas de Estudio",
+    "Modèles de Studio",
+    "Studio-Vorlagen"
+  ],
+  "Simples": [
+    "Simple",
+    "Simple",
+    "Simple",
+    "Einfach"
+  ],
+  "Pro": [
+    "Pro",
+    "Pro",
+    "Pro",
+    "Pro"
+  ],
+  "Modo Simples ativado: controles avançados ocultos.": [
+    "Simple mode enabled: advanced controls hidden.",
+    "Modo Simple activado: controles avanzados ocultos.",
+    "Mode Simple activé : contrôles avancés masqués.",
+    "Einfach-Modus aktiviert: erweiterte Regler ausgeblendet."
+  ],
+  "Modo Emissora (Pro) ativado: todos os recursos visíveis.": [
+    "Broadcast (Pro) mode enabled: all features visible.",
+    "Modo Emisora (Pro) activado: todas las funciones visibles.",
+    "Mode Régie (Pro) activé : toutes les fonctions visibles.",
+    "Broadcast-Modus (Pro) aktiviert: alle Funktionen sichtbar."
+  ],
+  "Teleprompter / Pauta": [
+    "Teleprompter / Script",
+    "Teleprompter / Guion",
+    "Prompteur / Conducteur",
+    "Teleprompter / Skript"
+  ],
+  "Abrir janela do apresentador": [
+    "Open presenter window",
+    "Abrir ventana del presentador",
+    "Ouvrir fenêtre présentateur",
+    "Moderatorenfenster öffnen"
+  ],
+  "Exportar diagnóstico (.txt)": [
+    "Export diagnostics (.txt)",
+    "Exportar diagnóstico (.txt)",
+    "Exporter diagnostic (.txt)",
+    "Diagnose exportieren (.txt)"
+  ],
+  "Exportar diagnóstico": [
+    "Export diagnostics",
+    "Exportar diagnóstico",
+    "Exporter diagnostic",
+    "Diagnose exportieren"
+  ],
+  "Bitrate médio": [
+    "Avg bitrate",
+    "Bitrate medio",
+    "Débit moyen",
+    "Ø Bitrate"
+  ],
+  "Quedas/reconexões": [
+    "Drops/reconnects",
+    "Caídas/reconexiones",
+    "Coupures/reconnexions",
+    "Abbrüche/Reconnects"
+  ],
+  "Arquivos gravados": [
+    "Recorded files",
+    "Archivos grabados",
+    "Fichiers enregistrés",
+    "Aufgenommene Dateien"
+  ],
+  "encerrada": [
+    "ended",
+    "finalizada",
+    "terminée",
+    "beendet"
+  ],
+  "Gravação": [
+    "Recording",
+    "Grabación",
+    "Enregistrement",
+    "Aufnahme"
   ]
 }

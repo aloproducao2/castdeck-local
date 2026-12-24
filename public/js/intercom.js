@@ -44,10 +44,6 @@ function fatal(title, message) {
   app.innerHTML = `<div class="icp-fatal"><span>◈</span><h1>${esc(title)}</h1><p>${esc(message)}</p><a class="btn" href="/">Voltar</a></div>`;
 }
 
-function micConstraints() {
-  return { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 };
-}
-
 function ensureAudio() {
   if (C.audio) return C.audio;
   C.audio = new Audio();
@@ -198,7 +194,14 @@ async function micOn() {
       }
       if (C.peer) C.peer.pc.addTrack(C.mic, new MediaStream([C.mic]));
       else C.stream = new MediaStream([C.mic]);
-      C.mic.onended = () => { C.mic = null; C.micOn = false; };
+      C.mic.onended = () => {
+        C.mic = null;
+        C.ptt = false;
+        C.micOn = false;
+        pushState();
+        paint();
+        toast('Microfone desconectado.', 'warn');
+      };
     } catch (e) {
       C.ptt = false;
       C.micOn = false;
@@ -269,6 +272,16 @@ function connect() {
   sig.on('control', (m) => {
     if (m.action === 'mute') micOff();
     else if (m.action === 'reconnect') sig.ws?.close();
+    else if (m.action === 'ifb-talk') {
+      const talk = !!m.data?.on;
+      const kicker = document.querySelector('.icp-kicker');
+      if (kicker) {
+        kicker.textContent = talk ? '● DIRETOR FALANDO' : 'DIRETOR';
+        kicker.classList.toggle('is-talking', talk);
+      }
+      if (talk) status('Diretor falando…', 'ok');
+      else if (C.peer?.pc?.connectionState === 'connected') status('Conectado ao diretor', 'ok');
+    }
     else if (m.action === 'tally') {
       const t = $('#icp-tally');
       if (t) {
@@ -308,7 +321,8 @@ async function switchMicDevice(deviceId) {
     if (!track) throw new Error('Nenhum microfone disponível.');
     track.enabled = C.micOn;
     if (C.peer) {
-      const sender = C.peer.pc.getSenders().find((s) => s.track?.kind === 'audio');
+      const audioTx = C.peer.pc.getTransceivers?.().find((tx) => tx.receiver?.track?.kind === 'audio' || tx.sender?.track?.kind === 'audio');
+      const sender = C.peer.pc.getSenders().find((s) => s.track?.kind === 'audio') || audioTx?.sender;
       if (sender) await sender.replaceTrack(track);
       else C.peer.pc.addTrack(track, new MediaStream([track]));
     } else {
@@ -437,7 +451,6 @@ function render() {
   };
   $('#icp-vol').oninput = (e) => { ensureAudio().volume = +e.target.value; };
   window.addEventListener('blur', off);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) off(); else keepAwake(); });
   initAudioDevices();
 }
 
@@ -455,7 +468,6 @@ async function boot() {
   } catch {
     return fatal('Estúdio indisponível', 'Não foi possível falar com o servidor do CastDeck.');
   }
-  connect();
 }
 
 boot();

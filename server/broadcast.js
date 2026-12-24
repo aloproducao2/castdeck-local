@@ -221,8 +221,13 @@ class Output extends EventEmitter {
   }
 }
 
+export function normalizeKeyframeSec(value) {
+  const n = Number(value);
+  return [1, 2, 3, 4].includes(n) ? n : 2;
+}
+
 export class Broadcast extends EventEmitter {
-  constructor({ ffmpegPath, recordingsDir, studio, destinations, record, localUrl = null, presetId, encoder, inputMime, vertical, vi, soc = null, videoKbps, audioKbps, audioBus = 'program' }) {
+  constructor({ ffmpegPath, recordingsDir, studio, destinations, record, localUrl = null, presetId, encoder, inputMime, vertical, vi, soc = null, videoKbps, audioKbps, audioBus = 'program', keyframeSec = 2 }) {
     super();
     this.ffmpegPath = ffmpegPath;
     this.audioBus = normalizeAudioBus(audioBus);
@@ -243,6 +248,7 @@ export class Broadcast extends EventEmitter {
     }
     this.preset = { ...basePreset, videoKbps: customKbps, audioKbps: customAudioKbps };
     this.encoder = encoder || 'libx264';
+    this.keyframeSec = normalizeKeyframeSec(keyframeSec);
     this.soc = soc;
     this.inputMime = inputMime || 'video/webm';
     this.outputs = [];
@@ -412,7 +418,7 @@ export class Broadcast extends EventEmitter {
       '-i', 'pipe:0',
       '-map', '0:v:0', '-map', '0:a:0?',
       '-vf', vf,
-      ...videoEncoderArgs(this.encoder, videoKbps, fps),
+      ...videoEncoderArgs(this.encoder, videoKbps, fps, this.keyframeSec, { strictGop: true }),
       '-c:a', 'aac', '-b:a', `${finalAudioKbps}k`, '-ar', '48000', '-ac', '2',
       // O WebM do MediaRecorder chega com timestamps de blocos e pode ter pequenas
       // descontinuidades (backpressure/rede). Sem async o resampler concatena os
@@ -519,6 +525,7 @@ export class Broadcast extends EventEmitter {
       uptime: Date.now() - this.startedAt,
       preset: this.presetId,
       encoder: this.encoder,
+      keyframeSec: this.keyframeSec,
       fps: Number(s.fps) || 0,
       bitrate: s.bitrate && s.bitrate !== 'N/A' ? s.bitrate : null,
       speed: s.speed && s.speed !== 'N/A' ? s.speed : null,
@@ -637,6 +644,7 @@ export class BroadcastManager {
             vertical,
             audioBus,
             videoKbps: msg.videoKbps,
+            keyframeSec: msg.keyframeSec,
             soc: this.ffmpegInfo.soc || null,
           });
         } catch (e) {

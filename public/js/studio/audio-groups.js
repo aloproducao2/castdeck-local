@@ -166,7 +166,7 @@ export function createAudioGroups({
     });
   }
 
-  async function startGroup({ vertical, audioBus, destinationIds = [], record = false, localOut = false, preset, presetInfo, encoder, videoKbps }) {
+  async function startGroup({ vertical, audioBus, destinationIds = [], record = false, localOut = false, preset, presetInfo, encoder, videoKbps, keyframeSec = 2 }) {
     const bus = normalizeAudioBus(audioBus);
     const key = keyOf(vertical, bus);
     const existing = groups.get(key);
@@ -206,6 +206,7 @@ export function createAudioGroups({
         encoder,
         vertical: !!vertical,
         videoKbps,
+        keyframeSec,
         audioBus: bus,
       });
       group.lastStatus = st;
@@ -223,7 +224,7 @@ export function createAudioGroups({
   }
 
   // Inicia (ou completa) transmissão e gravação de uma orientação.
-  async function start({ vertical = false, destinations = [], recordBus = null, localOut = false, preset, presetInfo, encoder, videoKbps }) {
+  async function start({ vertical = false, destinations = [], recordBus = null, localOut = false, preset, presetInfo, encoder, videoKbps, keyframeSec = 2 }) {
     stopping = false;
     const plan = groupAudioSinks({ destinations, recordBus });
     if (localOut) {
@@ -248,6 +249,7 @@ export function createAudioGroups({
           presetInfo,
           encoder,
           videoKbps,
+          keyframeSec,
         });
       } catch (e) {
         errors.push(`${audioBusLabel(spec.audioBus)}: ${e.message || e}`);
@@ -263,9 +265,9 @@ export function createAudioGroups({
     return snapshot(vertical);
   }
 
-  async function startRecord({ vertical = false, audioBus = PROGRAM_BUS, preset, presetInfo, encoder, videoKbps } = {}) {
+  async function startRecord({ vertical = false, audioBus = PROGRAM_BUS, preset, presetInfo, encoder, videoKbps, keyframeSec = 2 } = {}) {
     const bus = normalizeAudioBus(audioBus);
-    return startGroup({ vertical, audioBus: bus, destinationIds: [], record: true, preset, presetInfo, encoder, videoKbps });
+    return startGroup({ vertical, audioBus: bus, destinationIds: [], record: true, preset, presetInfo, encoder, videoKbps, keyframeSec });
   }
 
   function stopRecord(vertical = false) {

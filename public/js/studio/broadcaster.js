@@ -38,7 +38,7 @@ export class Broadcaster extends EventTarget {
     this.dispatchEvent(new CustomEvent(type, { detail }));
   }
 
-  start({ studioId, stream, destinationIds, record, localOut, preset, presetInfo, encoder, vertical, videoKbps, audioBus = 'program' }) {
+  start({ studioId, stream, destinationIds, record, localOut, preset, presetInfo, encoder, vertical, videoKbps, keyframeSec = 2, audioBus = 'program' }) {
     return new Promise((resolve, reject) => {
       const mime = pickMime();
       if (!mime) return reject(new Error('Este navegador não suporta MediaRecorder com WebM.'));
@@ -48,7 +48,7 @@ export class Broadcaster extends EventTarget {
       let started = false;
 
       const targetKbps = videoKbps || presetInfo?.videoKbps;
-      ws.onopen = () => ws.send(JSON.stringify({ type: 'start', studioId, destinationIds, record, localOut: !!localOut, preset, encoder, mime, vertical: !!vertical, videoKbps: targetKbps, audioBus }));
+      ws.onopen = () => ws.send(JSON.stringify({ type: 'start', studioId, destinationIds, record, localOut: !!localOut, preset, encoder, mime, vertical: !!vertical, videoKbps: targetKbps, keyframeSec: Number(keyframeSec) || 2, audioBus }));
       ws.onerror = () => !started && reject(new Error('Não foi possível conectar ao servidor local de transmissão.'));
       ws.onclose = () => {
         this.stopRecorder();

@@ -9868,6 +9868,10 @@ body.platform-android #btn-replay {
   letter-spacing: .14em;
   color: hsl(196 85% 65%);
 }
+.icp-kicker.is-talking {
+  color: #4ade80;
+  text-shadow: 0 0 12px rgba(74, 222, 128, 0.55);
+}
 
 .icp-main h1 {
   margin: 5px 0 0;

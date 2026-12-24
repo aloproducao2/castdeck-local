@@ -314,7 +314,7 @@ export class MultiRecorder {
         '-i', source.finalFile,
         '-map', '0:v:0', '-map', '0:a?',
         ...(vaapi ? ['-vf', 'format=nv12,hwupload'] : rkmpp ? ['-vf', 'format=nv12'] : []),
-        ...videoEncoderArgs(encoder, session.videoKbps || 4000, 30),
+        ...videoEncoderArgs(encoder, session.videoKbps || 4000, Math.max(1, Math.min(120, Math.round(Number(session.fps) || 30)))),
         ...(vaapi || rkmpp ? [] : ['-pix_fmt', 'yuv420p']),
         '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2',
         '-movflags', '+faststart', '-f', 'mp4', '-y', tmp,

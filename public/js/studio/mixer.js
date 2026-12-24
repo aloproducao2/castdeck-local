@@ -138,7 +138,7 @@ export class AudioMixer {
     keepAlive.muted = false;
     keepAlive.volume = 0;
     keepAlive.srcObject = stream;
-    keepAlive.play().catch(() => {});
+    keepAlive.play().catch(() => { });
     let input;
     try {
       input = this.ctx.createMediaStreamSource(stream);
@@ -178,7 +178,7 @@ export class AudioMixer {
       try {
         node.disconnect(g);
         g.disconnect();
-      } catch {}
+      } catch { }
     };
   }
 
@@ -191,9 +191,9 @@ export class AudioMixer {
     const p = this.prefs.get(id) || {};
     const savedRoute = p.route && typeof p.route === 'object'
       ? {
-          program: typeof p.route.program === 'boolean' ? p.route.program : null,
-          monitor: typeof p.route.monitor === 'boolean' ? p.route.monitor : null,
-        }
+        program: typeof p.route.program === 'boolean' ? p.route.program : null,
+        monitor: typeof p.route.monitor === 'boolean' ? p.route.monitor : null,
+      }
       : null;
     const route = savedRoute && (savedRoute.program !== null || savedRoute.monitor !== null) ? savedRoute : null;
     const toProgram = ctx.createGain();
@@ -231,16 +231,26 @@ export class AudioMixer {
     muteGain.connect(toProgram).connect(this.programBus);
     muteGain.connect(toMonitor).connect(this.monitorBus);
     muteGain.connect(toCaption).connect(this.captionBus);
-    // Envio manual do canal para o IFB da comunicação (pós-fader/mute).
+    // Envio manual do canal para o IFB da comunicação.
+    // Para `host:mic`, conecta em `gain` (pós-fader, PRÉ-mute): mutar o microfone
+    // para o ar (PGM) nunca deve cortar a fala do diretor no intercom/IFB.
     // O destino é conectado por câmera em _connectIfbSendSource; assim a
     // própria câmera nunca recebe o seu próprio áudio de volta.
     const ifbSend = ctx.createGain();
     ifbSend.gain.value = p.ifb && !p.ifbMuted ? 1 : 0;
-    muteGain.connect(ifbSend);
+    (id === 'host:mic' ? gain : muteGain).connect(ifbSend);
 
-    const src = { id, input, pre, nr: null, gain, muteGain, toCue, sends, analyser, pull, toProgram, toMonitor, toCaption, ifbSend, ifbSendOn: !!p.ifb, ifbMuted: !!p.ifbMuted, ifbSendOuts: new Map(), cc: typeof p.cc === 'boolean' ? p.cc : null, ownerId, stageKey, keepAlive, persistent, monitor, route, volume: p.volume ?? 1, muted: !!p.muted, nrOn: !!p.nrOn, nrAmount: p.nrAmount ?? 0.8, solo: false, outs: new Map(), ifbOuts: new Map(), meter: { peak: -90, hold: -90, holdT: 0, clipT: 0 } };
+    const src = { id, input, pre, nr: null, voiceFx: null, voiceLevelOn: !!p.voiceLevel, preAnalyser: null, gain, muteGain, toCue, sends, analyser, pull, toProgram, toMonitor, toCaption, ifbSend, ifbSendOn: !!p.ifb, ifbMuted: !!p.ifbMuted, ifbSendOuts: new Map(), cc: typeof p.cc === 'boolean' ? p.cc : null, ownerId, stageKey, keepAlive, persistent, monitor, route, volume: p.volume ?? 1, muted: !!p.muted, nrOn: !!p.nrOn, nrAmount: p.nrAmount ?? 0.8, solo: false, outs: new Map(), ifbOuts: new Map(), meter: { peak: -90, hold: -90, holdT: 0, clipT: 0 } };
     gain.gain.value = src.volume;
     muteGain.gain.value = src.muted ? 0 : 1;
+    // Analisador pré-mute para o microfone do host: detecta fala mesmo com o canal mutado.
+    if (id === 'host:mic') {
+      const preAn = ctx.createAnalyser();
+      preAn.fftSize = 256;
+      gain.connect(preAn);
+      preAn.connect(pull);
+      src.preAnalyser = preAn;
+    }
     // Rotas de bus salvas (o operador não perde o roteamento ao reconectar um convidado).
     const savedSends = p.sends || {};
     for (const busId of this.busOrder) {
@@ -253,7 +263,8 @@ export class AudioMixer {
       this._connectIfbSendSource(src, camKey, out);
     }
     this.isos.get(stageKey) && muteGain.connect(this.isos.get(stageKey));
-    if (src.nrOn) this._applyNoise(src).catch(() => {});
+    if (src.nrOn || src.voiceLevelOn) this._rewireInputChain(src);
+    if (src.nrOn) this._applyNoise(src).catch(() => { });
     this._ccApply(src);
     return src;
   }
@@ -317,6 +328,98 @@ export class AudioMixer {
     return this._nrReady;
   }
 
+  // ---------- rampa suave anti-estalo (60–80 ms) ----------
+  _ramp(param, target, ms = 70) {
+    if (!param) return;
+    if (this.ctx.state !== 'running') {
+      param.value = target;
+      return;
+    }
+    const t = this.ctx.currentTime;
+    try {
+      param.cancelScheduledValues(t);
+      param.setValueAtTime(param.value, t);
+      param.linearRampToValueAtTime(target, t + Math.max(0.015, ms / 1000));
+    } catch {
+      param.setTargetAtTime(target, t, 0.025);
+    }
+  }
+
+  // ---------- "Nivelar voz (1 clique)": passa-altas + presença + compressor suave + limitador ----------
+  _ensureVoiceFx(src) {
+    if (src.voiceFx) return src.voiceFx;
+    const ctx = this.ctx;
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 85;
+    hp.Q.value = 0.7;
+
+    const pres = ctx.createBiquadFilter();
+    pres.type = 'peaking';
+    pres.frequency.value = 3200;
+    pres.Q.value = 1.0;
+    pres.gain.value = 2.5;
+
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -18;
+    comp.knee.value = 12;
+    comp.ratio.value = 3.5;
+    comp.attack.value = 0.008;
+    comp.release.value = 0.15;
+
+    const ceil = ctx.createDynamicsCompressor();
+    ceil.threshold.value = -1;
+    ceil.knee.value = 0;
+    ceil.ratio.value = 20;
+    ceil.attack.value = 0.001;
+    ceil.release.value = 0.08;
+
+    hp.connect(pres).connect(comp).connect(ceil);
+    src.voiceFx = { input: hp, output: ceil, nodes: [hp, pres, comp, ceil] };
+    return src.voiceFx;
+  }
+
+  _rewireInputChain(src) {
+    if (!src?.pre || !src?.gain) return;
+    try { src.pre.disconnect(); } catch { }
+    try { src.nr?.disconnect(); } catch { }
+    try { src.voiceFx?.output?.disconnect(); } catch { }
+    let tail = src.pre;
+    if (src.nr) {
+      tail.connect(src.nr);
+      tail = src.nr;
+    }
+    if (src.voiceLevelOn) {
+      const fx = this._ensureVoiceFx(src);
+      tail.connect(fx.input);
+      tail = fx.output;
+    }
+    tail.connect(src.gain);
+  }
+
+  setVoiceLevel(id, on, { save = true } = {}) {
+    const en = !!on;
+    if (save) this._savePref(id, { voiceLevel: en });
+    const s = this.sources.get(id);
+    if (!s) return false;
+    s.voiceLevelOn = en;
+    this._rewireInputChain(s);
+    this.onChange?.(id, 'voice-level');
+    return true;
+  }
+
+  voiceLevelOf(id) {
+    const s = this.sources.get(id);
+    if (s) return !!s.voiceLevelOn;
+    return !!this.prefs.get(id)?.voiceLevel;
+  }
+
+  micPreLevelDb() {
+    const s = this.sources.get('host:mic');
+    if (!s?.preAnalyser) return { peak: -90, rms: -90 };
+    return this._db(s.preAnalyser);
+  }
+
   async _applyNoise(src) {
     if (src.nrOn && !src.nr) {
       const wasm = await this._loadNoise();
@@ -329,9 +432,8 @@ export class AudioMixer {
         channelCountMode: 'explicit',
         processorOptions: { wasm, amount: src.nrAmount, active: true },
       });
-      src.pre.disconnect();
-      src.pre.connect(node).connect(src.gain);
       src.nr = node;
+      this._rewireInputChain(src);
     }
     // depois de criado, ligar/desligar só muda a mistura (sem refazer o grafo e sem estalos)
     src.nr?.port.postMessage({ active: src.nrOn, amount: src.nrAmount });
@@ -358,16 +460,16 @@ export class AudioMixer {
     if (!s) return;
     try {
       s.input.disconnect();
-    } catch {}
-    for (const n of [s.pre, s.nr, s.gain, s.muteGain, s.toCue, s.analyser, s.pull, s.toProgram, s.toMonitor, s.toCaption, s.ifbSend, ...(s.sends?.values() || []), ...s.outs.values(), ...(s.ifbOuts?.values() || []), ...(s.ifbSendOuts?.values() || [])]) {
+    } catch { }
+    for (const n of [s.pre, s.nr, ...(s.voiceFx?.nodes || []), s.preAnalyser, s.gain, s.muteGain, s.toCue, s.analyser, s.pull, s.toProgram, s.toMonitor, s.toCaption, s.ifbSend, ...(s.sends?.values() || []), ...s.outs.values(), ...(s.ifbOuts?.values() || []), ...(s.ifbSendOuts?.values() || [])]) {
       try {
         n?.disconnect();
-      } catch {}
+      } catch { }
     }
     if (s.keepAlive) {
       try {
         s.keepAlive.pause();
-      } catch {}
+      } catch { }
       s.keepAlive.srcObject = null;
     }
     this.sources.delete(id);
@@ -406,13 +508,13 @@ export class AudioMixer {
       if (g) {
         try {
           g.disconnect();
-        } catch {}
+        } catch { }
         s.outs.delete(guestId);
       }
     }
     try {
       out.bus.disconnect();
-    } catch {}
+    } catch { }
     this.outputs.delete(guestId);
   }
 
@@ -439,11 +541,11 @@ export class AudioMixer {
 
   _connectIntercomHost(out, host) {
     if (!out || !host?.gain) return;
-    try { out.host?.disconnect(out.talk); } catch {}
+    try { out.host?.disconnect(out.talk); } catch { }
     try {
       host.gain.connect(out.talk);
       out.host = host.gain;
-    } catch {}
+    } catch { }
   }
 
   _wireIntercomHosts() {
@@ -495,7 +597,7 @@ export class AudioMixer {
     // Se o canal tem IFB manual ligado, o caminho normal do programa fica mudo
     // neste retorno; o áudio entra pelo envio pós-fader (sem duplicar).
     g.gain.value = src.ifbSendOn || src.ifbMuted ? 0 : 1;
-    try { src.toProgram.connect(g).connect(out.program); } catch {}
+    try { src.toProgram.connect(g).connect(out.program); } catch { }
     src.ifbOuts?.set(camKey, g);
     out.sends.set(src.id, g);
     if (src.id === 'host:mic') out.hostProgram = g;
@@ -507,7 +609,7 @@ export class AudioMixer {
     if (src.ifbSendOuts?.has(camKey)) return;
     const g = this.ctx.createGain();
     g.gain.value = 1;
-    try { src.ifbSend.connect(g).connect(out.bus); } catch {}
+    try { src.ifbSend.connect(g).connect(out.bus); } catch { }
     src.ifbSendOuts?.set(camKey, g);
   }
 
@@ -516,14 +618,14 @@ export class AudioMixer {
     if (!out) return;
     for (const src of this.sources.values()) {
       const g = src.ifbOuts?.get(camKey);
-      if (g) { try { g.disconnect(); } catch {} src.ifbOuts.delete(camKey); }
+      if (g) { try { g.disconnect(); } catch { } src.ifbOuts.delete(camKey); }
       const sg = src.ifbSendOuts?.get(camKey);
-      if (sg) { try { sg.disconnect(); } catch {} src.ifbSendOuts.delete(camKey); }
+      if (sg) { try { sg.disconnect(); } catch { } src.ifbSendOuts.delete(camKey); }
     }
-    try { out.host?.disconnect(out.talk); } catch {}
-    try { out.bus.disconnect(); } catch {}
-    try { out.talk.disconnect(); } catch {}
-    try { out.program.disconnect(); } catch {}
+    try { out.host?.disconnect(out.talk); } catch { }
+    try { out.bus.disconnect(); } catch { }
+    try { out.talk.disconnect(); } catch { }
+    try { out.program.disconnect(); } catch { }
     this.ifbOutputs.delete(camKey);
     this.onChange?.(null, 'ifb');
   }
@@ -536,11 +638,11 @@ export class AudioMixer {
     if (!s) return;
     const t = this.ctx.currentTime;
     const manual = !!s.ifbSendOn && !s.ifbMuted;
-    try { s.ifbSend?.gain.setTargetAtTime(manual ? 1 : 0, t, 0.015); } catch {}
+    try { s.ifbSend?.gain.setTargetAtTime(manual ? 1 : 0, t, 0.015); } catch { }
     // O caminho normal (programa) é cortado quando há envio manual ou mute do IFB.
     const base = s.ifbSendOn || s.ifbMuted ? 0 : 1;
     for (const g of s.ifbOuts?.values() || []) {
-      try { g.gain.setTargetAtTime(base, t, 0.015); } catch {}
+      try { g.gain.setTargetAtTime(base, t, 0.015); } catch { }
     }
   }
 
@@ -553,11 +655,11 @@ export class AudioMixer {
     if (!s) return { active: false, manual: false, program: false, inProgram: false, available: false, destinations, level };
     let basePath = false;
     for (const g of s.ifbOuts?.values() || []) if ((g.gain?.value || 0) > 0.001) basePath = true;
-    const inProgram = (s.toProgram?.gain?.value || 0) > 0.001;
-    const manual = !!s.ifbSendOn && !s.ifbMuted;
-    const available = destinations > 0 && level > 0.001;
-    const program = available && basePath && inProgram;
-    return { active: available && (manual || program), manual, program, inProgram, available, destinations, level };
+    const inProgram = (s.toProgram?.gain?.value || 0) > 0.001 && !s.muted;
+    const manual = !!s.ifbSendOn && !s.ifbMuted && (s.id === 'host:mic' || !s.muted);
+    const available = destinations > 0 && (level > 0.001 || manual);
+    const program = destinations > 0 && level > 0.001 && basePath && inProgram;
+    return { active: (manual && destinations > 0) || program, manual, program, inProgram, available, destinations, level };
   }
 
   ifbSummary() {
@@ -601,8 +703,11 @@ export class AudioMixer {
     if (!out) return false;
     const t = this.ctx.currentTime;
     out.talk.gain.setTargetAtTime(on ? 1 : 0, t, 0.015);
-    // programa e talk carregam o mesmo mic da direção: ao abrir o PTT, tira do programa
-    try { out.hostProgram?.gain.setTargetAtTime(on ? 0 : 1, t, 0.015); } catch {}
+    // programa e talk carregam o mesmo mic da direção: ao abrir o PTT, tira do programa;
+    // ao fechar, só devolve ao programa se não estiver em IFB manual ou mudo no IFB.
+    const host = this.sources.get('host:mic');
+    const restore = host && (host.ifbSendOn || host.ifbMuted) ? 0 : 1;
+    try { out.hostProgram?.gain.setTargetAtTime(on ? 0 : restore, t, 0.015); } catch { }
     return true;
   }
 
@@ -629,7 +734,8 @@ export class AudioMixer {
   }
 
   intercomTestTone(ms = 420) {
-    if (!this.intercomOutputs.size) return false;
+    const targets = [...this.intercomOutputs.values(), ...this.ifbOutputs.values()];
+    if (!targets.length) return false;
     const ctx = this.ctx;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -637,13 +743,13 @@ export class AudioMixer {
     osc.frequency.value = 880;
     gain.gain.value = 0.12;
     osc.connect(gain);
-    for (const out of this.intercomOutputs.values()) gain.connect(out.bus);
+    for (const out of targets) gain.connect(out.bus);
     const now = ctx.currentTime;
     gain.gain.setValueAtTime(0.12, now);
     gain.gain.setValueAtTime(0, now + ms / 1000);
     osc.start(now);
     osc.stop(now + ms / 1000 + 0.02);
-    osc.onended = () => { try { gain.disconnect(); } catch {} };
+    osc.onended = () => { try { gain.disconnect(); } catch { } };
     return true;
   }
 
@@ -662,10 +768,10 @@ export class AudioMixer {
   removeIntercomOutput(participantId) {
     const out = this.intercomOutputs.get(participantId);
     if (!out) return;
-    try { out.bus.disconnect(); } catch {}
-    try { out.talk.disconnect(); } catch {}
-    try { out.program.disconnect(); } catch {}
-    try { out.host?.disconnect(out.talk); } catch {}
+    try { out.bus.disconnect(); } catch { }
+    try { out.talk.disconnect(); } catch { }
+    try { out.program.disconnect(); } catch { }
+    try { out.host?.disconnect(out.talk); } catch { }
     this.intercomOutputs.delete(participantId);
   }
 
@@ -692,11 +798,9 @@ export class AudioMixer {
     const t = this.ctx.currentTime;
     const onProgram = program === null ? this.onStage.has(s.stageKey) : !!program;
     const onMonitor = monitor === null ? !!s.monitor : !!monitor;
-    s.toProgram.gain.setTargetAtTime(onProgram ? 1 : 0, t, 0.02);
-    s.toMonitor.gain.setTargetAtTime(onMonitor ? 1 : 0, t, 0.02);
-    // rotas de áudio avulsas precisam entrar no PGM já no primeiro quadro
-    s.toProgram.gain.value = onProgram ? 1 : 0;
-    s.toMonitor.gain.value = onMonitor ? 1 : 0;
+    // Rampa suave de ~35 ms evita estalo/pop ao alternar rota de áudio no ar.
+    this._ramp(s.toProgram.gain, onProgram ? 1 : 0, 35);
+    this._ramp(s.toMonitor.gain, onMonitor ? 1 : 0, 35);
     if (save) this._savePref(id, { route: s.route ? { ...s.route } : null });
     this._ccApply(s, t);
     this.onChange?.(id, 'route');
@@ -739,8 +843,8 @@ export class AudioMixer {
     const s = this.sources.get(id);
     if (!s) return;
     s.muted = muted;
-    // Mute separado do fader: Solo continua ouvindo o canal (pré-mute), como no vMix.
-    s.muteGain.gain.setTargetAtTime(muted ? 0 : 1, this.ctx.currentTime, 0.03);
+    // Mute separado do fader: rampa suave anti-estalo (~70 ms); Solo continua ouvindo pré-mute.
+    this._ramp(s.muteGain.gain, muted ? 0 : 1, 70);
     this.onMute?.(id, !!muted);
     this.onChange?.(id, 'mute');
   }
@@ -748,7 +852,7 @@ export class AudioMixer {
   // fader master do programa (antes do limitador), com mute/dim independentes
   _applyMaster() {
     const v = this.safeMuted || this.masterMuted ? 0 : this.master * (this.dim ? 0.2 : 1);
-    this.programBus.gain.setTargetAtTime(v, this.ctx.currentTime, 0.03);
+    this._ramp(this.programBus.gain, v, 70);
     this._applyBusGates();
   }
   // Só os buses usados por um grupo de transmissão/gravação entram no gate de Mudo/Cena segura.
@@ -761,7 +865,7 @@ export class AudioMixer {
     for (const [id, bus] of this.buses) {
       if (!bus?.gate) continue;
       const cut = this.outputBusIds.has(id) && (this.safeMuted || this.masterMuted);
-      bus.gate.gain.setTargetAtTime(cut ? 0 : 1, this.ctx.currentTime, 0.03);
+      this._ramp(bus.gate.gain, cut ? 0 : 1, 70);
     }
   }
   setMaster(v) {
@@ -904,8 +1008,8 @@ export class AudioMixer {
         release: () => {
           if (released) return;
           released = true;
-          try { node.disconnect(dest); } catch {}
-          try { dest.stream.getTracks().forEach((t) => t.stop()); } catch {}
+          try { node.disconnect(dest); } catch { }
+          try { dest.stream.getTracks().forEach((t) => t.stop()); } catch { }
         },
       };
     } catch {
@@ -938,7 +1042,7 @@ export class AudioMixer {
     if (!bus) return false;
     bus.deviceId = deviceId || '';
     if (!deviceId) {
-      try { bus.el?.pause(); } catch {}
+      try { bus.el?.pause(); } catch { }
       return true;
     }
     if (!bus.el) {
@@ -960,7 +1064,7 @@ export class AudioMixer {
   async setMasterDevice(deviceId) {
     this.masterDeviceId = deviceId || '';
     if (!deviceId) {
-      try { this.masterEl?.pause(); } catch {}
+      try { this.masterEl?.pause(); } catch { }
       return true;
     }
     if (!this.masterEl) {

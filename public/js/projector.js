@@ -7,13 +7,14 @@ const $ = (s) => document.querySelector(s);
 const params = new URLSearchParams(location.search);
 const rawSrc = params.get('src') || 'pgm';
 const isSource = rawSrc.startsWith('src:');
-const src = ['pgm', 'vpgm', 'pvw'].includes(rawSrc) || isSource ? rawSrc : 'pgm';
+const isScene = rawSrc.startsWith('scene:');
+const src = ['pgm', 'vpgm', 'pvw'].includes(rawSrc) || isSource || isScene ? rawSrc : 'pgm';
 const LABEL = { pgm: 'PGM', vpgm: 'VERTICAL', pvw: 'PRÉVIA' };
 const PREF = `castdeck.projector.${src}`;
 const video = $('#pj-video');
 let curV = null;
 let curA = null;
-let curLabel = LABEL[src] || 'FONTE';
+let curLabel = LABEL[src] || (isScene ? 'CENA' : 'FONTE');
 const prefs = (() => {
   try {
     return JSON.parse(localStorage.getItem(PREF) || '{}');
@@ -29,12 +30,13 @@ const savePrefs = () => {
 
 function syncTag(label = curLabel) {
   curLabel = label || curLabel;
-  document.title = `Projetor ${isSource ? '· ' + curLabel : curLabel} — CastDeck`;
+  document.title = `Projetor ${isSource || isScene ? '· ' + curLabel : curLabel} — CastDeck`;
   const tag = $('#pj-tag');
   tag.textContent = curLabel;
   tag.classList.toggle('pvw', src === 'pvw');
   tag.classList.toggle('v', src === 'vpgm');
   tag.classList.toggle('src', isSource);
+  tag.classList.toggle('scene', isScene);
 }
 syncTag();
 
@@ -65,7 +67,7 @@ function poll() {
   } catch {}
   const v = t?.v && t.v.readyState === 'live' ? t.v : null;
   const a = t?.a && t.a.readyState === 'live' ? t.a : null;
-  if (isSource && t?.label && t.label !== curLabel) syncTag(t.label);
+  if ((isSource || isScene) && t?.label && t.label !== curLabel) syncTag(t.label);
   if (!v) {
     if (curV) video.srcObject = null;
     curV = curA = null;
@@ -73,9 +75,11 @@ function poll() {
       'Sem sinal',
       src === 'pvw'
         ? 'Ligue a mesa de corte no estúdio para ver a prévia.'
-        : isSource
-          ? 'Esta fonte está com a câmera desligada ou sem sinal no momento.'
-          : 'Aguardando o estúdio…',
+        : isScene
+          ? 'Esta cena foi removida ou não tem sinal disponível no momento.'
+          : isSource
+            ? 'Esta fonte está com a câmera desligada ou sem sinal no momento.'
+            : 'Aguardando o estúdio…',
     );
   }
   if (v !== curV || a !== curA) {

@@ -9,9 +9,12 @@
 // - A escolha da tela usa a Window Management API (getScreenDetails). Com a permissão "Gerenciar janelas",
 //   o Chromium abre o pop-up direto em tela cheia na tela pedida (recurso "popup,fullscreen" + left/top).
 //   Sem a permissão (ou em outro navegador) abre numa janela comum: arrastar para a TV e dar duplo clique.
-export function createProjectors({ S, getStreams, getMixer, getVfx, $, esc, toast, modal, icons }) {
+import { PreviewView } from './compositor.js';
+
+export function createProjectors({ S, getStreams, getMixer, getVfx, getComp, getProductionScenes, $, esc, toast, modal, icons }) {
   const open = new Map(); // janela do projetor -> { src, seen }
   const sourceCanvases = new Map(); // id da fonte -> { canvas, ctx, stream, track, timer, lastSeen }
+  const sceneCanvases = new Map(); // id da cena -> { canvas, view, stream, track, timer, lastSeen, sig }
   const LABEL = { pgm: 'Programa (PGM)', vpgm: 'Vertical 9:16', pvw: 'Prévia da mesa (PVW)' };
   const KIND_LABEL = {
     camera: 'Câmera',
@@ -24,6 +27,11 @@ export function createProjectors({ S, getStreams, getMixer, getVfx, $, esc, toas
 
   function labelOf(src) {
     if (LABEL[src]) return LABEL[src];
+    if (String(src).startsWith('scene:')) {
+      const id = src.slice(6);
+      const sc = getProductionScenes?.()?.list?.()?.find((x) => x.id === id);
+      return sc ? `Cena · ${sc.name}` : 'Cena';
+    }
     if (String(src).startsWith('src:')) {
       const id = src.slice(4);
       const s = S.sources.get(id);
@@ -134,6 +142,80 @@ export function createProjectors({ S, getStreams, getMixer, getVfx, $, esc, toas
     return { v, a, label: s.label || id };
   }
 
+  // cena de produção: renderizada sob demanda num canvas auxiliar com PreviewView (mesmo motor da Prévia/miniaturas).
+  // Encerra o loop e a trilha assim que nenhum projetor estiver exibindo essa cena.
+  function sceneTracks(sceneId) {
+    const ps = getProductionScenes?.();
+    const comp = getComp?.();
+    const payload = ps?.getPayloadById?.(sceneId);
+    if (!payload || !comp) return null;
+    const p = S.system?.presets?.[S.preset] || { width: 1280, height: 720 };
+    const w = Math.min(1920, Math.max(640, Number(p.width) || 1280));
+    const h = Math.min(1080, Math.max(360, Number(p.height) || 720));
+    const toData = (pl) => ({
+      take: null,
+      stage: pl.stage || [],
+      layout: pl.layout || null,
+      solo: pl.solo !== undefined ? pl.solo : null,
+      freeScene: !!pl.freeScene,
+      sceneSlots: pl.sceneSlots || [],
+      sceneIds: pl.sceneIds || [],
+      sceneKeys: pl.sceneKeys || [],
+      sceneBg: pl.sceneBg !== undefined ? pl.sceneBg : null,
+      noShadowIds: pl.noShadowIds || [],
+    });
+    const makeSig = (pl) => JSON.stringify({
+      l: pl.layout,
+      f: pl.freeScene,
+      st: pl.stage,
+      ids: pl.sceneIds,
+      sl: (pl.sceneSlots || []).map((s) => [+s.x.toFixed(3), +s.y.toFixed(3), +s.w.toFixed(3), +s.h.toFixed(3), s.shape || null, s.crop ? [s.crop.l, s.crop.r, s.crop.t, s.crop.b] : null]),
+      k: pl.sceneKeys,
+      so: pl.solo,
+      bg: pl.sceneBg || null,
+      noSh: pl.noShadowIds || [],
+    });
+    let entry = sceneCanvases.get(sceneId);
+    if (!entry || entry.track?.readyState !== 'live') {
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const view = new PreviewView(comp, canvas, { width: w, height: h, fps: 30 });
+      const stream = canvas.captureStream(30);
+      const track = stream.getVideoTracks()[0] || null;
+      entry = { canvas, view, stream, track, timer: 0, lastSeen: Date.now(), sig: '' };
+      const paint = () => {
+        const key = 'scene:' + sceneId;
+        const curPl = getProductionScenes?.()?.getPayloadById?.(sceneId);
+        if (!curPl || (!active(key) && Date.now() - entry.lastSeen > 3500)) {
+          clearInterval(entry.timer);
+          try { entry.track?.stop(); } catch {}
+          if (sceneCanvases.get(sceneId) === entry) sceneCanvases.delete(sceneId);
+          return;
+        }
+        const sig = makeSig(curPl);
+        if (sig !== entry.sig) {
+          entry.sig = sig;
+          entry.view.set(toData(curPl));
+        }
+        entry.view.render();
+      };
+      entry.timer = setInterval(paint, Math.round(1000 / 30));
+      sceneCanvases.set(sceneId, entry);
+      paint();
+    } else {
+      if (entry.canvas.width !== w || entry.canvas.height !== h) {
+        entry.canvas.width = w;
+        entry.canvas.height = h;
+        entry.view.W = w;
+        entry.view.H = h;
+        entry.sig = '';
+      }
+      entry.lastSeen = Date.now();
+    }
+    return { v: entry.track, a: getMixer()?.programTrack || null, label: payload.name || 'Cena' };
+  }
+
   window.__castdeckProjector = {
     get(src) {
       const { programStream, vStream } = getStreams();
@@ -141,6 +223,7 @@ export function createProjectors({ S, getStreams, getMixer, getVfx, $, esc, toas
       if (src === 'pgm') return { v: programStream?.getVideoTracks()[0] || null, a };
       if (src === 'vpgm') return { v: vStream?.getVideoTracks()[0] || null, a };
       if (src === 'pvw') return { v: previewTrack(), a: null };
+      if (String(src).startsWith('scene:')) return sceneTracks(src.slice(6));
       if (String(src).startsWith('src:')) return sourceTracks(src.slice(4));
       return null;
     },
@@ -200,6 +283,15 @@ export function createProjectors({ S, getStreams, getMixer, getVfx, $, esc, toas
     let details = null;
     let perm = 'none';
     let loading = true; // enquanto o navegador pergunta a permissão "Gerenciar janelas"
+    const scenesList = getProductionScenes?.()?.list?.() || [];
+    const sceneBtns = scenesList.length
+      ? scenesList
+          .map((sc) => {
+            const tag = sc.id === S.programSceneId && S.take === null ? 'NO AR' : sc.id === S.previewSceneId && S.pvwMode === 'scene' ? 'PRÉVIA' : sc.isStage ? 'PALCO' : 'Cena';
+            return `<button type="button" class="pj-src-btn" data-src="scene:${esc(sc.id)}" title="Projetar cena ${esc(sc.name)}"><small>${esc(tag)}</small><span>${esc(sc.name)}</span></button>`;
+          })
+          .join('')
+      : '<span class="hint">Nenhuma cena cadastrada ainda.</span>';
     const sourcesList = [...S.sources.values()];
     const srcBtns = sourcesList.length
       ? sourcesList
@@ -211,11 +303,13 @@ export function createProjectors({ S, getStreams, getMixer, getVfx, $, esc, toas
       : '<span class="hint">Nenhuma fonte conectada no momento.</span>';
     await modal(
       `<h3>Projetor · tela, TV ou HDMI</h3>
-      <p class="sub">Mostra o programa ou qualquer fonte isolada em tela cheia em outro monitor, sem tirar nada do estúdio (como o projetor do OBS).</p>
+      <p class="sub">Mostra o programa, uma cena ou qualquer fonte isolada em tela cheia em outro monitor, sem tirar nada do estúdio (como o projetor do OBS).</p>
       <div class="pj-label">Saída do estúdio</div>
       <div class="seg pj-seg" id="pj-src">
         <button data-src="pgm">Programa</button><button data-src="vpgm">Vertical 9:16</button><button data-src="pvw">Prévia (mesa)</button>
       </div>
+      <div class="pj-label">Ou projetar uma cena</div>
+      <div class="pj-sources" id="pj-scenes">${sceneBtns}</div>
       <div class="pj-label">Ou projetar uma fonte isolada</div>
       <div class="pj-sources" id="pj-sources">${srcBtns}</div>
       <div class="pj-label">Onde mostrar</div>

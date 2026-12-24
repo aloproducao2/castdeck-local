@@ -332,6 +332,7 @@ export function createAudioPanel({
                 <input type="checkbox" data-nr ${s?.nrOn ? 'checked' : ''} ${s && !isAmbient ? '' : 'disabled'}>
                 <span class="sw"></span><span class="ch-nr-full">Redução de ruído</span><span class="ch-nr-short" aria-hidden="true">NR</span>
               </label>
+              ${['MIC', 'CONV', 'CO-HOST', 'CAM', 'ENTRADA', 'USB'].includes(r.tag) ? `<button type="button" class="ch-vl ${mixer.voiceLevelOf?.(r.id) ? 'on' : ''}" data-vl ${s ? '' : 'disabled'} aria-pressed="${!!mixer.voiceLevelOf?.(r.id)}" title="Nivelar voz (1 clique): corta graves (85 Hz) + presença + compressor suave + limitador −1 dBFS">✨ Nivelar</button>` : ''}
               ${
                 isScreen && !hasSound
                   ? `<div class="ch-audio-prompt" style="margin-top:8px;padding:8px 10px;background:rgba(255,255,255,0.03);border:1px dashed var(--line-strong);border-radius:6px;font-size:11.5px">
@@ -636,6 +637,16 @@ export function createAudioPanel({
         amt.oninput = () => {
           $('.nrv', ch).textContent = amt.value + '%';
           mixer.setNoise(id, { amount: amt.value / 100 });
+        };
+      }
+      const vlBtn = $('[data-vl]', ch);
+      if (vlBtn && s) {
+        vlBtn.onclick = () => {
+          const next = !mixer.voiceLevelOf?.(id);
+          mixer.setVoiceLevel?.(id, next);
+          vlBtn.classList.toggle('on', next);
+          vlBtn.setAttribute('aria-pressed', String(next));
+          toast?.(next ? 'Nivelar voz ativado (passa-altas + compressor + limitador −1 dB).' : 'Nivelar voz desativado.', 'ok');
         };
       }
     }

@@ -484,6 +484,12 @@ select.input { appearance: none; cursor: pointer; background-image: linear-gradi
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55);
   pointer-events: none;
 }
+.guest .program .g-pgm-tally.is-live { background: #ef4444; border-color: rgba(254, 202, 202, 0.55); }
+.guest .program .g-pgm-tally.is-stage { background: #dc2626; border-color: rgba(254, 202, 202, 0.4); }
+.guest .program .g-pgm-tally.is-pvw { background: #10b981; border-color: rgba(167, 243, 208, 0.55); color: #052e16; }
+.guest .program .g-pgm-tally.is-back { background: rgba(30, 41, 59, 0.9); border-color: rgba(148, 163, 184, 0.35); color: #e2e8f0; }
+.guest .selfview.preview { border-color: #10b981; box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.45); }
+#g-call-dir.on { background: rgba(245, 158, 11, 0.25); color: #fbbf24; }
 
 /* Seletor de arquivos invisÃ­vel, mas CLICÃVEL.
  * O WebKit (Safari, inclusive no macOS) recusa abrir o seletor quando o <input type=file> estÃ¡ com

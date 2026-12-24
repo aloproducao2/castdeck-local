@@ -7,12 +7,16 @@ export function createIfb({ S, studioId, api, getMixer, toast }) {
   let stopped = false;
   let muted = false;
   let pollT = null;
+  let workletReady = null;
+  let workletCtx = null;
 
   const closeSession = (camKey) => {
     const s = sessions.get(camKey);
     if (!s) return;
     sessions.delete(camKey);
     clearTimeout(s.retry);
+    clearInterval(s.pingT);
+    s.pingT = null;
     stopTap(s);
     try { s.ws?.close(); } catch {}
   };
@@ -63,7 +67,14 @@ export function createIfb({ S, studioId, api, getMixer, toast }) {
     const mixer = getMixer?.();
     if (!mixer || !mixer.ctx) throw new Error('Mixer ainda não está pronto.');
     await mixer.resume();
-    await mixer.ctx.audioWorklet.addModule('/js/studio/ifb-worklet.js');
+    if (!workletReady || workletCtx !== mixer.ctx) {
+      workletCtx = mixer.ctx;
+      workletReady = mixer.ctx.audioWorklet.addModule('/js/studio/ifb-worklet.js').catch((err) => {
+        workletReady = null;
+        throw err;
+      });
+    }
+    await workletReady;
     const track = mixer.addIfbOutput(camKey);
     if (!track) throw new Error('Não foi possível criar o mix de IFB da câmera.');
     mixer.setIfbLevel(S.intercom?.ifbLevel ?? 0.18);

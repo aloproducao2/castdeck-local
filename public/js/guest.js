@@ -70,11 +70,11 @@ async function keepAwake() {
   awakeWanted = true;
   try {
     wake = (await navigator.wakeLock?.request('screen')) || null;
-  } catch {}
+  } catch { }
 }
 function releaseAwake() {
   awakeWanted = false;
-  wake?.release().catch(() => {});
+  wake?.release().catch(() => { });
   wake = null;
 }
 document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && awakeWanted && keepAwake());
@@ -115,7 +115,7 @@ async function boot() {
       const m = await res.media;
       cam = cam || m?.camStream || null;
       mic = mic || m?.micStream || null;
-    } catch {}
+    } catch { }
   }
   Object.assign(G, { cam, mic, camOn: res.camOn, micOn: res.micOn, name: res.name });
   G.local = new MediaStream([...(G.cam?.getVideoTracks() || []), ...(G.mic?.getAudioTracks() || [])]);
@@ -168,6 +168,7 @@ function build() {
       <button class="ctrl" id="g-share" title="Compartilhar tela, aba ou vídeo com o host" aria-haspopup="menu"><span class="ctrl-ico">${icons.screen}</span><span>Compartilhar</span></button>
       <button class="ctrl" id="g-dev" title="Trocar câmera ou microfone"><span class="ctrl-ico">${ICO.dev}</span><span>Dispositivos</span></button>
       <button class="ctrl" id="g-chat"><span class="ctrl-ico">${icons.chat}</span><span>Chat</span></button>
+      <button class="ctrl" id="g-call-dir" title="Chamar o diretor discretamente sem interromper o programa"><span class="ctrl-ico">✋</span><span>Diretor</span></button>
       <button class="ctrl" id="g-prod" hidden title="Painel de co-host"><span class="ctrl-ico">${ICO.star}</span><span>Produção</span></button>
       <i class="ctrl-sep"></i>
       <button class="ctrl danger" id="g-leave"><span class="ctrl-ico">${icons.leave}</span><span>Sair</span></button>
@@ -296,6 +297,19 @@ function build() {
     if (side.classList.contains('open') && G.panel === 'chat') return closeSide();
     openSide('chat');
   };
+  let callDirCooldown = 0;
+  const callDirBtn = $('#g-call-dir');
+  if (callDirBtn) {
+    callDirBtn.onclick = () => {
+      const now = Date.now();
+      if (now < callDirCooldown) return toast('Aguarde alguns segundos antes de chamar novamente.');
+      callDirCooldown = now + 10_000;
+      try { sig?.send({ type: 'chat', text: '🔔 [Chamando o diretor]' }); } catch { }
+      callDirBtn.classList.add('on');
+      setTimeout(() => callDirBtn.classList.remove('on'), 4000);
+      toast('Aviso enviado ao diretor!', 'ok');
+    };
+  }
   $('#g-chat-close').onclick = closeSide;
   initProd();
   $('#g-mic').onclick = () => setMic(!G.micOn);
@@ -418,7 +432,7 @@ function startMeter() {
     let loud = 0;
     let lastWarn = 0;
     const iv = setInterval(() => {
-      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+      if (ctx.state === 'suspended') ctx.resume().catch(() => { });
       an.getByteTimeDomainData(buf);
       let sum = 0;
       for (const v of buf) sum += ((v - 128) / 128) ** 2;
@@ -447,9 +461,9 @@ function stopMeter() {
   clearInterval(meter.iv);
   try {
     meter.node.disconnect();
-  } catch {}
+  } catch { }
   meter.probe.stop();
-  meter.ctx.close?.().catch(() => {});
+  meter.ctx.close?.().catch(() => { });
   meter = null;
 }
 
@@ -486,7 +500,7 @@ async function swapTrack(kind, newTrack) {
     const sv = $('#g-self');
     if (sv) {
       sv.srcObject = G.cam;
-      sv.play?.().catch(() => {});
+      sv.play?.().catch(() => { });
     }
   } else {
     newTrack.enabled = G.micOn;
@@ -519,7 +533,7 @@ async function switchGuestCamera(targetDeviceId, { flip = false } = {}) {
         prevTrack?.stop();
         try {
           s = await getCamera(undefined, quality, { facingMode: nextFacing });
-        } catch {}
+        } catch { }
         const gotId = s?.getVideoTracks?.()[0]?.getSettings?.().deviceId || '';
         if ((!s || (prevId && gotId === prevId)) && nextInList && nextInList !== prevId) {
           s?.getTracks?.().forEach((t) => t.stop());
@@ -557,7 +571,7 @@ async function switchGuestCamera(targetDeviceId, { flip = false } = {}) {
     if (seq === camSwitchSeq && prevTrack) {
       const rec = await getCamera(prevId || undefined, quality).catch(() => getCamera(undefined, '720').catch(() => null));
       const recTrack = rec?.getVideoTracks?.()[0];
-      if (recTrack) await swapTrack('video', recTrack).catch(() => {});
+      if (recTrack) await swapTrack('video', recTrack).catch(() => { });
     }
     throw err;
   }
@@ -583,7 +597,7 @@ async function switchGuestMic(targetDeviceId) {
     if (prevTrack) {
       const rec = await getMic(prevId || undefined).catch(() => null);
       const recTrack = rec?.getAudioTracks?.()[0];
-      if (recTrack) await swapTrack('audio', recTrack).catch(() => {});
+      if (recTrack) await swapTrack('audio', recTrack).catch(() => { });
     }
     throw err;
   }
@@ -605,14 +619,46 @@ async function openDevices() {
         <div class="sub">Troque durante a chamada, sem sair do estúdio.</div>
         <label class="field"><span>Câmera</span><div class="row" style="gap:8px;align-items:center"><select class="input" id="dev-cam" style="flex:1;min-width:0">${opts(cams, cur.cam, 'Câmera')}</select><button class="btn sm" id="dev-flip" type="button" title="Alternar entre as câmeras disponíveis"${showFlip ? '' : ' hidden'}>${icons.flip} Virar</button></div></label>
         <label class="field"><span>Microfone</span><select class="input" id="dev-mic">${opts(mics, cur.mic, 'Microfone')}</select></label>
+        <div class="row" style="gap:8px;align-items:center;margin:8px 0">
+          <button class="btn sm" id="dev-hear-self" type="button">🎧 Ouvir minha voz (teste)</button>
+          <small class="hint" id="dev-hear-hint" style="margin:0">Use fone para testar sem microfonia.</small>
+        </div>
         <div class="hint" id="dev-err" style="color:hsl(354 90% 72%)"></div>
         <div class="modal-actions"><button class="btn primary" id="dev-close">Fechar</button></div>
       </div>
     </div>`);
   document.body.append(el);
-  const close = () => el.remove();
+  let selfLoop = null;
+  const stopSelfLoop = () => {
+    if (!selfLoop) return;
+    try { selfLoop.src.disconnect(); selfLoop.ctx.close(); } catch { }
+    selfLoop = null;
+  };
+  const close = () => { stopSelfLoop(); el.remove(); };
   $('#dev-close', el).onclick = close;
   el.addEventListener('pointerdown', (e) => e.target === el && close());
+  const hearBtn = $('#dev-hear-self', el);
+  if (hearBtn) {
+    hearBtn.onclick = () => {
+      if (selfLoop) {
+        stopSelfLoop();
+        hearBtn.textContent = '🎧 Ouvir minha voz (teste)';
+        hearBtn.classList.remove('primary');
+        return;
+      }
+      if (!G.mic || !G.mic.getAudioTracks().length) return toast('Microfone ainda não está ativo.', 'warn');
+      try {
+        const ctx = new AudioContext();
+        const src = ctx.createMediaStreamSource(G.mic);
+        src.connect(ctx.destination);
+        selfLoop = { ctx, src };
+        hearBtn.textContent = '⏹ Parar teste de voz';
+        hearBtn.classList.add('primary');
+      } catch (e) {
+        toast('Erro no teste de voz: ' + e.message, 'err');
+      }
+    };
+  }
   const err = $('#dev-err', el);
   const camSel = $('#dev-cam', el);
   const micSel = $('#dev-mic', el);
@@ -668,7 +714,7 @@ async function openDevices() {
 
 function capsSnapshot() {
   let c = {};
-  try { c = G.cam?.getVideoTracks?.()[0]?.getCapabilities?.() || {}; } catch {}
+  try { c = G.cam?.getVideoTracks?.()[0]?.getCapabilities?.() || {}; } catch { }
   const out = {};
   for (const k of REMOTE_CTL) {
     const v = c[k];
@@ -709,7 +755,7 @@ async function applyGuestCameraControl(data = {}) {
       p.exposureCompensation = Math.max(caps.exposureCompensation.min, Math.min(caps.exposureCompensation.max, 0));
     }
     if (caps.torch === true) p.torch = false;
-    if (Object.keys(p).length) await track.applyConstraints({ advanced: [p] }).catch(() => {});
+    if (Object.keys(p).length) await track.applyConstraints({ advanced: [p] }).catch(() => { });
     pushState();
     return;
   }
@@ -729,7 +775,7 @@ async function applyGuestCameraControl(data = {}) {
   }
   if (!Object.keys(patch).length) return;
   Object.assign(G.ctl, patch);
-  await track.applyConstraints({ advanced: [patch] }).catch(() => {});
+  await track.applyConstraints({ advanced: [patch] }).catch(() => { });
   pushState();
 }
 
@@ -987,15 +1033,15 @@ function renderProd() {
     $('#cp-sources'),
     order.length
       ? order
-          .map((it) => {
-            const on = stage.includes(it.id);
-            const solo = st.solo === it.id;
-            const mine = it.ownerId === G.myId;
-            const [kindLbl, kindIco] = KIND[it.kind] || ['Fonte', icons.display];
-            const micOff = it.kind === 'camera' && it.micOn === false;
-            const canMic = it.kind === 'camera' && it.ownerId !== 'host' && !mine;
-            const id = esc(it.id);
-            return `<div class="ch-src ${on ? 'on' : ''} ${solo ? 'solo' : ''}">
+        .map((it) => {
+          const on = stage.includes(it.id);
+          const solo = st.solo === it.id;
+          const mine = it.ownerId === G.myId;
+          const [kindLbl, kindIco] = KIND[it.kind] || ['Fonte', icons.display];
+          const micOff = it.kind === 'camera' && it.micOn === false;
+          const canMic = it.kind === 'camera' && it.ownerId !== 'host' && !mine;
+          const id = esc(it.id);
+          return `<div class="ch-src ${on ? 'on' : ''} ${solo ? 'solo' : ''}">
               <span class="ch-ico">${kindIco}${on ? `<b>${stage.indexOf(it.id) + 1}</b>` : ''}</span>
               <span class="ch-meta"><b>${esc(it.label || kindLbl)}</b><small>${mine ? '<em>Você</em>' : ''}<span>${kindLbl}</span>${solo ? '<em>Solo</em>' : ''}</small></span>
               ${micOff ? `<i class="cp-flag" title="Microfone desligado">${icons.micOff}</i>` : ''}${it.camOff ? `<i class="cp-flag" title="Câmera desligada">${icons.camOff}</i>` : ''}
@@ -1005,8 +1051,8 @@ function renderProd() {
                 <button class="btn sm ch-stage ${on ? 'primary' : ''}" data-op="stage" data-id="${id}" data-on="${on ? 0 : 1}" title="${on ? 'Tirar do palco' : 'Colocar no palco'}">${on ? 'No palco' : 'Palco'}</button>
               </span>
             </div>`;
-          })
-          .join('')
+        })
+        .join('')
       : '<div class="cp-empty">Nenhuma fonte no estúdio ainda.</div>',
   );
   const bns = st.banners || [];
@@ -1014,11 +1060,11 @@ function renderProd() {
     $('#cp-banners'),
     bns.length
       ? bns
-          .map((bn) => {
-            const act = st.activeBanner === bn.id;
-            return `<button class="cp-bn ${act ? 'on' : ''}" data-op="banner" data-id="${esc(bn.id)}" title="${act ? 'Tirar do ar' : 'Mostrar no ar'}"><span class="cp-bn-txt"><b>${esc(bn.title || '(sem título)')}</b>${bn.subtitle ? `<small>${esc(bn.subtitle)}</small>` : ''}</span><span class="cp-bn-tag">${act ? 'NO AR' : 'Mostrar'}</span></button>`;
-          })
-          .join('')
+        .map((bn) => {
+          const act = st.activeBanner === bn.id;
+          return `<button class="cp-bn ${act ? 'on' : ''}" data-op="banner" data-id="${esc(bn.id)}" title="${act ? 'Tirar do ar' : 'Mostrar no ar'}"><span class="cp-bn-txt"><b>${esc(bn.title || '(sem título)')}</b>${bn.subtitle ? `<small>${esc(bn.subtitle)}</small>` : ''}</span><span class="cp-bn-tag">${act ? 'NO AR' : 'Mostrar'}</span></button>`;
+        })
+        .join('')
       : '<div class="cp-empty">O host ainda não salvou banners. Use o banner rápido acima.</div>',
   );
   const msgs = st.messages || [];
@@ -1026,12 +1072,12 @@ function renderProd() {
     $('#cp-messages'),
     msgs.length
       ? msgs
-          .map((m) => {
-            const src = m.source === 'whatsapp' ? 'WhatsApp' : 'Público';
-            const body = m.text || (m.audio ? `Áudio${m.duration ? ` ${Math.round(m.duration)}s` : ''}` : 'Mensagem');
-            return `<button class="cp-msg ${m.air ? 'on' : ''}" data-op="message" data-id="${esc(m.id)}" title="${m.air ? 'Tirar do ar' : 'Mostrar no ar'}"><span class="cp-msg-txt"><b>${m.air ? '<i>NO AR</i> ' : ''}${esc(src)} · ${esc(m.name || '')}</b><small>${esc(body)}</small></span><span class="cp-msg-tag">${m.air ? 'Tirar' : 'No ar'}</span></button>`;
-          })
-          .join('')
+        .map((m) => {
+          const src = m.source === 'whatsapp' ? 'WhatsApp' : 'Público';
+          const body = m.text || (m.audio ? `Áudio${m.duration ? ` ${Math.round(m.duration)}s` : ''}` : 'Mensagem');
+          return `<button class="cp-msg ${m.air ? 'on' : ''}" data-op="message" data-id="${esc(m.id)}" title="${m.air ? 'Tirar do ar' : 'Mostrar no ar'}"><span class="cp-msg-txt"><b>${m.air ? '<i>NO AR</i> ' : ''}${esc(src)} · ${esc(m.name || '')}</b><small>${esc(body)}</small></span><span class="cp-msg-tag">${m.air ? 'Tirar' : 'No ar'}</span></button>`;
+        })
+        .join('')
       : '<div class="cp-empty">Nenhuma mensagem recebida ainda.</div>',
   );
   // Replay instantâneo do co-host (gatilhos, pausa, AO VIVO e velocidade)
@@ -1152,10 +1198,10 @@ function createPeer(hostId) {
     if (stream && v.srcObject !== stream) {
       v.srcObject = stream;
       v.playsInline = true;
-      v.play().catch(() => {});
+      v.play().catch(() => { });
       // Se a conexão oscilar e o vídeo pausar/travar, força a retomada imediata
-      v.onpause = () => { if (!v.ended && v.srcObject) v.play().catch(() => {}); };
-      v.onstalled = () => { if (!v.ended && v.srcObject) v.play().catch(() => {}); };
+      v.onpause = () => { if (!v.ended && v.srcObject) v.play().catch(() => { }); };
+      v.onstalled = () => { if (!v.ended && v.srcObject) v.play().catch(() => { }); };
     }
     $('#g-wait').hidden = true;
   });
@@ -1241,9 +1287,9 @@ function applyCallQuality(profile) {
   for (const s of senders) {
     if (G.callQuality !== 'auto') {
       preferCodec(s.transceiver, G.callQuality);
-      G.peer.setMaxBitrate(s, sendBps, { degradationPreference: q.degradation }).catch(() => {});
+      G.peer.setMaxBitrate(s, sendBps, { degradationPreference: q.degradation }).catch(() => { });
     } else {
-      G.peer.setMaxBitrate(s, sendBps).catch(() => {});
+      G.peer.setMaxBitrate(s, sendBps).catch(() => { });
     }
   }
 }
@@ -1255,9 +1301,9 @@ function applyCallQualityToPeer() {
   for (const s of senders) {
     if (G.callQuality !== 'auto') {
       preferCodec(s.transceiver, G.callQuality);
-      G.peer.setMaxBitrate(s, Math.max(sendBps, q.start), { degradationPreference: q.degradation }).catch(() => {});
+      G.peer.setMaxBitrate(s, Math.max(sendBps, q.start), { degradationPreference: q.degradation }).catch(() => { });
     } else {
-      G.peer.setMaxBitrate(s, sendBps).catch(() => {});
+      G.peer.setMaxBitrate(s, sendBps).catch(() => { });
     }
   }
 }
@@ -1298,9 +1344,9 @@ function pickScreenSenders(stream) {
   for (const s of senders) {
     if (G.callQuality !== 'auto') {
       preferCodec(s.transceiver, G.callQuality);
-      if (s.track?.kind === 'video') G.peer.setMaxBitrate(s, Math.max(sendBps, q.start), { degradationPreference: q.degradation }).catch(() => {});
+      if (s.track?.kind === 'video') G.peer.setMaxBitrate(s, Math.max(sendBps, q.start), { degradationPreference: q.degradation }).catch(() => { });
     } else if (s.track?.kind === 'video') {
-      G.peer.setMaxBitrate(s, sendBps).catch(() => {});
+      G.peer.setMaxBitrate(s, sendBps).catch(() => { });
     }
   }
   return senders;
@@ -1337,7 +1383,7 @@ async function startScreen(mode = 'screen', file = null) {
       if (!G.peer || G.peer.pc.getSenders().some((x) => x.track === e.track)) return;
       try {
         G.screenSenders.push(G.peer.pc.addTrack(e.track, s));
-      } catch {}
+      } catch { }
     };
     toast(mode === 'file' ? `Enviando “${label}” ao host.` : mode === 'tab' ? 'Compartilhando a aba com o host (marque “Compartilhar áudio da aba”).' : 'Compartilhando sua tela com o host.', 'ok');
   } catch (e) {
@@ -1351,7 +1397,7 @@ function stopScreen() {
   for (const s of G.screenSenders) {
     try {
       G.peer?.pc.removeTrack(s);
-    } catch {}
+    } catch { }
   }
   G.screenSenders = [];
   G.screen.getTracks().forEach((t) => t.stop());
@@ -1397,6 +1443,7 @@ function renderStatus() {
   const st = $('#g-status');
   if (!st) return;
   const onStage = G.studioState.onStage?.includes(G.myId);
+  const inPreview = !onStage && G.studioState.preview?.includes?.(G.myId);
   const live = G.studioState.live;
   const [cls, title, sub] = !G.peer
     ? ['wait', 'Aguardando o host', 'Você entra assim que o estúdio abrir.']
@@ -1404,14 +1451,21 @@ function renderStatus() {
       ? live
         ? ['live onstage', 'Você está AO VIVO', 'O público está vendo e ouvindo você no programa.']
         : ['onstage', 'Você está no palco', 'O host colocou você no programa; a transmissão ainda não começou.']
-      : ['backstage', 'Você está nos bastidores', 'O host pode te ouvir e você vê o programa; o público ainda não te vê nem te ouve.'];
+      : inPreview
+        ? ['preview', 'Você está na PRÉVIA', 'Prepare-se! O diretor pode colocar você no ar a qualquer momento.']
+        : ['backstage', 'Você está nos bastidores', 'O host pode te ouvir e você vê o programa; o público ainda não te vê nem te ouve.'];
   st.className = `status-banner g-status ${cls}`;
   $('#g-status-t').textContent = title;
   $('#g-status-s').textContent = sub;
   $('#g-selfview')?.classList.toggle('onair', !!(onStage && live));
   $('#g-selfview')?.classList.toggle('onstage', !!onStage);
+  $('#g-selfview')?.classList.toggle('preview', !!inPreview);
   const tally = $('#g-pgm-tally');
-  if (tally) tally.hidden = !onStage;
+  if (tally) {
+    tally.hidden = false;
+    tally.className = `g-pgm-tally ${onStage ? (live ? 'is-live' : 'is-stage') : inPreview ? 'is-pvw' : 'is-back'}`;
+    tally.textContent = onStage ? (live ? '● NO AR' : '● PALCO') : inPreview ? '● PRÉVIA' : '● BASTIDORES';
+  }
   $('#g-live').innerHTML = live ? '<span class="pill live"><span class="dot"></span>AO VIVO</span>' : '';
 }
 
@@ -1453,7 +1507,7 @@ function leave(message) {
   G.screen?.getTracks().forEach((t) => t.stop());
   clearTimeout(leaveTimer);
   const goSite = () => {
-    try { location.replace(LEAVE_URL); } catch { try { location.href = LEAVE_URL; } catch {} }
+    try { location.replace(LEAVE_URL); } catch { try { location.href = LEAVE_URL; } catch { } }
   };
   app.innerHTML = `<div class="lobby"><div class="card modal" style="text-align:center"><h3>${esc(message)}</h3><p class="sub">Obrigado por participar de “${esc(G.studio.name)}”.</p><p class="sub" style="opacity:.72">Levando você para <b>cast.flue.live</b>…</p><button class="btn primary" id="g-site">Ir para cast.flue.live</button></div></div>`;
   document.getElementById('g-site')?.addEventListener('click', goSite);

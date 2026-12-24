@@ -59,7 +59,7 @@ const SCENE_TRANS_OPTS = [
 
 const audDbPos = (db) => (db <= -60 ? 0 : db >= 0 ? 1 : db < -20 ? ((db + 60) / 40) * 0.4 : 0.4 + ((db + 20) / 20) * 0.6);
 
-export function createProductionScenes({ S, comp, $, toast, modal, promptDialog, confirmDialog, saveStudio, setStage, setLayout, setSolo, toggleBanner, setTakeNull, renderTiles, renderStagebar, renderLayouts, syncTally, getSwitcher, getMixer, openAudioTab, toggleHostMic, openAddSourcePanel, getBackgroundOptions, uploadSceneBg, gfx, isRebound, controls, onChange, onSelectChange }) {
+export function createProductionScenes({ S, comp, $, toast, modal, promptDialog, confirmDialog, saveStudio, setStage, setLayout, setSolo, toggleBanner, setTakeNull, renderTiles, renderStagebar, renderLayouts, syncTally, getSwitcher, getMixer, openAudioTab, toggleHostMic, openAddSourcePanel, openProjector, getBackgroundOptions, uploadSceneBg, gfx, isRebound, controls, onChange, onSelectChange }) {
   const list = () => (S.brand.scenes ||= []);
   let renderTimer = 0;
   let applying = false; // evita que syncActive() sobrescreva a cena durante troca/edição
@@ -1853,6 +1853,7 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
       { label: t('Enviar para Prévia'), run: () => applyScene(sc, { preview: true }) },
       { label: t('Cortar agora (PGM)'), kbd: 'Espaço', run: () => cutScene(sc) },
       { label: t('Dissolver para o ar (AUTO)'), kbd: 'T', run: () => autoScene(sc) },
+      ...(openProjector ? [{ label: t('Projetar esta cena…'), run: () => openProjector('scene:' + sc.id) }] : []),
       { label: t('Transição da cena'), submenu: transSubmenu },
       { label: sc.muted ? t('Desmutar áudio desta cena') : t('Mutar áudio desta cena'), run: () => toggleSceneMute(sc) },
       { sep: true },
@@ -2878,6 +2879,47 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
     }
   }
 
+  const QUICK_GC_HIST_KEY = 'castdeck.quickGc.history.v1';
+  let quickGcHistory = (() => {
+    try {
+      const a = JSON.parse(localStorage.getItem(QUICK_GC_HIST_KEY) || '[]');
+      return Array.isArray(a) ? a.slice(0, 5) : [];
+    } catch { return []; }
+  })();
+  function pushQuickGcHistory(title, subtitle) {
+    const k = `${title}|${subtitle}`.toLowerCase();
+    quickGcHistory = [{ title, subtitle }, ...quickGcHistory.filter((x) => `${x.title}|${x.subtitle}`.toLowerCase() !== k)].slice(0, 5);
+    try { localStorage.setItem(QUICK_GC_HIST_KEY, JSON.stringify(quickGcHistory)); } catch {}
+  }
+  function fireQuickGc(raw) {
+    const txt = String(raw || '').trim();
+    if (!txt) return;
+    const parts = txt.split('|');
+    const title = (parts[0] || '').trim();
+    const subtitle = parts.slice(1).join('|').trim();
+    if (!title) return;
+    S.banners ||= [];
+    let bn = S.banners.find((b) => b.id === '__quick_gc');
+    if (!bn) {
+      bn = { id: '__quick_gc', title, subtitle, color: S.brand.color || '#7c5cff', style: 'modern', showLogo: true };
+      S.banners.push(bn);
+    } else {
+      bn.title = title;
+      bn.subtitle = subtitle;
+    }
+    if (S.activeBanner && S.activeBanner !== bn.id) toggleBanner(S.activeBanner);
+    if (S.activeBanner !== bn.id) toggleBanner(bn.id);
+    else {
+      // força redesenho imediato se já estava no ar
+      toggleBanner(bn.id);
+      toggleBanner(bn.id);
+    }
+    pushQuickGcHistory(title, subtitle);
+    saveStudio();
+    refreshGfx();
+    toast?.(`${t('GC no ar')}: ${title}`, 'ok');
+  }
+
   function gfxPaneInnerHtml(sel) {
     const banners = S.banners || [];
     const onId = S.activeBanner || null;
@@ -2929,6 +2971,11 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
           <button data-act="gc-off" class="danger" ${onId ? '' : 'disabled'} title="${onId ? t('Tirar GC do ar') : t('Nada no ar agora')}" aria-label="${t('Tirar GC do ar')}">${ICO_STOP}</button>
         </div>
       </div>
+      <div class="sw-qgc-bar">
+        <input type="text" class="sw-qgc-inp" id="sw-qgc-inp" placeholder="${t('Título | Subtítulo (Enter sobe)')}" autocomplete="off" maxlength="120" title="${t('Digite Título | Subtítulo e aperte Enter para subir o GC na hora')}">
+        <button type="button" class="sw-qgc-go" data-act="qgc-go" title="${t('Subir GC agora')}">▶</button>
+      </div>
+      ${quickGcHistory.length ? `<div class="sw-qgc-hist" title="${t('Histórico rápido (últimos 5)')}">${quickGcHistory.map((h, i) => `<button type="button" class="sw-qgc-chip" data-act="qgc-hist" data-qgc-i="${i}" title="${esc(h.title)}${h.subtitle ? ' — ' + esc(h.subtitle) : ''}">${esc(h.title)}</button>`).join('')}</div>` : ''}
       <div class="sw-gc-list">${listHtml}</div>
       <div class="sw-ov-strip">
         ${wgChips}${dskChips}${ccChip}
@@ -3107,6 +3154,18 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
           return;
         }
         if (act === 'gc-new') { e.stopPropagation(); gfx?.quickBanner?.(); return; }
+        if (act === 'qgc-go') {
+          e.stopPropagation();
+          const inp = $('#sw-qgc-inp', box);
+          fireQuickGc(inp?.value || '');
+          return;
+        }
+        if (act === 'qgc-hist') {
+          e.stopPropagation();
+          const it = quickGcHistory[+b.dataset.qgcI];
+          if (it) fireQuickGc(it.subtitle ? `${it.title} | ${it.subtitle}` : it.title);
+          return;
+        }
         if (act === 'gc-open') { e.stopPropagation(); gfx?.openGraphicsTab?.(); return; }
         if (act === 'gc-off') { e.stopPropagation(); if (S.activeBanner) toggleBanner(S.activeBanner); refreshGfx(); return; }
         if (act === 'gc-pin') {
@@ -3435,6 +3494,19 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
       const row = e.target.closest('.osc-src');
       if (row) row.classList.remove('drag-over');
     };
+    box.onkeydown = (e) => {
+      if (e.target?.id === 'sw-qgc-inp') {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          e.stopPropagation();
+          fireQuickGc(e.target.value);
+        } else if (e.key === 'Escape') {
+          e.target.blur();
+        } else {
+          e.stopPropagation();
+        }
+      }
+    };
     box.ondrop = (e) => {
       if (dragSceneFromIdx >= 0) {
         const scCard = e.target.closest('.sw-sc-card');
@@ -3750,7 +3822,17 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
     autoScene,
     getPreviewPayload: () => scenePayload(findById(S.previewSceneId) || selectedScene()),
     getProgramPayload: () => scenePayload(findById(S.programSceneId)),
+    getPayloadById: (id) => scenePayload(findById(id)),
     getProgramName: () => nameOf(S.programSceneId),
+    list,
+    preview,
+    activateById: (id, { cut = false } = {}) => {
+      const sc = findById(id);
+      if (!sc) return false;
+      if (cut) cutScene(sc);
+      else autoScene(sc);
+      return true;
+    },
     getEditableScene,
     ensureFreeForDirectEdit,
     updateSlotLive,

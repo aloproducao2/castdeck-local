@@ -24,9 +24,88 @@ const speedOf = (st) => {
   return Number.isFinite(n) ? n : null;
 };
 
-export function createOnAir({ S, onDestAction = null }) {
+export function createOnAir({ S, onDestAction = null, getDiagnostics = null, openRecordings = null }) {
   let popOpen = false;
   let popHtml = '';
+  const fpsHist = [];
+  const brHist = [];
+  const MAX_HIST = 60;
+  let lastHistAt = 0;
+
+  function recordTelemetry(st) {
+    if (!st) return;
+    const now = Date.now();
+    if (now - lastHistAt < 900) return;
+    lastHistAt = now;
+    const fps = Number(st.fps) || 0;
+    const brRaw = parseFloat(String(st.bitrate || '0').replace(',', '.')) || 0;
+    const kbps = /mbps/i.test(String(st.bitrate || '')) ? brRaw * 1000 : brRaw;
+    fpsHist.push(fps);
+    brHist.push(kbps);
+    if (fpsHist.length > MAX_HIST) fpsHist.shift();
+    if (brHist.length > MAX_HIST) brHist.shift();
+  }
+
+  function sparkSvg(arr, color = '#7c5cff', maxVal = 0) {
+    if (arr.length < 2) return '';
+    const w = 150;
+    const h = 26;
+    const mx = maxVal || Math.max(1, ...arr);
+    const pts = arr.map((v, i) => `${((i / (arr.length - 1)) * w).toFixed(1)},${(h - (Math.max(0, Math.min(mx, v)) / mx) * (h - 2) - 1).toFixed(1)}`).join(' ');
+    return `<svg class="oa-spark" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true"><polyline fill="none" stroke="${color}" stroke-width="1.8" stroke-linejoin="round" points="${pts}"/></svg>`;
+  }
+
+  function exportDiagnosticTxt() {
+    const extra = typeof getDiagnostics === 'function' ? getDiagnostics() : {};
+    const lines = [
+      '=== CastDeck Local — Diagnóstico (sem segredos) ===',
+      `Data: ${new Date().toISOString()}`,
+      `Versão: ${S.system?.version || '—'}`,
+      `Plataforma: ${S.system?.platform || navigator.platform} (${navigator.userAgent})`,
+      `Encoder: ${extra.encoder || S.system?.encoder || '—'}`,
+      `Preset: ${S.preset || '—'} | Bitrate alvo: ${S.bitrate || '—'} kbps | GOP: ${S.brand?.keyframeSec || 2}s`,
+      `Ao vivo: ${S.streaming ? 'sim' : 'não'} | Gravando: ${S.recording ? 'sim' : 'não'} | Vertical: ${S.vlive ? 'sim' : 'não'}`,
+      `Fontes abertas: ${S.sources?.size || 0} | Convidados: ${S.guests?.size || 0} | Palco: ${(S.stage || []).length}`,
+      `Status H: fps=${S.status?.fps || 0} bitrate=${S.status?.bitrate || '—'} speed=${S.status?.speed || '—'} drop=${S.status?.dropFrames || 0}`,
+      `Status V: fps=${S.vstatus?.fps || 0} bitrate=${S.vstatus?.bitrate || '—'} speed=${S.vstatus?.speed || '—'} drop=${S.vstatus?.dropFrames || 0}`,
+    ];
+    if (extra.memMb) lines.push(`Memória JS (heap): ${extra.memMb} MB`);
+    if (Array.isArray(extra.recentErrors) && extra.recentErrors.length) {
+      lines.push('', 'Erros recentes:', ...extra.recentErrors.slice(-15).map((x) => `- ${x}`));
+    }
+    const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `castdeck-diagnostico-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.txt`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+  }
+
+  function showPostLiveSummary({ kind = 'Transmissão', startedAt = 0, files = [], drops = 0, avgBitrate = '' } = {}) {
+    const dur = startedAt ? fmtTime(Date.now() - startedAt) : '—';
+    const back = document.createElement('div');
+    back.className = 'modal-back';
+    back.innerHTML = `<div class="card modal oa-summary">
+      <h3>✓ ${esc(T(kind))} ${esc(T('encerrada'))}</h3>
+      <div class="oa-sum-grid">
+        <div><small>${esc(T('Duração'))}</small><b>${esc(dur)}</b></div>
+        <div><small>${esc(T('Bitrate médio'))}</small><b>${esc(avgBitrate || '—')}</b></div>
+        <div><small>${esc(T('Quedas/reconexões'))}</small><b>${Number(drops) || 0}</b></div>
+      </div>
+      ${files.length ? `<div class="oa-sum-files"><small>${esc(T('Arquivos gravados'))}</small><ul>${files.map((f) => `<li>${esc(f)}</li>`).join('')}</ul></div>` : ''}
+      <div class="modal-actions" style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">
+        ${openRecordings ? `<button type="button" class="btn sm" id="oas-open">${esc(T('Abrir pasta'))}</button>` : ''}
+        <button type="button" class="btn sm" id="oas-diag">${esc(T('Exportar diagnóstico'))}</button>
+        <button type="button" class="btn sm primary" id="oas-ok">${esc(T('Fechar'))}</button>
+      </div>
+    </div>`;
+    document.body.appendChild(back);
+    const close = () => back.remove();
+    back.querySelector('#oas-ok').onclick = close;
+    back.querySelector('#oas-diag').onclick = exportDiagnosticTxt;
+    back.querySelector('#oas-open')?.addEventListener('click', () => { openRecordings?.(); close(); });
+    back.addEventListener('pointerdown', (e) => { if (e.target === back) close(); });
+  }
 
   // saúde de uma saída (H ou V): pior estado entre os destinos + encoder lento
   function health(st) {
@@ -64,21 +143,28 @@ export function createOnAir({ S, onDestAction = null }) {
     const outs = (st.outputs || []).filter((o) => o.state !== 'stopped');
     const rows = outs.length
       ? outs
-          .map((o) => {
-            const [cls, lab] = STATE[o.state] || ['', o.state];
-            const ico = o.kind === 'record' ? '⏺' : '📡';
-            const mbps = o.kind === 'rtmp' && o.kbps ? ` · ${(o.kbps / 1000).toFixed(1)} Mbps` : '';
-            const drops = o.kind === 'rtmp' && o.drops ? ` · ${o.drops} queda(s)` : '';
-            const sub = o.kind === 'record' ? o.file || '' : o.error || (o.restarts ? `${o.restarts} reconexão(ões)` : '') || `${mbps}${drops}`.replace(/^ · /, '');
-            const acts =
-              o.kind === 'rtmp'
-                ? `<span class="oa-acts"><button class="btn sm ghost" data-oa-reconnect="${esc(o.id)}" title="${T('Reconectar só este destino')}">${T('Reconectar')}</button><button class="btn sm ghost" data-oa-stop="${esc(o.id)}" title="${T('Parar só este destino')}">${T('Parar')}</button></span>`
-                : '';
-            return `<div class="oa-row"><span class="oa-ico">${ico}</span><span class="oa-name"><b translate="no">${esc(o.name)}</b>${sub ? `<small title="${esc(sub)}">${esc(sub)}</small>` : ''}</span><span class="pill ${cls}">${lab}</span>${acts}</div>`;
-          })
-          .join('')
+        .map((o) => {
+          const [cls, lab] = STATE[o.state] || ['', o.state];
+          const ico = o.kind === 'record' ? '⏺' : '📡';
+          const mbps = o.kind === 'rtmp' && o.kbps ? ` · ${(o.kbps / 1000).toFixed(1)} Mbps` : '';
+          const drops = o.kind === 'rtmp' && o.drops ? ` · ${o.drops} queda(s)` : '';
+          const sub = o.kind === 'record' ? o.file || '' : o.error || (o.restarts ? `${o.restarts} reconexão(ões)` : '') || `${mbps}${drops}`.replace(/^ · /, '');
+          const acts =
+            o.kind === 'rtmp'
+              ? `<span class="oa-acts"><button class="btn sm ghost" data-oa-reconnect="${esc(o.id)}" title="${T('Reconectar só este destino')}">${T('Reconectar')}</button><button class="btn sm ghost" data-oa-stop="${esc(o.id)}" title="${T('Parar só este destino')}">${T('Parar')}</button></span>`
+              : '';
+          return `<div class="oa-row"><span class="oa-ico">${ico}</span><span class="oa-name"><b translate="no">${esc(o.name)}</b>${sub ? `<small title="${esc(sub)}">${esc(sub)}</small>` : ''}</span><span class="pill ${cls}">${lab}</span>${acts}</div>`;
+        })
+        .join('')
       : '<div class="hint">Nenhuma saída ativa.</div>';
     const sp = speedOf(st);
+    const memMb = performance?.memory?.usedJSHeapSize ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null;
+    const graphs = fpsHist.length >= 2
+      ? `<div class="oa-sparks">
+          <div><small>FPS (60s)</small>${sparkSvg(fpsHist, '#10b981', Math.max(30, ...fpsHist))}</div>
+          <div><small>Bitrate (60s)</small>${sparkSvg(brHist, '#7c5cff', Math.max(1000, ...brHist))}</div>
+        </div>`
+      : '';
     return `<div class="oa-sec">
       <div class="oa-sec-hd"><strong>${title}</strong>${startedAt ? `<span class="hint">${fmtTime(Date.now() - startedAt)}</span>` : ''}</div>
       <div class="oa-kpis">
@@ -86,7 +172,9 @@ export function createOnAir({ S, onDestAction = null }) {
         <span><b>${esc(st.bitrate || '—')}</b></span>
         <span class="${sp !== null && sp < 0.93 ? 'bad' : ''}">vel. <b>${sp !== null ? sp.toFixed(2) + 'x' : '—'}</b></span>
         ${st.dropFrames ? `<span class="bad"><b>${st.dropFrames}</b> quadros perdidos</span>` : ''}
+        ${memMb ? `<span><b>${memMb}</b> MB RAM</span>` : ''}
       </div>
+      ${graphs}
       ${rows}
     </div>`;
   }
@@ -95,7 +183,7 @@ export function createOnAir({ S, onDestAction = null }) {
     const secs = [];
     if (S.streaming || S.recording) secs.push(sectionHtml('Horizontal 16:9', S.status, (S.streaming || S.recording).startedAt));
     if (S.vlive) secs.push(sectionHtml('Vertical 9:16', S.vstatus, S.vlive.startedAt));
-    return `<div class="oa-pop-hd"><strong>Saúde da transmissão</strong><button class="btn sm ghost icon" data-oa-close aria-label="Fechar">✕</button></div>${secs.join('') || '<div class="hint">Nada no ar.</div>'}`;
+    return `<div class="oa-pop-hd"><strong>Saúde da transmissão</strong><button class="btn sm ghost icon" data-oa-close aria-label="Fechar">✕</button></div>${secs.join('') || '<div class="hint">Nada no ar.</div>'}<div class="oa-pop-foot"><button type="button" class="btn sm ghost" data-oa-diag>📋 ${esc(T('Exportar diagnóstico (.txt)'))}</button></div>`;
   }
 
   function ensurePop() {
@@ -110,6 +198,7 @@ export function createOnAir({ S, onDestAction = null }) {
       document.body.appendChild(pop);
       pop.addEventListener('click', (e) => {
         if (e.target.closest('[data-oa-close]')) togglePop(false);
+        if (e.target.closest('[data-oa-diag]')) { exportDiagnosticTxt(); return; }
         const rec = e.target.closest('[data-oa-reconnect]');
         if (rec) {
           onDestAction?.('reconnect', rec.dataset.oaReconnect);
@@ -198,6 +287,7 @@ export function createOnAir({ S, onDestAction = null }) {
 
   function render() {
     renderButtons();
+    if (S.streaming || S.recording) recordTelemetry(S.status);
     const box = $('#live-stats');
     const onair = $('#onair');
     if (!box || !onair) return;
@@ -308,7 +398,7 @@ export function createOnAir({ S, onDestAction = null }) {
         const gb = diskCache.free / 1073741824;
         if (gb < 2) warn(`Pouco espaço para gravar: ${gb.toFixed(1)} GB livres`);
         else ok(`${gb >= 100 ? Math.round(gb) : gb.toFixed(1)} GB livres para a gravação`);
-      } catch {}
+      } catch { }
     }
     const t = (s) => window.CDi18n?.t(s) ?? s;
     const bad = items.filter((x) => x[0] === 'warn').length;
@@ -319,5 +409,5 @@ export function createOnAir({ S, onDestAction = null }) {
   }
 
   window.addEventListener('resize', () => popOpen && placePop());
-  return { render, countdown, health, preflight };
+  return { render, countdown, health, preflight, showPostLiveSummary, exportDiagnosticTxt };
 }

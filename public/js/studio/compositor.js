@@ -621,6 +621,85 @@ export class Compositor {
 
   // Troca de cena da mesa de corte. 'cut' = seco; 'mix' = dissolve de `ms`; 'manual' = dissolve guiado pela T-bar
   // (setMix). Chame ANTES de trocar take/stage: a cena atual Ã© copiada para um segundo compositor que continua
+  // Stinger customizável entre cenas (vídeo WebM/MOV com transparência ou PNG/GIF animado)
+  // cfg: { url, cutMs, volume, kind: 'video'|'image', durationMs }
+  setCustomStinger(cfg) {
+    if (!cfg?.url) {
+      if (this._stingerEl?.pause) try { this._stingerEl.pause(); } catch {}
+      this._stingerCfg = null;
+      this._stingerEl = null;
+      this.customStinger = null;
+      return;
+    }
+    this._stingerCfg = {
+      url: String(cfg.url),
+      cutMs: Math.max(50, Math.min(8000, Number(cfg.cutMs) || 350)),
+      durationMs: Math.max(150, Math.min(10000, Number(cfg.durationMs) || 900)),
+      volume: Math.max(0, Math.min(1, Number(cfg.volume ?? 0.8))),
+      kind: cfg.kind === 'image' ? 'image' : 'video',
+    };
+    if (this._stingerCfg.kind === 'image') {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.src = this._stingerCfg.url;
+      this._stingerEl = img;
+    } else {
+      const v = document.createElement('video');
+      v.crossOrigin = 'anonymous';
+      v.playsInline = true;
+      v.preload = 'auto';
+      v.src = this._stingerCfg.url;
+      v.volume = this._stingerCfg.volume;
+      this._stingerEl = v;
+    }
+  }
+
+  triggerCustomStinger(onCut, overrideCfg = null) {
+    const cfg = overrideCfg?.url ? overrideCfg : this._stingerCfg;
+    if (!cfg?.url) { onCut?.(); return false; }
+    if (overrideCfg?.url && overrideCfg.url !== this._stingerCfg?.url) this.setCustomStinger(overrideCfg);
+    const el = this._stingerEl;
+    const cutMs = Math.max(50, Number(cfg.cutMs) || 350);
+    const durMs = Math.max(cutMs + 100, Number(cfg.durationMs) || 900);
+    this.customStinger = { t0: performance.now(), cutMs, durMs, cutDone: false, onCut, el, kind: cfg.kind || 'video' };
+    if (el && el.tagName === 'VIDEO') {
+      try {
+        el.currentTime = 0;
+        el.volume = Math.max(0, Math.min(1, Number(cfg.volume ?? 0.8)));
+        el.play().catch(() => {});
+      } catch {}
+    }
+    return true;
+  }
+
+  drawCustomStinger(now) {
+    const s = this.customStinger;
+    if (!s) return;
+    const elapsed = now - s.t0;
+    if (!s.cutDone && elapsed >= s.cutMs) {
+      s.cutDone = true;
+      try { s.onCut?.(); } catch {}
+    }
+    if (elapsed >= s.durMs) {
+      if (s.el?.tagName === 'VIDEO') try { s.el.pause(); } catch {}
+      this.customStinger = null;
+      return;
+    }
+    const el = s.el;
+    if (!el) return;
+    const ready = el.tagName === 'VIDEO' ? el.readyState >= 2 : (el.complete && el.naturalWidth > 0);
+    if (!ready) return;
+    const ctx = this.ctx;
+    ctx.save();
+    // imagem estática/PNG faz fade in→out ao redor do cutMs
+    if (s.kind === 'image') {
+      const p = elapsed < s.cutMs ? elapsed / s.cutMs : 1 - (elapsed - s.cutMs) / Math.max(1, s.durMs - s.cutMs);
+      ctx.globalAlpha = Math.max(0, Math.min(1, p * 1.4));
+    }
+    try { ctx.drawImage(el, 0, 0, this.W, this.H); } catch {}
+    ctx.restore();
+  }
+
   // renderizando ao vivo durante a transiÃ§Ã£o (como no vMix: as duas fontes se movem, nada fica congelado).
   // Logo, overlay, banners e widgets sÃ£o desenhados depois, entÃ£o nÃ£o piscam (como as camadas DSK do vMix).
   transition(kind = 'cut', ms = 500) {
@@ -1492,6 +1571,7 @@ export class Compositor {
 
     // Stinger de entrada/saÃ­da desenhado no prÃ³prio programa (antes era sÃ³ CSS no console)
     if (this.replayWipe) this.drawReplayWipe(now);
+    if (this.customStinger) this.drawCustomStinger(now);
 
     // PIP (intÃ©rprete de Libras): acima de cena/GC/DSK/widgets/replay, abaixo de Cena Segura/FTB
     if (this.pip) this.drawPip();

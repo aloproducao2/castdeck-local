@@ -1819,7 +1819,54 @@ async function buildStudio() {
       add('pscene.auto.' + sc.id, 'cenas', 'AUTO · ' + sc.name, 'dissolve suave para esta cena', () => productionScenes?.autoScene?.(sc), {
         aliases: 'cena auto dissolver transicao ' + sc.name,
       });
+      add('pscene.mute.' + sc.id, 'cenas', 'Mudo · ' + sc.name, 'mutar/desmutar áudio desta cena', () => productionScenes?.toggleSceneMute?.(sc), {
+        active: !!sc.muted,
+        aliases: 'cena mudo mute audio silencio ' + sc.name,
+      });
+      for (let li = 0; li < (sc.stage || []).length; li++) {
+        const it = sc.stage[li];
+        if (!it?.uid) continue;
+        const lbl = productionScenes?.itemLabel?.(it) || it.label || it.id;
+        add('pscene.layer.eye.' + sc.id + '.' + it.uid, 'fontes', 'Olho · ' + sc.name + ' / ' + lbl, 'mostrar/ocultar esta camada na cena', () => {
+          const curIdx = (sc.stage || []).findIndex((x) => x?.uid === it.uid);
+          if (curIdx >= 0) productionScenes?.toggleItemHidden?.(sc, curIdx);
+        }, {
+          active: !it.hidden,
+          aliases: 'camada olho mostrar ocultar esconder ' + sc.name + ' ' + lbl,
+        });
+      }
     });
+    // ---- Overlays rápidos (widgets, DSK, legenda, limpar ar) ----
+    if (widgets) {
+      for (const [wid, wlbl] of [['clock', 'Relógio'], ['weather', 'Clima'], ['forecast', '3 dias']]) {
+        add('overlay.wg.' + wid, 'gcs', 'Widget · ' + wlbl, 'mostrar/esconder no PGM', () => { widgets.deckToggle?.(wid); productionScenes?.refreshGfx?.(); }, {
+          aliases: 'widget overlay ' + wlbl + ' ' + wid,
+        });
+      }
+    }
+    if (dsk) {
+      for (const di of [0, 1]) {
+        add('overlay.dsk.' + di, 'gcs', 'DSK ' + (di + 1), 'alternar camada DSK ' + (di + 1), () => { dsk.toggle?.(di); productionScenes?.refreshGfx?.(); }, {
+          active: !!dsk.isOn?.(di),
+          aliases: 'dsk ' + (di + 1) + ' overlay camada',
+        });
+      }
+    }
+    if (captions) {
+      add('overlay.cc', 'gcs', 'Legenda na tela', 'mostrar/esconder legenda no PGM', () => { captions.toggleShow?.(); productionScenes?.refreshGfx?.(); }, {
+        active: !!captions.isShow?.(),
+        aliases: 'legenda caption cc overlay',
+      });
+    }
+    add('overlay.clear', 'gcs', 'Limpar ar (overlays)', 'tira GCs, placar e widgets do ar', () => {
+      if (S.activeBanner) toggleBanner(S.activeBanner);
+      widgets?.clearAir?.();
+      raffle?.clearAir?.();
+      messages?.clearAir?.();
+      sports?.clearAir?.();
+      renderGcBar();
+      productionScenes?.refreshGfx?.();
+    }, { aliases: 'limpar ar overlays gc widgets' });
     const selSc = productionScenes?.selectedScene?.();
     if (selSc) {
       add('pscene.undo', 'cenas', 'Desfazer alteração na cena', 'volta posição/corte/camadas', () => productionScenes?.undoScene?.(selSc), { key: 'Ctrl+Z', aliases: 'desfazer undo voltar cena' });
@@ -1927,6 +1974,27 @@ async function buildStudio() {
         add('audio.ch.solo.' + id, 'audio', 'Solo (PFL) · ' + lbl, 'ouvir somente este canal no fone', () => mixer.toggleSolo(id), {
           active: !!ch.solo, aliases: 'audio solo pfl fone canal ' + lbl + ' ' + id,
         });
+        if (id !== 'music:ambient' && id !== 'pad:sfx' && typeof mixer.ccOf === 'function') {
+          add('audio.ch.cc.' + id, 'audio', 'Legenda (CC) · ' + lbl, 'enviar/tirar canal da legenda', () => mixer.setCc?.(id, !mixer.ccOf(id)), {
+            active: !!mixer.ccOf(id), aliases: 'audio cc legenda canal ' + lbl + ' ' + id,
+          });
+        }
+        if (typeof mixer.ifbState === 'function') {
+          add('audio.ch.ifb.' + id, 'audio', 'IFB · ' + lbl, 'enviar/mutar canal no IFB', () => {
+            const st = mixer.ifbState(id);
+            if (!st?.available) { toast?.('IFB sem destino ativo. Ligue o IFB no Intercom e conecte uma câmera.', 'warn'); return; }
+            if (st.active) { if (st.manual) mixer.setIfbSend?.(id, false); else mixer.setIfbMute?.(id, true); }
+            else { mixer.setIfbMute?.(id, false); mixer.setIfbSend?.(id, !st.inProgram); }
+          }, { active: !!mixer.ifbState(id)?.active, aliases: 'audio ifb intercom canal ' + lbl + ' ' + id });
+        }
+        if (Array.isArray(AUDIO_BUS_IDS)) {
+          for (const b of AUDIO_BUS_IDS) {
+            add('audio.ch.send.' + id + '.' + b, 'audio', 'Bus ' + b + ' · ' + lbl, 'enviar/tirar canal do bus ' + b, () => {
+              if (!mixer.sources.get(id)) return;
+              mixer.setSend?.(id, b, !mixer.getSend?.(id, b));
+            }, { active: !!mixer.getSend?.(id, b), aliases: 'audio bus send ' + b + ' ' + lbl + ' ' + id });
+          }
+        }
       }
       if (S.brand?.audioAdvanced && Array.isArray(AUDIO_BUS_IDS)) {
         for (const b of AUDIO_BUS_IDS) {
@@ -2159,6 +2227,43 @@ async function buildStudio() {
   })();
   const isShortcutRebound = (id) => Boolean(hotkeyMap[id]);
   const saveHotkeys = () => { try { localStorage.setItem(HOTKEY_STORE, JSON.stringify(hotkeyMap)); } catch { } };
+  let inlineHkCleanup = null;
+  const stopInlineHotkeyLearn = () => {
+    if (inlineHkCleanup) { const fn = inlineHkCleanup; inlineHkCleanup = null; fn(); }
+  };
+  const startInlineHotkeyLearn = (id, onDone) => {
+    stopInlineHotkeyLearn();
+    if (!id) return false;
+    hotkeyCapture = true;
+    const finish = (token, cancelled = false) => {
+      window.removeEventListener('keydown', onKey, true);
+      inlineHkCleanup = null;
+      hotkeyCapture = false;
+      if (!cancelled && token) {
+        const actions = shortcutActions().filter((a) => !a.disabled && !a.continuous);
+        const conflicts = findHotkeyConflicts(token, id, actions);
+        for (const k of Object.keys(hotkeyMap)) if (hotkeyMap[k] === token) delete hotkeyMap[k];
+        hotkeyMap[id] = token;
+        saveHotkeys();
+        publishApiActions(true);
+        const lbl = actions.find((a) => a.id === id)?.label || id;
+        if (conflicts.length) toast(`Tecla ${hotkeyPretty(token)} definida para ${lbl} (atenção: pode conflitar com ${conflicts[0]}).`, 'warn');
+        else toast(`Tecla ${hotkeyPretty(token)} definida para ${lbl}.`, 'ok');
+      }
+      try { onDone?.(cancelled ? null : token); } catch {}
+    };
+    const onKey = (ev) => {
+      if (ev.key === 'Escape') { ev.preventDefault(); ev.stopImmediatePropagation(); finish('', true); return; }
+      const token = hotkeyToken(ev);
+      if (!token) return;
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+      finish(token, false);
+    };
+    inlineHkCleanup = () => { window.removeEventListener('keydown', onKey, true); hotkeyCapture = false; };
+    window.addEventListener('keydown', onKey, true);
+    return true;
+  };
   const hotkeyPretty = (token) => String(token || '')
     .replace(/^Space$/, 'Espaço')
     .replace(/\+Space$/g, '+Espaço')
@@ -3021,6 +3126,26 @@ async function buildStudio() {
     openAudioTab: () => openSideTab('audio'),
     toggleHostMic: () => $('#c-mic')?.onclick?.(),
     isRebound: (id) => isShortcutRebound(id),
+    controls: {
+      getMidi: () => midiCtrl,
+      getHotkey: (id) => (hotkeyMap[id] ? hotkeyPretty(hotkeyMap[id]) : ''),
+      getDefaultHotkey: (id) => {
+        const a = shortcutActions().find((x) => x.id === id);
+        return a?.key ? hotkeyPretty(a.key) : '';
+      },
+      isCustomHotkey: (id) => Boolean(hotkeyMap[id]),
+      startHotkeyLearn: (id, onDone) => startInlineHotkeyLearn(id, onDone),
+      stopHotkeyLearn: () => stopInlineHotkeyLearn(),
+      clearHotkey: (id) => {
+        if (!hotkeyMap[id]) return false;
+        delete hotkeyMap[id];
+        saveHotkeys();
+        publishApiActions(true);
+        return true;
+      },
+      openMidi: () => midiCtrl?.open?.(),
+      openHotkeys: () => openHotkeyEditor(),
+    },
     openAddSourcePanel: (scene) => { pendingAddScene = scene?.id ? { sceneId: scene.id, at: Date.now() } : null; openAddCamera(); },
     getBackgroundOptions: () => {
       const nice = (v) => String(v || '').split('/').pop().replace(/\.[^.]+$/, '') || 'Imagem';
@@ -3941,6 +4066,7 @@ function removeSource(id) {
   if (s.derivedFrom) {
     comp.removeSource(id);
     S.sources.delete(id);
+    productionScenes?.pruneSource?.(id);
     S.brand.derivedSources = (S.brand.derivedSources || []).filter((d) => d.id !== id);
     if (S.stage.includes(id)) setStage(S.stage.filter((x) => x !== id));
     renderTiles();
@@ -3964,6 +4090,7 @@ function removeSource(id) {
     if (s.url) URL.revokeObjectURL(s.url);
   }
   S.sources.delete(id);
+  productionScenes?.pruneSource?.(id);
   if (s.kind === 'media') {
     normalizeQueue();
     if (deckSel === id) deckSel = null;
@@ -5221,12 +5348,14 @@ function refreshDtvIndicator() {
   }
 }
 
+const tileCanvasCache = new WeakMap();
+const tileSpeakCache = new WeakMap();
 function uiTick() {
   if (document.hidden) return;
   try { refreshDtvIndicator(); } catch { }
   const inSwitcher = !!S.switcher;
   const backstageEl = document.getElementById('backstage');
-  const showBackstage = !!backstageEl && backstageEl.getClientRects().length > 0 && getComputedStyle(backstageEl).display !== 'none';
+  const showBackstage = !!backstageEl && backstageEl.offsetParent !== null;
   const now = performance.now();
   // Miniaturas são monitoração, não programa: ~6-8 fps e só quando o bastidor está visível.
   const thumbGap = inSwitcher ? 135 : 160;
@@ -5238,7 +5367,8 @@ function uiTick() {
     if (!s) continue;
     // Só renderiza o canvas se o bastidor estiver visível e no intervalo de tempo
     if (showBackstage && el.offsetParent !== null && canDrawThumb) {
-      const cv = el.querySelector('canvas');
+      let cv = tileCanvasCache.get(el);
+      if (cv === undefined || (cv && !cv.isConnected)) { cv = el.querySelector('canvas'); tileCanvasCache.set(el, cv); }
       if (cv) {
         const ctx = cv.getContext('2d');
         const v = s.el;
@@ -5278,7 +5408,8 @@ function uiTick() {
       }
     }
     const audioId = id === 'host:cam' ? 'host:mic' : s.kind === 'media' ? id : id + ':audio';
-    el.classList.toggle('speaking', mixer.level(audioId) > 0.12);
+    const isSpk = mixer.level(audioId) > 0.12;
+    if (tileSpeakCache.get(el) !== isSpk) { tileSpeakCache.set(el, isSpk); el.classList.toggle('speaking', isSpk); }
   }
   meters?.tick();
   scenes?.render();
@@ -10479,6 +10610,7 @@ var gcLastOn = null;
 var deckSel = null;
 var deckPickT = 0;
 function tickDeck() {
+  if (document.hidden) return;
   const box = $('#gcbar .deck-media-body');
   if (!box) return;
   const list = mediaList();

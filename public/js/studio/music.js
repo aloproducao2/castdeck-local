@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Miguel Kallemback / flue.live — CastDeck
 // Trilha sonora (playlist ambiente reordenável) + Pad de efeitos sonoros (samples ao vivo + janela separada /pad).
 // Faixas da trilha ficam em IndexedDB (`castdeck-music`); uploads do Pad ficam em `castdeck-pad`.
-import { $, esc, icons, toast } from '../ui.js';
+import { $, esc, icons, toast, confirmDialog } from '../ui.js';
 import { openPadQrModal } from '../pad-qr.js';
 import { createPadMidi } from './pad-midi.js';
 
@@ -166,7 +166,7 @@ function clamp01(v) {
 
 export function createMusic({ studioId = 'local', mixer = null, onChange, getStudioName, enableMidi = true } = {}) {
   const tr = (s) => window.CDi18n?.t(s) ?? s;
-  const isPlayInterrupted = (err) => err?.name === 'AbortError' || /interrupted by a call to pause|removed from the document/i.test(String(err?.message || ''));
+  const isPlayInterrupted = (err) => err?.name === 'AbortError' || /interrupted by a call to pause|interrupted by a new load request|removed from the document/i.test(String(err?.message || err || ''));
   const prefix = `${studioId}|`;
   const ls = (name) => `castdeck.music.${name}.${studioId}`;
   const tracks = [];
@@ -1277,6 +1277,7 @@ export function createMusic({ studioId = 'local', mixer = null, onChange, getStu
       };
       let stopped = false;
       const cleanup = () => {
+        if (stopped) return;
         stopped = true;
         activeVideoOverlays.delete(playId);
         activePadPlays.delete(playId);
@@ -1365,10 +1366,10 @@ export function createMusic({ studioId = 'local', mixer = null, onChange, getStu
         if (panel && viewMode === 'pad') paint();
         emitPadState();
       } catch (e) {
-        const wasStopped = stopped || isPlayInterrupted(e);
+        const wasStopped = stopped || isPlayInterrupted(e) || !activeVideoOverlays.has(playId);
         cleanup();
         syncAmbientDucking();
-        if (!wasStopped) toast(`Erro ao reproduzir overlay "${sample.name}": ${e.message}`, 'err');
+        if (!wasStopped) toast(`Erro ao reproduzir overlay "${sample.name}": ${e?.message || e}`, 'err');
         emitPadState();
       }
       return;
@@ -1487,9 +1488,10 @@ export function createMusic({ studioId = 'local', mixer = null, onChange, getStu
       if (panel && viewMode === 'pad') paint();
       emitPadState();
     } catch (e) {
+      const wasStopped = isPlayInterrupted(e) || !activePadPlays.has(playId);
       activePadPlays.delete(playId);
       syncAmbientDucking();
-      toast(`Erro ao tocar sample "${sample.name}": ${e.message}`, 'err');
+      if (!wasStopped) toast(`Erro ao tocar sample "${sample.name}": ${e?.message || e}`, 'err');
       emitPadState();
     }
   }
@@ -2086,6 +2088,7 @@ export function createMusic({ studioId = 'local', mixer = null, onChange, getStu
       <button type="button" class="btn sm" id="pm-auto" ${vis.length ? '' : 'disabled'} title="${esc(tr('Guiar pelos áudios visíveis: aperte um pad por som'))}">${esc(tr('Auto-mapear'))} (${vis.length})</button>
       <button type="button" class="btn sm ghost" id="pm-ch1" ${vis.length ? '' : 'disabled'} title="${esc(tr('Preencher os áudios visíveis com Notas sequenciais em CH 1 (36+)'))}">${esc(tr('CH 1'))}</button>
       <button type="button" class="btn sm ghost" id="pm-clear" ${st.mappedCount ? '' : 'disabled'} title="${esc(tr('Limpar mapeamentos MIDI dos áudios visíveis'))}">${esc(tr('Limpar'))}</button>
+      <button type="button" class="btn sm ghost danger" id="pm-clear-all" title="${esc(tr('Limpar TODOS os mapeamentos MIDI (globais + Pad)'))}">${esc(tr('Limpar tudo'))}</button>
     </div>
     <div class="pad-midi-hint">
       <label class="pad-midi-chk"><input type="checkbox" id="pm-over" ${padMidiOverwrite ? 'checked' : ''}><span>${esc(tr('Substituir'))}</span></label>
@@ -2097,6 +2100,10 @@ export function createMusic({ studioId = 'local', mixer = null, onChange, getStu
     bar.querySelector('#pm-auto').onclick = () => padMidi.startAutoFill(vis.map((x) => x.id), { overwrite: padMidiOverwrite });
     bar.querySelector('#pm-ch1').onclick = () => padMidi.fillSequentialCh1(vis.map((x) => x.id), { overwrite: padMidiOverwrite });
     bar.querySelector('#pm-clear').onclick = () => padMidi.clearMany(vis.map((x) => x.id));
+    bar.querySelector('#pm-clear-all').onclick = async () => {
+      const ok = await confirmDialog(tr('Limpar TODOS os mapeamentos MIDI (Cenas, Fontes, GCs, Áudio, Mesa e Pad)?'), { ok: tr('Limpar todos'), danger: true });
+      if (ok) padMidi.clearAllGlobal();
+    };
   }
 
   function renderPadGrid(root) {

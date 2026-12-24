@@ -164,8 +164,9 @@ export function computeLayout(layout, items, W, H, opts = {}) {
     const H2 = H - bottom;
     ids.slice(0, custom.slots.length).forEach((id, i) => {
       const s = custom.slots[i];
-      const covers = s.x <= 0.005 && s.y <= 0.005 && s.w >= 0.99 && s.h >= 0.99;
-      rects.set(id, covers ? full : { x: s.x * W, y: s.y * H2, w: s.w * W, h: s.h * H2, pip: s.w * s.h < 0.2 && s.w < 0.5 });
+      const shape = s.shape === 'circle' || s.shape === 'oval' ? s.shape : null;
+      const covers = !shape && s.x <= 0.005 && s.y <= 0.005 && s.w >= 0.99 && s.h >= 0.99;
+      rects.set(id, covers ? full : { x: s.x * W, y: s.y * H2, w: s.w * W, h: s.h * H2, pip: s.w * s.h < 0.2 && s.w < 0.5, shape });
     });
     return rects;
   }
@@ -395,7 +396,7 @@ export class Compositor {
     const bgUrl = this.brand.background?.type === 'image' ? this.brand.background.value : '';
     for (const [url, g] of this.bgGifs) {
       if (url === bgUrl) continue;
-      for (const frame of g.frames) { try { frame.close(); } catch {} }
+      for (const frame of g.frames) { try { frame.close(); } catch { } }
       this.bgGifs.delete(url);
     }
   }
@@ -449,7 +450,7 @@ export class Compositor {
       g.failed = true;
       console.warn('[compositor] GIF de fundo nÃ£o pÃ´de ser animado:', e?.message || e);
     } finally {
-      try { dec?.close(); } catch {}
+      try { dec?.close(); } catch { }
     }
   }
 
@@ -475,10 +476,10 @@ export class Compositor {
       v.preload = 'auto';
       v.crossOrigin = 'anonymous';
       v.src = src;
-      v.play().catch(() => {});
+      v.play().catch(() => { });
       this.bgVideos.set(id, v);
     } else if (v.paused) {
-      v.play().catch(() => {});
+      v.play().catch(() => { });
     }
     return v.readyState >= 2 && v.videoWidth ? v : null;
   }
@@ -502,7 +503,7 @@ export class Compositor {
         v.pause();
         v.removeAttribute('src');
         v.load();
-      } catch {}
+      } catch { }
       this.bgVideos.delete(id);
     }
     this.sources.delete(id);
@@ -536,6 +537,7 @@ export class Compositor {
       const s = rawSlots[i] || { x: 0, y: 0, w: 1, h: 1 };
       const slotObj = { x: +s.x || 0, y: +s.y || 0, w: +s.w || 1, h: +s.h || 1 };
       if (s.shadow === false) slotObj.shadow = false;
+      if (s.shape === 'circle' || s.shape === 'oval') slotObj.shape = s.shape;
       if (s.crop && (s.crop.l || s.crop.r || s.crop.t || s.crop.b)) {
         slotObj.crop = { l: +s.crop.l || 0, r: +s.crop.r || 0, t: +s.crop.t || 0, b: +s.crop.b || 0 };
       }
@@ -931,6 +933,8 @@ export class Compositor {
     const bgGifFrame = this.gifFrame(bgGif);
     const bgImg = bgMode === 'project' && bg.type === 'image' ? this.image(bg.value) : null;
     const gradient = (c1hex, c2hex) => {
+      const k = `${W}x${H}|${c1hex || brand.color || '#7c5cff'}|${c2hex || ''}`;
+      if (this._safeGradKey === k && this._safeGrad) return this._safeGrad;
       const c1 = hexToRgb(c1hex || brand.color || '#7c5cff');
       const g = ctx.createLinearGradient(0, 0, W, H);
       if (c2hex) {
@@ -940,6 +944,8 @@ export class Compositor {
         g.addColorStop(0, rgb(mix(c1, [8, 8, 16], 0.72)));
         g.addColorStop(1, rgb(mix(c1, [4, 4, 10], 0.92)));
       }
+      this._safeGradKey = k;
+      this._safeGrad = g;
       return g;
     };
     const paintBackground = () => {
@@ -1249,11 +1255,12 @@ export class Compositor {
       } else {
         for (const it of valid) {
           const s = it.s;
-          const covers = s.x <= 0.005 && s.y <= 0.005 && (s.x + s.w) >= 0.995 && (s.y + s.h) >= 0.995;
+          const shape = s.shape === 'circle' || s.shape === 'oval' ? s.shape : null;
+          const covers = !shape && s.x <= 0.005 && s.y <= 0.005 && (s.x + s.w) >= 0.995 && (s.y + s.h) >= 0.995;
           const crop = s.crop && (s.crop.l || s.crop.r || s.crop.t || s.crop.b)
             ? { l: +s.crop.l || 0, r: +s.crop.r || 0, t: +s.crop.t || 0, b: +s.crop.b || 0 }
             : null;
-          targets.set(it.key, { x: s.x * W, y: s.y * H2, w: s.w * W, h: s.h * H2, full: covers, pip: s.w * s.h < 0.2 && s.w < 0.5, z: it.i, srcId: it.id, slotIdx: it.i, crop, shadow: s.shadow !== false });
+          targets.set(it.key, { x: s.x * W, y: s.y * H2, w: s.w * W, h: s.h * H2, full: covers, pip: s.w * s.h < 0.2 && s.w < 0.5, z: it.i, srcId: it.id, slotIdx: it.i, crop, shadow: s.shadow !== false, shape });
         }
       }
     } else {
@@ -1293,6 +1300,7 @@ export class Compositor {
       a.slotIdx = t.slotIdx;
       a.crop = t.crop || null;
       a.shadow = t.shadow !== false;
+      a.shape = t.shape || null;
     }
     for (const [id, a] of this.anim) {
       if (!targets.has(id)) {
@@ -1358,7 +1366,7 @@ export class Compositor {
       const r = ajustarOverlay(vel.videoWidth, vel.videoHeight, W, H, false);
       try {
         ctx.drawImage(vel, r.x, r.y, r.w, r.h);
-      } catch {}
+      } catch { }
     }
 
     // overlays da marca: vÃ¡rios PNGs/WebPs empilhados, na ordem; mantÃ©m o campo antigo por compatibilidade
@@ -2081,7 +2089,7 @@ export class Compositor {
     try {
       c.getContext('2d').drawImage(el, 0, 0, w, h);
       this._frameCacheAt.set(id, now);
-    } catch {}
+    } catch { }
   }
 
   drawTile(s, a, color) {
@@ -2098,6 +2106,7 @@ export class Compositor {
       ctx.translate(-cx, -cy);
     }
     const isNested = s.kind === 'scene';
+    const shape = a.shape === 'circle' || a.shape === 'oval' ? a.shape : null;
     const useAlphaCanvas = s.kind === 'browser' && !!s.transparent && s.canvasEl instanceof HTMLCanvasElement;
     const alphaSrc = s.kind === 'image' || (s.kind === 'browser' && !!s.transparent);
     const shadowOff = alphaSrc || brand.shadows === false || (this.freeScene ? a.shadow === false : (a.shadow === false || this.noShadowIds?.has(a.srcId || s.id)));
@@ -2106,7 +2115,22 @@ export class Compositor {
       ctx.shadowBlur = H * 0.03;
       ctx.shadowOffsetY = H * 0.008;
     }
-    roundRectPath(ctx, a.x, a.y, a.w, a.h, isNested || alphaSrc ? 0 : r);
+    const circD = shape === 'circle' ? Math.max(2, Math.min(a.w, a.h)) : 0;
+    const drawX = shape === 'circle' ? a.x + (a.w - circD) / 2 : a.x;
+    const drawY = shape === 'circle' ? a.y + (a.h - circD) / 2 : a.y;
+    const drawW = shape === 'circle' ? circD : a.w;
+    const drawH = shape === 'circle' ? circD : a.h;
+    if (shape === 'circle') {
+      ctx.beginPath();
+      ctx.arc(drawX + circD / 2, drawY + circD / 2, circD / 2, 0, Math.PI * 2);
+      ctx.closePath();
+    } else if (shape === 'oval') {
+      ctx.beginPath();
+      ctx.ellipse(a.x + a.w / 2, a.y + a.h / 2, Math.max(1, a.w / 2), Math.max(1, a.h / 2), 0, 0, Math.PI * 2);
+      ctx.closePath();
+    } else {
+      roundRectPath(ctx, a.x, a.y, a.w, a.h, isNested || alphaSrc ? 0 : r);
+    }
     if (!isNested && !alphaSrc) {
       ctx.fillStyle = '#0d0d14';
       ctx.fill();
@@ -2146,8 +2170,8 @@ export class Compositor {
     }
     // No vertical "Tela cheia", encaixa o quadro inteiro (com fundo desfocado) em vez de cortar
     // as laterais de um vÃ­deo 16:9. Ajuste manual de corte continua mandando quando existe.
-    const autoPortrait = !isNested && isAutoPortrait({ source: s, vw, vh, vertical: this.vertical, adjust });
-    const contain = isNested ? true : sourceContain({ source: s, vw, vh, vertical: this.vertical, adjust, baseContain });
+    const autoPortrait = !isNested && !shape && isAutoPortrait({ source: s, vw, vh, vertical: this.vertical, adjust });
+    const contain = isNested ? true : (shape && !(s.kind === 'browser' && s.transparent) ? false : sourceContain({ source: s, vw, vh, vertical: this.vertical, adjust, baseContain }));
     const hasCache = s.kind === 'media' && !s.camOff && this._frameCache.has(s.id);
     // Durante o seek, segura o Ãºltimo quadro bom mesmo que o readyState ainda esteja 2 (superfÃ­cie pode estar vazia).
     if (ready && !s.camOff && !(seeking && hasCache)) {
@@ -2161,27 +2185,27 @@ export class Compositor {
           const cb = Math.max(0, Math.min(0.95, +a.crop.b || 0));
           const cw = Math.max(1, vw * Math.max(0.04, 1 - cl - cr));
           const ch = Math.max(1, vh * Math.max(0.04, 1 - ct - cb));
-          ctx.drawImage(el, vw * cl, vh * ct, cw, ch, a.x, a.y, a.w, a.h);
+          ctx.drawImage(el, vw * cl, vh * ct, cw, ch, drawX, drawY, drawW, drawH);
         } else {
-          ctx.drawImage(el, a.x, a.y, a.w, a.h);
+          ctx.drawImage(el, drawX, drawY, drawW, drawH);
         }
       } else {
         if (contain && !alphaSrc) {
           if (autoPortrait || (this.vertical && !isImg && vw / vh > a.w / a.h * 1.05)) {
             // Retrato no palco horizontal (ou 16:9 dentro de 9:16): preenche com o próprio quadro
             // desfocado e mostra a fonte inteira, sem forçar o enquadramento horizontal.
-            this.blurredCover(el, a.x, a.y, a.w, a.h, vw, vh, `v:${s.id}`);
+            this.blurredCover(el, drawX, drawY, drawW, drawH, vw, vh, `v:${s.id}`);
           } else {
             ctx.fillStyle = '#000';
-            ctx.fillRect(a.x, a.y, a.w, a.h);
+            ctx.fillRect(drawX, drawY, drawW, drawH);
           }
         }
         const fx = !contain && this.vfx && s.kind === 'camera' && !isImg && !isCanvas ? this.vfx.frame(s.id, el) : null;
         const gFocus = !contain && s.kind === 'camera' ? this.vfx?.globalFocus?.(s.id, el, { vertical: this.vertical }) || null : null;
         const focus = gFocus || fx?.focus || null;
         // Com enquadramento automÃ¡tico ativo, o foco/zoom assume o corte; sem foco, mantÃ©m o ajuste manual.
-        if (fx) this.drawCover(fx.img, a.x, a.y, a.w, a.h, fx.w, fx.h, false, focus, focus ? null : adjust);
-        else this.drawCover(el, a.x, a.y, a.w, a.h, vw, vh, contain, focus, adjust);
+        if (fx) this.drawCover(fx.img, drawX, drawY, drawW, drawH, fx.w, fx.h, false, focus, focus ? null : adjust);
+        else this.drawCover(el, drawX, drawY, drawW, drawH, vw, vh, contain, focus, adjust);
       }
     } else if (hasCache) {
       // Seek/rebuffer: mostra o Ãºltimo quadro bom em vez do desenho de iniciais.
@@ -2219,7 +2243,10 @@ export class Compositor {
     ctx.restore();
 
     const nameOn = isNested ? false : (s.kind === 'media' ? brand.showMediaNames !== false : brand.showNames);
-    if (nameOn && s.label && s.kind !== 'image' && a.a > 0.3) this.drawNameTag(s.label, a, color);
+    if (nameOn && s.label && s.kind !== 'image' && a.a > 0.3) {
+      const na = shape === 'circle' ? { ...a, x: drawX, y: drawY, w: drawW, h: drawH } : a;
+      this.drawNameTag(s.label, na, color);
+    }
   }
 
   // MÃ­dia sÃ³ de Ã¡udio: barras animadas + tÃ­tulo + progresso (leve, sem analisador; pulsa sÃ³ enquanto toca).
@@ -2459,7 +2486,7 @@ export class Compositor {
       ctx.clip();
       try {
         ctx.drawImage(ctx.canvas, lx - src / 2, ly - src / 2, src, src, lx - r, ly - r, r * 2, r * 2);
-      } catch {}
+      } catch { }
       ctx.restore();
       ctx.strokeStyle = '#d9a036';
       ctx.lineWidth = Math.max(2, W * 0.002);
@@ -2776,11 +2803,32 @@ export class PreviewView {
     v.sceneIds = v.freeScene ? (scene.sceneIds || []) : [];
     v.sceneKeys = v.freeScene ? (scene.sceneKeys || []) : [];
     v.sceneBg = hasTake ? null : (scene.sceneBg !== undefined ? scene.sceneBg : m.sceneBg);
-    v.noShadowIds = new Set(hasTake ? [] : (scene.noShadowIds !== undefined ? scene.noShadowIds : (m.noShadowIds || [])));
+    const srcNoSh = hasTake ? null : (scene.noShadowIds !== undefined ? scene.noShadowIds : m.noShadowIds);
+    const ns = v.noShadowIds;
+    if (!ns || !(ns instanceof Set)) v.noShadowIds = new Set(srcNoSh || []);
+    else {
+      let same = false;
+      const sz = srcNoSh ? (srcNoSh instanceof Set ? srcNoSh.size : srcNoSh.length) : 0;
+      if (sz === ns.size) {
+        same = true;
+        if (srcNoSh) for (const id of srcNoSh) if (!ns.has(id)) { same = false; break; }
+      }
+      if (!same) {
+        ns.clear();
+        if (srcNoSh) for (const id of srcNoSh) ns.add(id);
+      }
+    }
     v.stage = scene.stage || m.stage;
     v.dsk = m.dsk; // como no ATEM: DSK no ar aparece tambÃ©m na prÃ©via
     v.cc = m.cc; // legenda ao vivo: mesma camada no retorno, no vertical e na prÃ©via
-    v.ticker = m.ticker ? { ...m.ticker, offset: this.tickOffset } : null;
+    if (m.ticker) {
+      if (!this._tickerObj) this._tickerObj = {};
+      Object.assign(this._tickerObj, m.ticker);
+      this._tickerObj.offset = this.tickOffset;
+      v.ticker = this._tickerObj;
+    } else {
+      v.ticker = null;
+    }
     v.render();
     if (v.ticker) this.tickOffset = v.ticker.offset;
   }

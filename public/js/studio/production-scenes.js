@@ -7,37 +7,23 @@
 //   - Cenas aninhadas: uma cena pode ser adicionada dentro de outra (com detecção de ciclo).
 //   - Fontes duplicadas: a mesma fonte (ou cena) pode aparecer mais de uma vez com posição/tamanho próprios.
 //   - Redimensionamento direto na tela: arraste o corpo p/ mover e os cantos p/ redimensionar no monitor.
-import { PRESETS, MAX_SLOTS, placeCopy } from './layout-editor.js';
+import {
+  PRESETS,
+  MAX_SLOTS,
+  MIN_DIM,
+  MAX_DIM,
+  r3,
+  clamp as clamp01,
+  cloneSlot,
+  applyShapeToSlot,
+  openUniversalSlotEditor,
+} from './layout-editor.js';
 import { PreviewView } from './compositor.js';
 import { esc } from '../ui.js';
 
 const genId = () => 'sc-' + Math.random().toString(36).slice(2, 10);
 const genUid = () => 'u-' + Math.random().toString(36).slice(2, 9);
 const t = (s) => window.CDi18n?.t(s) ?? s;
-const clamp01 = (v, a, b) => Math.min(b, Math.max(a, v));
-const MIN_DIM = 0.04;
-const MAX_DIM = 4.0;
-const r3 = (v) => Math.round(v * 1000) / 1000;
-const normCrop = (c) => {
-  let l = clamp01(+(c?.l) || 0, 0, 0.95);
-  let r = clamp01(+(c?.r) || 0, 0, 0.95);
-  let t = clamp01(+(c?.t) || 0, 0, 0.95);
-  let b = clamp01(+(c?.b) || 0, 0, 0.95);
-  if (l + r > 0.96) { const k = 0.96 / (l + r); l *= k; r *= k; }
-  if (t + b > 0.96) { const k = 0.96 / (t + b); t *= k; b *= k; }
-  return { l: r3(l), r: r3(r), t: r3(t), b: r3(b) };
-};
-const hasCrop = (c) => !!(c && (c.l > 0.001 || c.r > 0.001 || c.t > 0.001 || c.b > 0.001));
-const cloneSlot = (sl) => {
-  const w = r3(clamp01(+sl?.w || 0.2, MIN_DIM, MAX_DIM));
-  const h = r3(clamp01(+sl?.h || 0.2, MIN_DIM, MAX_DIM));
-  const x = r3(clamp01(+sl?.x || 0, -w + MIN_DIM, 1 - MIN_DIM));
-  const y = r3(clamp01(+sl?.y || 0, -h + MIN_DIM, 1 - MIN_DIM));
-  const out = { x, y, w, h };
-  if (hasCrop(sl?.crop)) out.crop = normCrop(sl.crop);
-  if (sl?.shadow === false) out.shadow = false;
-  return out;
-};
 const KIND = { camera: 'Câmera', screen: 'Tela', media: 'Mídia', browser: 'Navegador', ndi: 'NDI', ingest: 'Rede', guest: 'Convidado', image: 'Imagem', audio: 'Áudio', music: 'Música', scene: 'Cena' };
 const kindLabel = (k) => KIND[k] || 'Fonte';
 
@@ -62,10 +48,18 @@ const ICO_AUD_V = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" s
 const ICO_AUD_H = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6"/><rect x="10" y="4" width="4" height="4" rx="1" fill="currentColor"/><line x1="4" y1="12" x2="20" y2="12"/><rect x="6" y="10" width="4" height="4" rx="1" fill="currentColor"/><line x1="4" y1="18" x2="20" y2="18"/><rect x="13" y="16" width="4" height="4" rx="1" fill="currentColor"/></svg>';
 const AUD_BUS_IDS = ['A', 'B', 'C', 'D', 'E', 'F', 'G'];
 const AUD_MODE_KEY = 'castdeck.obsDock.audMode.v1';
+const AUD_ACTIVE_KEY = 'castdeck.obsDock.audActiveOnly.v1';
+const SCENE_TRANS_OPTS = [
+  { id: 'default', label: 'Padrão da mesa', val: null },
+  { id: 'cut', label: 'Corte seco', val: { kind: 'cut', ms: 0 } },
+  { id: 'mix300', label: 'Dissolve 300 ms', val: { kind: 'mix', ms: 300 } },
+  { id: 'mix500', label: 'Dissolve 500 ms', val: { kind: 'mix', ms: 500 } },
+  { id: 'mix1000', label: 'Dissolve 1s', val: { kind: 'mix', ms: 1000 } },
+];
 
 const audDbPos = (db) => (db <= -60 ? 0 : db >= 0 ? 1 : db < -20 ? ((db + 60) / 40) * 0.4 : 0.4 + ((db + 20) / 20) * 0.6);
 
-export function createProductionScenes({ S, comp, $, toast, modal, promptDialog, confirmDialog, saveStudio, setStage, setLayout, setSolo, toggleBanner, setTakeNull, renderTiles, renderStagebar, renderLayouts, syncTally, getSwitcher, getMixer, openAudioTab, toggleHostMic, openAddSourcePanel, getBackgroundOptions, uploadSceneBg, gfx, isRebound, onChange, onSelectChange }) {
+export function createProductionScenes({ S, comp, $, toast, modal, promptDialog, confirmDialog, saveStudio, setStage, setLayout, setSolo, toggleBanner, setTakeNull, renderTiles, renderStagebar, renderLayouts, syncTally, getSwitcher, getMixer, openAudioTab, toggleHostMic, openAddSourcePanel, getBackgroundOptions, uploadSceneBg, gfx, isRebound, controls, onChange, onSelectChange }) {
   const list = () => (S.brand.scenes ||= []);
   let renderTimer = 0;
   let applying = false; // evita que syncActive() sobrescreva a cena durante troca/edição
@@ -74,9 +68,233 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
   let copiedTransform = null; // clipboard de transformação (x,y,w,h,crop)
   let ctxMenuEl = null;
   let lastStudioStageSig = ''; // detecta mudanças reais feitas no Palco (modo Fontes/Estúdio)
+  let activeEditor = null; // sincroniza remoções ao vivo quando o Construtor de layout estiver aberto
+  let learnMode = false; // modo cadastro inline de MIDI / atalhos em Cenas, Fontes, GCs e Áudio
+  let learnKind = 'midi'; // 'midi' | 'key'
+  let learnKeyId = null;
+  let wizScope = 'all'; // 'all' | 'scenes' | 'gcs' | 'audio' | 'faders'
+  let midiUnsub = null;
+  let thumbObserver = null;
+  let thumbObsReady = false;
+  const visibleThumbs = new Set();
+  let dragSceneFromIdx = -1;
   const undoStacks = new Map(); // sceneId -> [{ layout, stage, slots }]
   const thumbViews = new Map(); // sceneId -> { canvas, view, sig } miniaturas ao vivo do dock OBS
   const sceneMutedChannels = new Set(); // canais de áudio mutados especificamente pelo Mute de cena
+
+  const volActionId = (id) => (id === '__master' ? 'audio.master.vol' : id === 'music:ambient' ? 'audio.music.vol' : id === 'pad:sfx' ? 'audio.pad.vol' : `audio.ch.vol.${id}`);
+  const muteActionId = (id) => (id === '__master' ? 'audio.master.mute' : id === 'music:ambient' ? 'audio.music.mute' : id === 'pad:sfx' ? 'audio.pad.mute' : `audio.ch.mute.${id}`);
+
+  const bindInfo = (actionId, { continuous = false } = {}) => {
+    const midi = controls?.getMidi?.();
+    const mst = midi?.status?.();
+    const m = midi?.getMapping?.(actionId);
+    const mShort = m ? midi.describeShort(m) : '';
+    const hk = controls?.getHotkey?.(actionId) || '';
+    const hkDef = !hk && !continuous ? (controls?.getDefaultHotkey?.(actionId) || '') : '';
+    const isLearning = (learnKind === 'midi' && mst?.learnId === actionId) || (learnKind === 'key' && learnKeyId === actionId);
+    const activeLearning = mst?.learnId === actionId || learnKeyId === actionId;
+    if (learnKind === 'key') {
+      const text = activeLearning ? t('Tecla…') : (hk || hkDef || (continuous ? 'CC' : `+ ${t('Tecla')}`));
+      return { text, mapped: !!hk, isDef: !hk && !!hkDef, learning: isLearning || activeLearning, continuous, mShort, hk };
+    }
+    const text = activeLearning ? (continuous ? t('Mova…') : t('Aperte…')) : (mShort || (continuous ? '+ CC' : '+ MIDI'));
+    return { text, mapped: !!mShort, isDef: false, learning: isLearning || activeLearning, continuous, mShort, hk };
+  };
+
+  function bindBadgeHtml(actionId, { continuous = false, cls = '', compact = false } = {}) {
+    if (!learnMode || !actionId) return '';
+    const info = bindInfo(actionId, { continuous });
+    const title = learnKind === 'key'
+      ? (continuous ? t('Faders contínuos usam MIDI CC (0–127)') : t('Clique para definir atalho · Botão direito limpa'))
+      : t('Clique para aprender MIDI · Shift+clique: atalho · Botão direito limpa');
+    return `<button type="button" class="sw-bind ${cls} ${info.mapped ? 'is-mapped' : ''} ${info.isDef ? 'is-def' : ''} ${info.learning ? 'is-learning' : ''} ${continuous ? 'is-cc' : ''} ${compact ? 'is-compact' : ''}" data-act="bind" data-bind-id="${esc(actionId)}" ${continuous ? 'data-bind-cont="1"' : ''} title="${esc(title)}">${esc(compact && !info.mapped && !info.learning && !info.isDef ? '+' : info.text)}</button>`;
+  }
+
+  function learnSubmenuItems(actionId, { continuous = false } = {}) {
+    if (!actionId || !controls) return [];
+    const midi = controls.getMidi?.();
+    const hasMidi = !!midi?.getMapping?.(actionId);
+    const hasHk = !!controls.isCustomHotkey?.(actionId);
+    const items = [
+      {
+        label: hasMidi ? `${t('Trocar MIDI')} (${midi.describeShort(midi.getMapping(actionId))})` : t('Cadastrar MIDI…'),
+        run: () => {
+          setLearnMode(true, { kind: 'midi', rerender: true });
+          midi?.startInlineLearn?.(actionId);
+        },
+      },
+    ];
+    if (!continuous) {
+      items.push({
+        label: hasHk ? `${t('Trocar atalho')} (${controls.getHotkey(actionId)})` : t('Cadastrar atalho…'),
+        run: () => {
+          setLearnMode(true, { kind: 'key', rerender: true });
+          startDockHotkey(actionId);
+        },
+      });
+    }
+    if (hasMidi) items.push({ label: t('Limpar MIDI'), danger: true, run: () => { midi?.clearMapping?.(actionId); syncLearnBadges(); } });
+    if (hasHk) items.push({ label: t('Limpar atalho'), danger: true, run: () => { controls.clearHotkey?.(actionId); syncLearnBadges(); } });
+    return items;
+  }
+
+  function buildDockWizardQueue(scope = wizScope) {
+    const queue = [];
+    const wantScenes = scope === 'all' || scope === 'scenes';
+    const wantGcs = scope === 'all' || scope === 'gcs';
+    const wantAudio = scope === 'all' || scope === 'audio';
+    const wantFaders = scope === 'all' || scope === 'audio' || scope === 'faders';
+    if (wantScenes) {
+      for (const sc of list()) queue.push({ id: `pscene.cut.${sc.id}`, label: `${t('Cena')} · ${sc.name}`, continuous: false });
+    }
+    if (wantGcs) {
+      for (const bn of (S.banners || [])) queue.push({ id: `gc.${bn.id}`, label: `GC · ${bn.title}`, continuous: false });
+      const wgMod = gfx?.getWidgets?.();
+      for (const x of (wgMod?.deckItems?.() || []).filter((w) => /^(clock|weather|forecast)$/.test(w.id))) {
+        queue.push({ id: `overlay.wg.${x.id}`, label: `Widget · ${x.label || x.id}`, continuous: false });
+      }
+      if (gfx?.getDsk?.()) {
+        queue.push({ id: 'overlay.dsk.0', label: 'DSK 1', continuous: false });
+        queue.push({ id: 'overlay.dsk.1', label: 'DSK 2', continuous: false });
+      }
+      if (gfx?.getCaptions?.()) queue.push({ id: 'overlay.cc', label: t('Legenda'), continuous: false });
+    }
+    if (wantFaders) queue.push({ id: 'audio.master.vol', label: `${t('Master')} (${t('Fader')})`, continuous: true });
+    if (wantAudio) {
+      queue.push({ id: 'audio.master.mute', label: `${t('Master')} (M)`, continuous: false });
+      queue.push({ id: 'audio.dim', label: `${t('Master')} (DIM)`, continuous: false });
+    }
+    if (wantFaders || wantAudio) {
+      for (const r of audioDockChannels()) {
+        if (wantFaders) queue.push({ id: volActionId(r.id), label: `${r.name} (${t('Fader')})`, continuous: true });
+        if (wantAudio) queue.push({ id: muteActionId(r.id), label: `${r.name} (M)`, continuous: false });
+      }
+    }
+    return queue;
+  }
+
+  function startDockHotkey(actionId) {
+    if (!controls?.startHotkeyLearn) return;
+    controls.getMidi?.()?.stopInlineLearn?.();
+    if (learnKeyId === actionId) {
+      controls.stopHotkeyLearn?.();
+      learnKeyId = null;
+      syncLearnBadges();
+      return;
+    }
+    learnKeyId = actionId;
+    syncLearnBadges();
+    controls.startHotkeyLearn(actionId, () => {
+      learnKeyId = null;
+      syncLearnBadges();
+    });
+  }
+
+  function learnBarHtml() {
+    if (!learnMode) return '';
+    const midi = controls?.getMidi?.();
+    const mst = midi?.status?.() || { active: false, inputs: [], deviceId: '', lastSignal: '', inlineWiz: null, mappedCount: 0 };
+    const wiz = mst.inlineWiz;
+    if (wiz) {
+      const pct = Math.round((wiz.idx / Math.max(1, wiz.total)) * 100);
+      const isCont = !!wiz.current?.continuous;
+      return `<div class="sw-learn-bar is-wiz" id="sw-learn-bar">
+        <span class="sw-lb-step">${t('Passo')} ${wiz.idx + 1}/${wiz.total}</span>
+        <b class="sw-lb-cur">${esc(wiz.current?.label || '')}</b>
+        <span class="sw-lb-cue">${esc(isCont ? t('Mova um fader/knob (CC)…') : t('Pressione um botão ou pad…'))}</span>
+        <span class="sw-lb-prog"><i style="width:${pct}%"></i></span>
+        <button type="button" class="btn sm ghost" data-act="lb-wiz-prev" ${wiz.idx === 0 ? 'disabled' : ''}>←</button>
+        <button type="button" class="btn sm ghost" data-act="lb-wiz-skip">${t('Pular')} →</button>
+        <button type="button" class="btn sm" data-act="lb-wiz-stop">${t('Concluir')}</button>
+      </div>`;
+    }
+    const devOpts = `<option value="">${t('Todos os controladores')}</option>${(mst.inputs || []).map((i) => `<option value="${esc(i.id)}" ${i.id === mst.deviceId ? 'selected' : ''}>${esc(i.name || i.id)}</option>`).join('')}`;
+    return `<div class="sw-learn-bar" id="sw-learn-bar">
+      <div class="sw-lb-seg" role="group" aria-label="${t('Tipo de cadastro')}">
+        <button type="button" class="${learnKind === 'midi' ? 'on' : ''}" data-act="lb-kind" data-kind="midi">MIDI</button>
+        <button type="button" class="${learnKind === 'key' ? 'on' : ''}" data-act="lb-kind" data-kind="key">${t('Atalho')}</button>
+      </div>
+      ${learnKind === 'midi' ? `
+        <select class="sw-lb-dev" data-act="lb-dev" aria-label="${t('Controlador MIDI')}">${devOpts}</select>
+        <button type="button" class="btn sm ${mst.active ? '' : 'primary'}" data-act="lb-midi-on">${mst.active ? t('MIDI ativo') : t('Ativar MIDI')}</button>
+        <select class="sw-lb-scope" data-act="lb-scope" aria-label="${t('Escopo do guia rápido')}" title="${t('Filtrar o que o guia rápido vai mapear')}">
+          <option value="all" ${wizScope === 'all' ? 'selected' : ''}>${t('Tudo')}</option>
+          <option value="scenes" ${wizScope === 'scenes' ? 'selected' : ''}>${t('Só Cenas')}</option>
+          <option value="gcs" ${wizScope === 'gcs' ? 'selected' : ''}>${t('Só GCs')}</option>
+          <option value="audio" ${wizScope === 'audio' ? 'selected' : ''}>${t('Só Áudio')}</option>
+          <option value="faders" ${wizScope === 'faders' ? 'selected' : ''}>${t('Só Faders')}</option>
+        </select>
+        <button type="button" class="btn sm" data-act="lb-wiz">${t('Guia rápido')}</button>
+        <span class="sw-lb-sig" data-lb-sig title="${t('Último sinal MIDI')}"><i></i><span>${esc(mst.lastSignal || t('Aguardando sinal'))}</span></span>
+      ` : `
+        <span class="sw-lb-hint">${t('Clique em qualquer badge e pressione a tecla · Esc cancela · Botão direito limpa')}</span>
+      `}
+      <span class="grow"></span>
+      ${learnKind === 'midi' && (mst.conflictsCount || 0) > 0 ? `<button type="button" class="btn sm danger" data-act="lb-fix-conf" title="${t('Remove duplicatas do Pad mantendo os controles globais')}">⚠ ${t('Conflitos')} (${mst.conflictsCount})</button>` : ''}
+      ${learnKind === 'midi' ? `<button type="button" class="btn sm ghost danger" data-act="lb-clear-all" ${(mst.totalMappedCount || 0) > 0 ? '' : 'disabled'} title="${t('Limpar TODOS os mapeamentos MIDI (globais + Pad)')}">${t('Limpar todos MIDI')}</button>` : ''}
+      <button type="button" class="btn sm ghost" data-act="lb-open">${t('Lista completa')}</button>
+      <button type="button" class="btn sm primary" data-act="lb-done">${t('Concluir')}</button>
+    </div>`;
+  }
+
+  function syncLearnBadges(dock = $('#sw-obs-dock')) {
+    const toggleBtn = $('#sw-learn-btn');
+    if (toggleBtn) {
+      toggleBtn.classList.toggle('active', learnMode);
+      toggleBtn.setAttribute('aria-pressed', String(learnMode));
+    }
+    if (!dock) return;
+    dock.classList.toggle('is-learn', learnMode);
+    if (!learnMode) return;
+    const bar = dock.querySelector('#sw-learn-bar');
+    if (bar) {
+      const tmp = document.createElement('div');
+      tmp.innerHTML = learnBarHtml();
+      const nextBar = tmp.firstElementChild;
+      if (nextBar) bar.replaceWith(nextBar);
+    }
+    dock.querySelectorAll('[data-act="bind"]').forEach((btn) => {
+      const id = btn.dataset.bindId;
+      const cont = btn.dataset.bindCont === '1';
+      const compact = btn.classList.contains('is-compact');
+      const info = bindInfo(id, { continuous: cont });
+      btn.textContent = compact && !info.mapped && !info.learning && !info.isDef ? '+' : info.text;
+      btn.classList.toggle('is-mapped', info.mapped);
+      btn.classList.toggle('is-def', info.isDef);
+      btn.classList.toggle('is-learning', info.learning);
+    });
+  }
+
+  function setLearnMode(on, { kind, rerender = true } = {}) {
+    const next = !!on;
+    if (kind === 'midi' || kind === 'key') learnKind = kind;
+    const changed = next !== learnMode;
+    learnMode = next;
+    if (!learnMode) {
+      controls?.getMidi?.()?.stopInlineLearn?.();
+      controls?.stopHotkeyLearn?.();
+      learnKeyId = null;
+      if (midiUnsub) { try { midiUnsub(); } catch {} midiUnsub = null; }
+    } else if (!midiUnsub && controls?.getMidi?.()?.subscribe) {
+      midiUnsub = controls.getMidi().subscribe(() => { if (learnMode) syncLearnBadges(); });
+    }
+    const toggleBtn = $('#sw-learn-btn');
+    if (toggleBtn) {
+      toggleBtn.classList.toggle('active', learnMode);
+      toggleBtn.setAttribute('aria-pressed', String(learnMode));
+    }
+    if (rerender || changed) renderDock();
+    else syncLearnBadges();
+  }
+
+  function toggleLearnMode() {
+    setLearnMode(!learnMode);
+    if (learnMode && learnKind === 'midi') {
+      const midi = controls?.getMidi?.();
+      if (midi && !midi.status?.()?.active) midi.enable?.({ silent: true });
+    }
+  }
 
   function closeCtxMenu() {
     if (ctxMenuEl) { ctxMenuEl.remove(); ctxMenuEl = null; }
@@ -279,7 +497,7 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
       id: genId(),
       name,
       layout: free ? 'free' : S.layout,
-      slots: free ? (custom ? custom.slots.slice(0, stage.length).map((s) => ({ x: s.x, y: s.y, w: s.w, h: s.h })) : defaultSlots(stage.length)) : [],
+      slots: free ? (custom ? custom.slots.slice(0, stage.length).map((s) => cloneSlot(s, { allowOverflow: false })) : defaultSlots(stage.length)) : [],
       stage,
       solo: S.solo || null,
       banner: null,
@@ -444,12 +662,15 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
       if (a && a.w > 4 && a.h > 4) {
         const w = clamp01(a.w / W, MIN_DIM, MAX_DIM);
         const h = clamp01(a.h / H, MIN_DIM, MAX_DIM);
+        const prevSlot = scene.slots?.[i];
         out.push(cloneSlot({
           x: a.x / W,
           y: a.y / H,
           w,
           h,
-          crop: a.crop || null,
+          crop: a.crop || prevSlot?.crop || null,
+          shape: a.shape || prevSlot?.shape || 'rect',
+          shadow: prevSlot?.shadow === false ? false : undefined,
         }));
       } else {
         out.push({ ...fallback[i] });
@@ -478,6 +699,7 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
     scene.slots[idx] = cloneSlot(slot);
     const payload = scenePayload(scene);
     const editOnPreviewOfLive = target === 'pvw' && S.switcher && S.pvwMode === 'scene' && scene.id === S.programSceneId && S.take === null;
+    const dirtyChanged = editOnPreviewOfLive && previewDirtySceneId !== scene.id;
     if (editOnPreviewOfLive) {
       previewDirtySceneId = scene.id;
     } else if (scene.id === S.programSceneId && S.take === null) {
@@ -491,6 +713,20 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
     if (tv) {
       tv.sig = '';
       tv.view.set({ take: null, stage: payload.stage, layout: payload.layout, solo: payload.solo, freeScene: payload.freeScene, sceneSlots: payload.sceneSlots, sceneIds: payload.sceneIds, sceneKeys: payload.sceneKeys, sceneBg: payload.sceneBg, noShadowIds: payload.noShadowIds });
+    }
+    if (dirtyChanged && !commit) {
+      getSwitcher?.()?.refresh?.();
+      const cardWrap = $('#sw-obs-dock')?.querySelector(`.sw-sc-card[data-id="${CSS.escape(scene.id)}"]`);
+      if (cardWrap) {
+        cardWrap.classList.add('dirty');
+        const cvWrap = cardWrap.querySelector('.sw-sc-cv-wrap');
+        if (cvWrap && !cvWrap.querySelector('.sw-sc-dirty-tag')) {
+          const tag = document.createElement('span');
+          tag.className = 'sw-sc-dirty-tag';
+          tag.textContent = t('EDITADA');
+          cvWrap.appendChild(tag);
+        }
+      }
     }
     if (commit) {
       saveStudio();
@@ -722,22 +958,79 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
 
   function autoScene(scene) {
     if (!scene) return;
+    if (scene.trans?.kind === 'cut') {
+      cutScene(scene);
+      return;
+    }
+    const ms = Number(scene.trans?.ms) || S.transMs || 500;
     const sw = getSwitcher?.();
     if (S.switcher && sw?.take) {
       S.previewSceneId = scene.id;
       sw.setPreviewScene(scenePayload(scene));
-      sw.take('mix');
+      const prevMs = S.transMs;
+      if (scene.trans?.ms) S.transMs = ms;
+      try { sw.take('mix'); } finally { if (scene.trans?.ms) S.transMs = prevMs; }
       render();
       return;
     }
     const prev = S.programSceneId;
-    applyScene(scene, { cut: false, ms: S.transMs || 500 });
+    applyScene(scene, { cut: false, ms });
     if (prev && prev !== scene.id) S.previewSceneId = prev;
     render();
   }
 
+  function sceneTransShort(sc) {
+    if (!sc?.trans) return '';
+    if (sc.trans.kind === 'cut') return t('Corte');
+    const ms = Number(sc.trans.ms) || 500;
+    return ms >= 1000 ? `${(ms / 1000).toFixed(ms % 1000 ? 1 : 0)}s` : `${ms}ms`;
+  }
+
+  function setSceneTrans(sc, trans) {
+    if (!sc) return;
+    sc.trans = trans ? { kind: trans.kind === 'cut' ? 'cut' : 'mix', ms: Math.max(0, Number(trans.ms) || 0) } : null;
+    saveStudio();
+    render();
+    onChange?.();
+    const lbl = sc.trans ? sceneTransShort(sc) : t('Padrão da mesa');
+    toast?.(`${sc.name}: ${t('transição')} → ${lbl}`, 'ok');
+  }
+
   function cut(i) { cutScene(list()[i]); }
+  function activateSceneCard(i) {
+    const sc = list()[i];
+    if (!sc) return;
+    if (sc.trans?.kind === 'mix') autoScene(sc);
+    else cutScene(sc);
+  }
   function preview(i) { const sc = list()[i]; if (sc) applyScene(sc, { preview: true }); }
+
+  function isItemOffline(item) {
+    if (!item || isEmptySlot(item) || isSceneRef(item)) return false;
+    const src = S.sources.get(item.id);
+    return !src || !!src.camOff;
+  }
+
+  function sceneOfflineCount(sc) {
+    if (!sc || !Array.isArray(sc.stage)) return 0;
+    let count = 0;
+    for (const item of sc.stage) {
+      if (!item || item.hidden) continue;
+      if (isItemOffline(item)) count++;
+    }
+    return count;
+  }
+
+  function reorderScene(fromIdx, toIdx) {
+    const arr = list();
+    if (fromIdx === toIdx || fromIdx < 0 || toIdx < 0 || fromIdx >= arr.length || toIdx >= arr.length) return false;
+    const [moved] = arr.splice(fromIdx, 1);
+    arr.splice(toIdx, 0, moved);
+    saveStudio();
+    render();
+    onChange?.();
+    return true;
+  }
 
   function afterSceneEdit(scene, { animate = false } = {}) {
     saveStudio();
@@ -907,10 +1200,14 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
       for (let i = other.stage.length - 1; i >= 0; i--) {
         if (refSceneId(other.stage[i]) === sc.id) {
           other.stage.splice(i, 1);
-          if (other.layout === 'free' && Array.isArray(other.slots) && i < other.slots.length) other.slots.splice(i, 1);
+          if (Array.isArray(other.slots) && i < other.slots.length) other.slots.splice(i, 1);
         }
       }
+      if (Array.isArray(other.slots) && other.slots.length > other.stage.length) {
+        other.slots.length = other.stage.length;
+      }
     }
+    activeEditor?.pruneMissing?.(isOrphanItem);
     if (S.brand.activeSceneId === sc.id) S.brand.activeSceneId = arr[0].id;
     if (S.programSceneId === sc.id) applyScene(arr[0], { cut: true, ms: 0 });
     if (S.previewSceneId === sc.id) {
@@ -941,7 +1238,7 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
     if (isFull && item._fullPrev?.slot) {
       const prev = item._fullPrev;
       delete item._fullPrev;
-      scene.slots[idx] = { x: prev.slot.x, y: prev.slot.y, w: prev.slot.w, h: prev.slot.h };
+      scene.slots[idx] = cloneSlot(prev.slot);
       const targetIdx = clamp01(prev.idx, 0, scene.stage.length - 1);
       if (targetIdx !== idx) {
         const [movedItem] = scene.stage.splice(idx, 1);
@@ -959,7 +1256,7 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
     }
 
     // Entra em tela cheia: salva slot/índice anterior e eleva ao topo da pilha.
-    item._fullPrev = { slot: { ...slot }, idx };
+    item._fullPrev = { slot: cloneSlot(slot), idx };
     scene.slots[idx] = { x: 0, y: 0, w: 1, h: 1 };
     const topIdx = scene.stage.length - 1;
     if (idx !== topIdx) {
@@ -977,371 +1274,171 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
     return true;
   }
 
-  // Construtor completo de layout/composição da cena — espelha todos os recursos do layout-editor.js
-  // (modelos, ajuste fino X/Y/L/A, ímã 1%, igualar tamanho, 16:9, centralizar, distribuir, empilhar,
-  // duplicar, remover, desfazer Ctrl+Z, ordem das camadas e atalhos de teclado).
+  function isOrphanItem(item) {
+    if (!item || isEmptySlot(item)) return false;
+    if (isSceneRef(item)) return !findById(refSceneId(item));
+    return !S.sources.has(item.id);
+  }
+
+  // Remove itens órfãos (fontes/cenas já apagadas) e slots sobrando, preservando slots vazios intencionais.
+  function pruneSceneOrphans(scene) {
+    if (!scene || !Array.isArray(scene.stage)) return 0;
+    let removed = 0;
+    for (let i = scene.stage.length - 1; i >= 0; i--) {
+      if (!isOrphanItem(scene.stage[i])) continue;
+      const gone = scene.stage[i];
+      scene.stage.splice(i, 1);
+      if (Array.isArray(scene.slots) && i < scene.slots.length) scene.slots.splice(i, 1);
+      if (scene.solo === gone?.id) scene.solo = null;
+      if (selectedSlot.sceneId === scene.id) {
+        if (selectedSlot.idx === i) selectedSlot = { sceneId: scene.id, idx: -1 };
+        else if (selectedSlot.idx > i) selectedSlot.idx--;
+      }
+      removed++;
+    }
+    if (Array.isArray(scene.slots) && scene.slots.length > scene.stage.length) {
+      removed += scene.slots.length - scene.stage.length;
+      scene.slots.length = scene.stage.length;
+    }
+    if (removed > 0 && selectedSlot.sceneId === scene.id) {
+      if (selectedSlot.idx >= scene.stage.length) selectedSlot.idx = -1;
+      onSelectChange?.(selectedSlot);
+    }
+    return removed;
+  }
+
+  // Chamado quando uma fonte é apagada do estúdio: remove de TODAS as cenas e do Construtor aberto.
+  function pruneSource(id) {
+    if (!id) return 0;
+    let total = 0;
+    let touchedProgram = false;
+    let touchedPreview = false;
+    for (const sc of list()) {
+      if (!Array.isArray(sc.stage)) continue;
+      let hit = false;
+      for (let i = sc.stage.length - 1; i >= 0; i--) {
+        const it = sc.stage[i];
+        if (it?.id === id) {
+          sc.stage.splice(i, 1);
+          if (Array.isArray(sc.slots) && i < sc.slots.length) sc.slots.splice(i, 1);
+          if (selectedSlot.sceneId === sc.id) {
+            if (selectedSlot.idx === i) selectedSlot = { sceneId: sc.id, idx: -1 };
+            else if (selectedSlot.idx > i) selectedSlot.idx--;
+          }
+          total++;
+          hit = true;
+        }
+      }
+      if (Array.isArray(sc.slots) && sc.slots.length > sc.stage.length) {
+        sc.slots.length = sc.stage.length;
+        hit = true;
+      }
+      if (sc.solo === id) { sc.solo = null; hit = true; }
+      if (hit) {
+        if (sc.id === S.programSceneId) touchedProgram = true;
+        if (sc.id === S.previewSceneId) touchedPreview = true;
+      }
+    }
+    if (activeEditor) activeEditor.removeById(id);
+    if (total > 0) {
+      onSelectChange?.(selectedSlot);
+      const sw = getSwitcher?.();
+      if (touchedProgram && S.take === null) {
+        const pgm = findById(S.programSceneId);
+        if (pgm) applyScene(pgm, { cut: true, ms: 0 });
+      }
+      if (touchedPreview && S.switcher && S.pvwMode === 'scene') {
+        const pvw = findById(S.previewSceneId);
+        if (pvw) sw?.refreshScenePreview?.(scenePayload(pvw));
+      }
+      saveStudio();
+      render();
+      onChange?.();
+    }
+    return total;
+  }
+
+  function pickSourceItem(sc, targetIdx = -1) {
+    const srcs = [...S.sources.values()].filter((s) => !s.derivedFrom);
+    const nestedOpts = list().filter((other) => other.id !== sc.id && !wouldCycle(other.id, sc.id));
+    if (!srcs.length && !nestedOpts.length) {
+      toast(t('Nenhuma fonte ou cena disponível.'), 'warn');
+      return Promise.resolve(null);
+    }
+    return modal(`<div class="osc-picker">
+      <h4>${targetIdx >= 0 ? `${t('Escolher fonte para Slot')} #${targetIdx + 1}` : t('Adicionar na composição')}</h4>
+      ${srcs.length ? `<div class="osc-picker-sec">${t('Fontes')}</div>${srcs.map((s) => `<button class="btn osc-pick" data-src="${esc(s.id)}"><span class="osc-kind">${esc(kindLabel(s.kind))}</span><span class="osc-pick-lbl">${esc(s.label || s.id)}</span></button>`).join('')}` : ''}
+      ${nestedOpts.length ? `<div class="osc-picker-sec">${t('Cenas (aninhadas)')}</div>${nestedOpts.map((other) => `<button class="btn osc-pick osc-pick-scene" data-nscene="${esc(other.id)}"><span class="osc-kind scene">${t('Cena')}</span><span class="osc-pick-lbl">${esc(other.name)}</span></button>`).join('')}` : ''}
+    </div>`, {
+      onMount(pm, pclose) {
+        pm.querySelectorAll('[data-src]').forEach((b) => (b.onclick = () => pclose({ type: 'src', id: b.dataset.src })));
+        pm.querySelectorAll('[data-nscene]').forEach((b) => (b.onclick = () => pclose({ type: 'scene', id: b.dataset.nscene })));
+      },
+    }).then((pick) => {
+      if (!pick) return null;
+      if (pick.type === 'scene') {
+        const target = findById(pick.id);
+        if (!target) return null;
+        return { uid: genUid(), id: `scene:${target.id}`, sceneId: target.id, label: target.name, kind: 'scene' };
+      }
+      const s = S.sources.get(pick.id);
+      if (!s) return null;
+      return { uid: genUid(), id: s.id, label: s.label || '', kind: s.kind || '' };
+    });
+  }
+
+  // Usa o mesmo motor universal de layout-editor.js (100% paridade de ferramentas e formatos).
   async function editComposition(sc) {
     if (!sc) return;
+    const pruned = pruneSceneOrphans(sc);
+    if (pruned > 0) {
+      saveStudio();
+      render();
+      toast(`${pruned} ${t('item(ns) órfão(s) removido(s) da cena.')}`);
+    }
     ensureUids(sc);
     const stageCopy = (sc.stage || []).map((x) => ({ ...x }));
-    const hasValidSlots = sc.layout === 'free' && Array.isArray(sc.slots) && sc.slots.length === stageCopy.length;
-    const baseSlots = hasValidSlots ? sc.slots : defaultSlots(stageCopy.length);
-    const state = {
-      slots: baseSlots.map((s) => cloneSlot(s)),
-      stage: stageCopy,
-      sel: stageCopy.length ? 0 : -1,
-      snap: true,
-    };
-    const res = await modal(editorHtml(sc, state), { onMount: (m, close) => bindEditor(m, close, sc, state) });
-    if (res === 'save') {
+    const fallbackSlots = defaultSlots(stageCopy.length);
+    const baseSlots = stageCopy.map((_, i) => (Array.isArray(sc.slots) && sc.slots[i] ? sc.slots[i] : fallbackSlots[i]));
+    const res = await openUniversalSlotEditor({
+      title: `${t('Construtor de layout')} — ${sc.name}`,
+      subtitle: t('Arraste as fontes, puxe o canto para redimensionar ou use as ferramentas abaixo. O maior número fica por cima.'),
+      slots: baseSlots,
+      items: stageCopy,
+      allowOverflow: true,
+      minSlots: 0,
+      showNameField: false,
+      canDelete: false,
+      saveLabel: t('Salvar composição'),
+      cancelLabel: t('Cancelar'),
+      labelOf: (item) => itemLabel(item),
+      isNested: isSceneRef,
+      isEmpty: isEmptySlot,
+      onPickSource: (targetIdx) => pickSourceItem(sc, targetIdx),
+      onAddEmptySlot: (st) => ({ uid: genUid(), id: 'slot:empty', kind: 'slot', label: `${t('Slot')} #${st.slots.length + 1}`, empty: true }),
+      onDuplicateItem: (item) => ({ ...item, uid: genUid() }),
+      onBindSync: (ctrl) => {
+        activeEditor = {
+          sceneId: sc.id,
+          removeById: (id) => ctrl.removeById(id),
+          removeByUid: (sceneId, uid, fallbackIdx) => {
+            if (sceneId !== sc.id) return;
+            ctrl.removeByUid(uid, fallbackIdx);
+          },
+          pruneMissing: () => ctrl.pruneMissing(isOrphanItem),
+        };
+      },
+      onClose: () => { activeEditor = null; },
+      t,
+    });
+    if (res?.action === 'save') {
       sc.layout = 'free';
-      sc.slots = state.slots;
-      sc.stage = state.stage;
+      sc.slots = res.slots;
+      sc.stage = res.items || [];
+      pruneSceneOrphans(sc);
       afterSceneEdit(sc);
       toast(`${t('Composição de')} "${sc.name}" ${t('salva')}`, 'ok');
     }
-  }
-
-  function editorHtml(sc, state) {
-    const MIN = 0.04;
-    return `
-      <div class="se se-full">
-        <h3>${t('Construtor de layout')} — ${esc(sc.name)}</h3>
-        <p class="sub">${t('Arraste as fontes, puxe o canto para redimensionar ou use as ferramentas abaixo. O maior número fica por cima.')}</p>
-        <div class="le-tools" role="toolbar" aria-label="${t('Ferramentas do layout')}">
-          <div class="le-grp">
-            <button type="button" class="btn sm" id="se-add" title="${t('Adicionar fonte ou cena à composição')}">＋ ${t('Fonte')}</button>
-            <button type="button" class="btn sm" id="se-add-slot" title="${t('Adicionar slot vazio ao layout')}">＋ ${t('Slot')}</button>
-            <button type="button" class="btn sm primary" id="se-dup" title="${t('Duplicar a fonte selecionada (Ctrl+D)')}">⧉ ${t('Duplicar')}</button>
-            <button type="button" class="btn sm danger" id="se-rem" title="${t('Remover a fonte selecionada (Delete)')}">${t('Remover')}</button>
-          </div>
-          <div class="le-grp">
-            <button type="button" class="btn sm" id="se-same" title="${t('Deixa todos os espaços do mesmo tamanho do selecionado')}">⇔ ${t('Igualar')}</button>
-            <button type="button" class="btn sm" id="se-169" title="${t('Ajusta para proporção 16:9 (sem bordas pretas)')}">16:9</button>
-            <button type="button" class="btn sm" id="se-full" title="${t('Colocar selecionado em tela cheia (100%)')}">⛶ ${t('Cheia')}</button>
-            <button type="button" class="btn sm icon" id="se-ch" title="${t('Centralizar na horizontal')}">⇹</button>
-            <button type="button" class="btn sm icon" id="se-cv" title="${t('Centralizar na vertical')}">⇳</button>
-            <button type="button" class="btn sm" id="se-dh" title="${t('Distribuir todos lado a lado com espaçamento igual')}">⫴ ${t('Distribuir')}</button>
-            <button type="button" class="btn sm" id="se-dv" title="${t('Empilhar todos com espaçamento igual')}">☰ ${t('Empilhar')}</button>
-          </div>
-          <div class="le-grp">
-            <button type="button" class="btn sm icon" id="se-down" title="${t('Enviar para trás (por baixo)')}">◀</button>
-            <button type="button" class="btn sm icon" id="se-up" title="${t('Trazer para frente (por cima)')}">▶</button>
-            <button type="button" class="btn sm icon" id="se-undo" title="${t('Desfazer (Ctrl+Z)')}">↶</button>
-          </div>
-        </div>
-        <div class="le-canvas" id="se-canvas" tabindex="0" aria-label="${t('Área da cena: setas movem, Alt+setas redimensionam, Shift = passo maior')}"></div>
-        <div class="le-fine" id="se-fine">
-          <strong class="le-fine-ttl" id="se-fine-ttl">—</strong>
-          <label><span>X</span><input type="number" class="input" id="se-x" step="0.5" min="-300" max="96"></label>
-          <label><span>Y</span><input type="number" class="input" id="se-y" step="0.5" min="-300" max="96"></label>
-          <label><span>${t('Largura')}</span><input type="number" class="input" id="se-w" step="0.5" min="${MIN * 100}" max="400"></label>
-          <label><span>${t('Altura')}</span><input type="number" class="input" id="se-h" step="0.5" min="${MIN * 100}" max="400"></label>
-          <span class="hint le-unit">% ${t('da tela')}</span>
-          <label class="check le-snap"><input type="checkbox" id="se-snap" checked> ${t('Ímã 1%')}</label>
-        </div>
-        <p class="hint le-keys">${t('Setas movem · Alt+setas redimensionam · Shift = passo de 5% · Ctrl+D duplica · Ctrl+Z desfaz · Delete remove · Alt ao arrastar = sem ímã')}</p>
-        <div class="le-presets"><span class="hint">${t('Modelos')}:</span>
-          ${PRESETS.map((p, i) => `<button type="button" class="btn sm ghost" data-preset="${i}">${esc(p.name)}</button>`).join('')}
-        </div>
-        <div class="modal-actions">
-          <button type="button" class="btn" data-close>${t('Cancelar')}</button>
-          <button type="button" class="btn primary" id="se-save">${t('Salvar composição')}</button>
-        </div>
-      </div>`;
-  }
-
-  function bindEditor(m, close, sc, state) {
-    const MIN = 0.04;
-    const GAP = 0.02;
-    const r3 = (v) => Math.round(v * 1000) / 1000;
-    const pct = (v) => r3(v * 100);
-    const dims = (s) => `${Math.round(s.w * 1000) / 10}×${Math.round(s.h * 1000) / 10}%`;
-    const fit = (s) => {
-      s.w = r3(clamp01(s.w, MIN, MAX_DIM));
-      s.h = r3(clamp01(s.h, MIN, MAX_DIM));
-      s.x = r3(clamp01(s.x, -s.w + MIN, 1 - MIN));
-      s.y = r3(clamp01(s.y, -s.h + MIN, 1 - MIN));
-      return s;
-    };
-    const cv = m.querySelector('#se-canvas');
-    const q = (s) => m.querySelector(s);
-    const hist = [];
-    const cur = () => (state.sel >= 0 ? state.slots[state.sel] : null);
-    const curItem = () => (state.sel >= 0 ? state.stage[state.sel] : null);
-    const push = () => {
-      hist.push(JSON.stringify({ slots: state.slots, stage: state.stage, sel: state.sel }));
-      if (hist.length > 60) hist.shift();
-    };
-    const styleOf = (s, i) => `left:${s.x * 100}%;top:${s.y * 100}%;width:${s.w * 100}%;height:${s.h * 100}%;z-index:${i + 1}`;
-    const syncFine = () => {
-      const s = cur();
-      const it = curItem();
-      const has = !!s && !!it;
-      q('#se-fine-ttl').textContent = has ? `#${state.sel + 1} · ${itemLabel(it)}` : '—';
-      for (const k of ['x', 'y', 'w', 'h']) {
-        const inp = q('#se-' + k);
-        inp.disabled = !has;
-        if (has && document.activeElement !== inp) inp.value = pct(s[k]);
-        else if (!has) inp.value = '';
-      }
-      q('#se-down').disabled = !has || state.sel === 0;
-      q('#se-up').disabled = !has || state.sel >= state.slots.length - 1;
-      q('#se-dup').disabled = !has || state.slots.length >= MAX_SLOTS;
-      q('#se-rem').disabled = !has;
-      q('#se-same').disabled = !has;
-      q('#se-169').disabled = !has;
-      q('#se-full').disabled = !has;
-      q('#se-ch').disabled = !has;
-      q('#se-cv').disabled = !has;
-      q('#se-undo').disabled = !hist.length;
-    };
-    const updateEl = (i) => {
-      const el = cv.children[i];
-      if (!el || !state.slots[i]) return;
-      el.style.cssText = styleOf(state.slots[i], i);
-      const em = el.querySelector('em');
-      if (em) em.textContent = dims(state.slots[i]);
-    };
-    const draw = () => {
-      cv.innerHTML = '';
-      state.slots.forEach((s, i) => {
-        const it = state.stage[i];
-        const nested = isSceneRef(it);
-        const empty = isEmptySlot(it);
-        const el = document.createElement('div');
-        el.className = 'le-slot se-slot' + (i === state.sel ? ' sel' : '') + (nested ? ' nested' : '') + (empty ? ' empty' : '');
-        el.style.cssText = styleOf(s, i);
-        el.innerHTML = `<span class="se-z">#${i + 1}</span><strong class="se-slot-nm">${esc(empty ? `${t('Slot')} ${i + 1}` : itemLabel(it))}</strong><em>${empty ? t('duplo clique p/ fonte') : dims(s)}</em><i class="le-handle"></i>`;
-        el.ondblclick = (e) => {
-          if (e.target.classList.contains('le-handle')) return;
-          e.preventDefault();
-          e.stopPropagation();
-          openPickerForSlot(i);
-        };
-        el.onpointerdown = (e) => {
-          e.preventDefault();
-          cv.focus({ preventScroll: true });
-          state.sel = i;
-          const resize = e.target.classList.contains('le-handle');
-          const box = cv.getBoundingClientRect();
-          const start = { px: e.clientX, py: e.clientY, ...s };
-          let moved = false;
-          try { el.setPointerCapture(e.pointerId); } catch {}
-          cv.querySelectorAll('.le-slot').forEach((n, k) => n.classList.toggle('sel', k === i));
-          syncFine();
-          el.onpointermove = (ev) => {
-            if (!moved) push();
-            moved = true;
-            const g = state.snap !== ev.altKey ? 100 : 1000;
-            const rnd = (v) => Math.round(v * g) / g;
-            const dx = (ev.clientX - start.px) / box.width;
-            const dy = (ev.clientY - start.py) / box.height;
-            if (resize) {
-              s.w = r3(clamp01(rnd(start.w + dx), MIN, MAX_DIM));
-              s.h = r3(clamp01(ev.shiftKey ? s.w : rnd(start.h + dy), MIN, MAX_DIM));
-            } else {
-              s.x = r3(clamp01(rnd(start.x + dx), -s.w + MIN, 1 - MIN));
-              s.y = r3(clamp01(rnd(start.y + dy), -s.h + MIN, 1 - MIN));
-            }
-            updateEl(i);
-            syncFine();
-          };
-          el.onpointerup = el.onpointercancel = () => { el.onpointermove = null; };
-        };
-        cv.append(el);
-      });
-      syncFine();
-    };
-    const act = (fn) => () => { if (!cur()) return; push(); fn(); draw(); };
-    draw();
-
-    // Ajuste fino numérico
-    for (const k of ['x', 'y', 'w', 'h']) {
-      const inp = q('#se-' + k);
-      inp.onfocus = () => { if (cur()) push(); };
-      inp.oninput = () => {
-        const v = parseFloat(inp.value);
-        const s = cur();
-        if (!s || !Number.isFinite(v)) return;
-        s[k] = v / 100;
-        fit(s);
-        updateEl(state.sel);
-      };
-      inp.onchange = () => syncFine();
-    }
-    q('#se-snap').onchange = (e) => (state.snap = e.target.checked);
-
-    // Helper para adicionar ou preencher um slot com fonte/cena aninhada
-    const openPickerForSlot = (targetIdx = -1) => {
-      const srcs = [...S.sources.values()].filter((s) => !s.derivedFrom);
-      const nestedOpts = list().filter((other) => other.id !== sc.id && !wouldCycle(other.id, sc.id));
-      if (!srcs.length && !nestedOpts.length) return toast(t('Nenhuma fonte ou cena disponível.'), 'warn');
-      modal(`<div class="osc-picker">
-        <h4>${targetIdx >= 0 ? `${t('Escolher fonte para Slot')} #${targetIdx + 1}` : t('Adicionar na composição')}</h4>
-        ${srcs.length ? `<div class="osc-picker-sec">${t('Fontes')}</div>${srcs.map((s) => `<button class="btn osc-pick" data-src="${esc(s.id)}"><span class="osc-kind">${esc(kindLabel(s.kind))}</span><span class="osc-pick-lbl">${esc(s.label || s.id)}</span></button>`).join('')}` : ''}
-        ${nestedOpts.length ? `<div class="osc-picker-sec">${t('Cenas (aninhadas)')}</div>${nestedOpts.map((other) => `<button class="btn osc-pick osc-pick-scene" data-nscene="${esc(other.id)}"><span class="osc-kind scene">${t('Cena')}</span><span class="osc-pick-lbl">${esc(other.name)}</span></button>`).join('')}` : ''}
-      </div>`, {
-        onMount(pm, pclose) {
-          pm.querySelectorAll('[data-src]').forEach((b) => (b.onclick = () => pclose({ type: 'src', id: b.dataset.src })));
-          pm.querySelectorAll('[data-nscene]').forEach((b) => (b.onclick = () => pclose({ type: 'scene', id: b.dataset.nscene })));
-        },
-      }).then((pick) => {
-        if (!pick) return;
-        push();
-        let newItem = null;
-        if (pick.type === 'scene') {
-          const target = findById(pick.id);
-          if (!target) return;
-          newItem = { uid: genUid(), id: `scene:${target.id}`, sceneId: target.id, label: target.name, kind: 'scene' };
-        } else {
-          const s = S.sources.get(pick.id);
-          if (!s) return;
-          newItem = { uid: genUid(), id: s.id, label: s.label || '', kind: s.kind || '' };
-        }
-        if (targetIdx >= 0 && targetIdx < state.stage.length) {
-          state.stage[targetIdx] = newItem;
-          state.sel = targetIdx;
-        } else {
-          state.stage.push(newItem);
-          state.slots.push(state.slots.length ? placeCopy(state.slots[state.slots.length - 1], state.slots) : { x: 0.1, y: 0.1, w: 0.45, h: 0.45 });
-          state.sel = state.slots.length - 1;
-        }
-        draw();
-      });
-    };
-
-    // Adicionar fonte ou cena aninhada direto do construtor
-    q('#se-add').onclick = () => {
-      if (state.slots.length >= MAX_SLOTS) return toast(`No máximo ${MAX_SLOTS} camadas`, 'err');
-      openPickerForSlot(-1);
-    };
-
-    // Adicionar slot vazio ao layout (igual ao editor de layouts em Fontes)
-    q('#se-add-slot').onclick = () => {
-      if (state.slots.length >= MAX_SLOTS) return toast(`No máximo ${MAX_SLOTS} camadas`, 'err');
-      push();
-      const n = state.slots.length + 1;
-      state.stage.push({ uid: genUid(), id: 'slot:empty', kind: 'slot', label: `${t('Slot')} #${n}`, empty: true });
-      state.slots.push(state.slots.length ? placeCopy(state.slots[state.slots.length - 1], state.slots) : { x: 0.3, y: 0.3, w: 0.3, h: 0.3 });
-      state.sel = state.slots.length - 1;
-      draw();
-    };
-
-    const dup = () => {
-      if (!cur() || !curItem()) return;
-      if (state.slots.length >= MAX_SLOTS) return toast(`No máximo ${MAX_SLOTS} camadas`, 'err');
-      push();
-      state.stage.push({ ...curItem(), uid: genUid() });
-      state.slots.push(placeCopy(cur(), state.slots));
-      state.sel = state.slots.length - 1;
-      draw();
-    };
-    q('#se-dup').onclick = dup;
-
-    const rem = () => {
-      if (state.sel < 0 || !state.slots.length) return;
-      push();
-      state.stage.splice(state.sel, 1);
-      state.slots.splice(state.sel, 1);
-      state.sel = Math.min(state.sel, state.slots.length - 1);
-      draw();
-    };
-    q('#se-rem').onclick = rem;
-
-    q('#se-same').onclick = act(() => {
-      const { w, h } = cur();
-      state.slots.forEach((s) => fit(Object.assign(s, { w, h })));
-      toast(`Todos com ${dims(cur())}`);
-    });
-    q('#se-169').onclick = act(() => {
-      const s = cur();
-      const side = Math.min(s.w, 1 - s.y);
-      s.h = side;
-      s.w = side;
-      fit(s);
-    });
-    q('#se-full').onclick = act(() => {
-      const s = cur();
-      s.x = 0; s.y = 0; s.w = 1; s.h = 1;
-    });
-    q('#se-ch').onclick = act(() => fit(Object.assign(cur(), { x: (1 - cur().w) / 2 })));
-    q('#se-cv').onclick = act(() => fit(Object.assign(cur(), { y: (1 - cur().h) / 2 })));
-
-    const distribute = (axis) => {
-      const [p, d] = axis === 'x' ? ['x', 'w'] : ['y', 'h'];
-      const arr = state.slots.map((s, idx) => ({ s, idx })).sort((a, b) => a.s[p] - b.s[p]);
-      const total = arr.reduce((sum, x) => sum + x.s[d], 0);
-      if (total > 1) {
-        const k = (1 - GAP * (arr.length + 1)) / total;
-        arr.forEach((x) => (x.s[d] *= k));
-      }
-      const used = arr.reduce((sum, x) => sum + x.s[d], 0);
-      const gap = (1 - used) / (arr.length + 1);
-      let pos = gap;
-      for (const x of arr) {
-        x.s[p] = pos;
-        pos += x.s[d] + gap;
-        fit(x.s);
-      }
-    };
-    q('#se-dh').onclick = () => { if (state.slots.length) { push(); distribute('x'); draw(); } };
-    q('#se-dv').onclick = () => { if (state.slots.length) { push(); distribute('y'); draw(); } };
-
-    const reorder = (dir) => {
-      const j = state.sel + dir;
-      if (state.sel < 0 || j < 0 || j >= state.slots.length) return;
-      push();
-      [state.stage[state.sel], state.stage[j]] = [state.stage[j], state.stage[state.sel]];
-      [state.slots[state.sel], state.slots[j]] = [state.slots[j], state.slots[state.sel]];
-      state.sel = j;
-      draw();
-    };
-    q('#se-down').onclick = () => reorder(-1);
-    q('#se-up').onclick = () => reorder(1);
-
-    const undo = () => {
-      const h = hist.pop();
-      if (!h) return;
-      const o = JSON.parse(h);
-      state.slots = o.slots;
-      state.stage = o.stage;
-      state.sel = Math.min(o.sel, o.slots.length - 1);
-      draw();
-    };
-    q('#se-undo').onclick = undo;
-
-    m.addEventListener('keydown', (e) => {
-      if (e.target.matches('input, textarea, select')) return;
-      const k = e.key;
-      if ((e.ctrlKey || e.metaKey) && k.toLowerCase() === 'd') return e.preventDefault(), dup();
-      if ((e.ctrlKey || e.metaKey) && k.toLowerCase() === 'z') return e.preventDefault(), undo();
-      if ((k === 'Delete' || k === 'Backspace') && e.target === cv) return e.preventDefault(), rem();
-      const dirs = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
-      if (!dirs[k] || e.target.closest('button')) return;
-      const s = cur();
-      if (!s) return;
-      e.preventDefault();
-      const step = e.shiftKey ? 0.05 : 0.005;
-      const [dx, dy] = dirs[k];
-      if (!e.repeat) push();
-      if (e.altKey) { s.w += dx * step; s.h += dy * step; }
-      else { s.x += dx * step; s.y += dy * step; }
-      fit(s);
-      updateEl(state.sel);
-      syncFine();
-    });
-
-    m.querySelectorAll('[data-preset]').forEach((b) => {
-      b.onclick = () => {
-        push();
-        const presetSlots = PRESETS[+b.dataset.preset].slots;
-        state.slots = state.stage.map((_, i) => ({ ...(presetSlots[i % presetSlots.length] || { x: 0.2, y: 0.2, w: 0.4, h: 0.4 }) }));
-        state.sel = state.slots.length ? 0 : -1;
-        draw();
-      };
-    });
-    q('#se-save').onclick = () => close('save');
   }
 
   function currentViewFor(scene) {
@@ -1398,11 +1495,9 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
     const origSlot = scene.slots[idx] || newFreeSlot(scene.slots.length);
     const copyItem = { ...orig, uid: genUid() };
     const copySlot = cloneSlot({
+      ...origSlot,
       x: origSlot.x + 0.04,
       y: origSlot.y + 0.04,
-      w: origSlot.w,
-      h: origSlot.h,
-      crop: origSlot.crop || null,
     });
     scene.stage.push(copyItem);
     scene.slots.push(copySlot);
@@ -1524,8 +1619,11 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
     if (!scene || idx < 0 || idx >= (scene.stage || []).length) return;
     const removed = scene.stage[idx];
     scene.stage.splice(idx, 1);
-    if (scene.layout === 'free' && Array.isArray(scene.slots) && idx < scene.slots.length) {
+    if (Array.isArray(scene.slots) && idx < scene.slots.length) {
       scene.slots.splice(idx, 1);
+    }
+    if (Array.isArray(scene.slots) && scene.slots.length > scene.stage.length) {
+      scene.slots.length = scene.stage.length;
     }
     if (scene.solo === removed?.id) scene.solo = null;
     if (selectedSlot.sceneId === scene.id) {
@@ -1533,6 +1631,7 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
       else if (selectedSlot.idx > idx) selectedSlot.idx--;
       onSelectChange?.(selectedSlot);
     }
+    activeEditor?.removeByUid?.(scene.id, removed?.uid, idx);
     afterSceneEdit(scene);
   }
 
@@ -1548,6 +1647,15 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
       const newIdx = appendSource(scene, id);
       if (newIdx >= 0) afterSceneEdit(scene);
     }
+  }
+
+  function setItemShape(scene, idx, shape) {
+    if (!scene || !scene.stage?.[idx]) return;
+    pushUndo(scene);
+    ensureFreeForDirectEdit(scene, currentViewFor(scene));
+    ensureFreeSlots(scene);
+    applyShapeToSlot(scene.slots[idx], shape, { allowOverflow: true });
+    afterSceneEdit(scene);
   }
 
   function toggleItemShadow(scene, idx) {
@@ -1681,6 +1789,14 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
       { label: vis ? t('Ocultar nesta cena') : t('Mostrar nesta cena'), run: () => toggleItemHidden(sc, idx) },
       { label: locked ? t('Destravar fonte') : t('Travar fonte (cadeado)'), run: () => toggleItemLocked(sc, idx) },
       { label: item.shadow === false ? t('Ativar sombra nesta fonte') : t('Desativar sombra nesta fonte'), run: () => toggleItemShadow(sc, idx) },
+      {
+        label: t('Formato'),
+        submenu: [
+          { label: (sc.slots?.[idx]?.shape ? '  ' : '✓ ') + t('Retângulo'), run: () => setItemShape(sc, idx, 'rect') },
+          { label: (sc.slots?.[idx]?.shape === 'circle' ? '✓ ' : '  ') + t('Circular'), run: () => setItemShape(sc, idx, 'circle') },
+          { label: (sc.slots?.[idx]?.shape === 'oval' ? '✓ ' : '  ') + t('Oval'), run: () => setItemShape(sc, idx, 'oval') },
+        ],
+      },
       { sep: true },
       {
         label: t('Transformar'),
@@ -1711,6 +1827,7 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
       { label: t('Desfazer alteração'), kbd: 'Ctrl+Z', disabled: !hasUndo, run: () => undoScene(sc) },
       { label: t('Duplicar na cena'), run: () => { pushUndo(sc); duplicateSource(sc, idx); } },
       { label: t('Remover da cena'), danger: true, run: () => { pushUndo(sc); removeSourceAt(sc, idx); } },
+      ...(item.uid && controls ? [{ sep: true }, { label: t('MIDI / Atalho (olho)'), submenu: learnSubmenuItems(`pscene.layer.eye.${sc.id}.${item.uid}`) }] : []),
     ];
   }
 
@@ -1728,10 +1845,15 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
         return { label: `${linked ? '✓ ' : ''}${bn.title}`, run: () => setSceneBanner(sc, 'set', bn.id) };
       })] : []),
     ];
+    const transSubmenu = SCENE_TRANS_OPTS.map((opt) => {
+      const same = (!opt.val && !sc.trans) || (!!opt.val && !!sc.trans && sc.trans.kind === opt.val.kind && Number(sc.trans.ms || 0) === Number(opt.val.ms || 0));
+      return { label: `${same ? '✓ ' : ''}${t(opt.label)}`, run: () => setSceneTrans(sc, opt.val) };
+    });
     showCtxMenu(e.clientX, e.clientY, [
       { label: t('Enviar para Prévia'), run: () => applyScene(sc, { preview: true }) },
       { label: t('Cortar agora (PGM)'), kbd: 'Espaço', run: () => cutScene(sc) },
       { label: t('Dissolver para o ar (AUTO)'), kbd: 'T', run: () => autoScene(sc) },
+      { label: t('Transição da cena'), submenu: transSubmenu },
       { label: sc.muted ? t('Desmutar áudio desta cena') : t('Mutar áudio desta cena'), run: () => toggleSceneMute(sc) },
       { sep: true },
       { label: t('GC da cena'), submenu: gcSubmenu },
@@ -1745,6 +1867,7 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
       { label: t('Renomear…'), run: () => rename(sc) },
       { label: t('Duplicar cena'), run: () => duplicate(sc) },
       { label: t('Limpar fontes da cena'), disabled: !(sc.stage || []).length, run: () => clearSceneSources(sc) },
+      ...(controls ? [{ sep: true }, { label: t('MIDI / Atalho (cortar)'), submenu: learnSubmenuItems(`pscene.cut.${sc.id}`) }, { label: t('MIDI / Atalho (mudo)'), submenu: learnSubmenuItems(`pscene.mute.${sc.id}`) }] : []),
       { sep: true },
       { label: t('Apagar cena'), danger: true, disabled: !!sc.isStage, run: () => remove(sc) },
     ]);
@@ -1922,13 +2045,16 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
       const hasShadow = item.shadow !== false;
       const lbl = empty ? `${t('Slot vazio')} #${stageIdx + 1}` : itemLabel(item);
       const isSel = selectedSlot.sceneId === scene?.id && selectedSlot.idx === stageIdx;
+      const offline = isItemOffline(item);
       const dupBadge = !empty && idCounts.get(item.id) > 1 ? `<span class="osc-dup-num">#${stageIdx + 1}</span>` : '';
+      const offBadge = offline ? `<span class="sw-src-off" title="${t('Fonte offline ou desligada')}">⚠</span>` : '';
       return `
-      <div class="osc-src ${vis ? 'on' : 'hidden-src'} ${locked ? 'locked' : ''} ${nested ? 'nested' : ''} ${empty ? 'empty-slot' : ''} ${isSel ? 'sel' : ''}" draggable="${locked ? 'false' : 'true'}" data-src="${esc(item.id)}" data-idx="${stageIdx}">
+      <div class="osc-src ${vis ? 'on' : 'hidden-src'} ${locked ? 'locked' : ''} ${nested ? 'nested' : ''} ${empty ? 'empty-slot' : ''} ${offline ? 'is-offline' : ''} ${isSel ? 'sel' : ''}" draggable="${locked ? 'false' : 'true'}" data-src="${esc(item.id)}" data-idx="${stageIdx}">
         <button class="osc-eye ${vis ? '' : 'off'}" data-act="eye" title="${vis ? t('Ocultar nesta cena') : t('Mostrar nesta cena')}" aria-label="${vis ? t('Ocultar nesta cena') : t('Mostrar nesta cena')}">${vis ? ICO_EYE_ON : ICO_EYE_OFF}</button>
+        ${item.uid ? bindBadgeHtml(`pscene.layer.eye.${scene.id}.${item.uid}`, { cls: 'sw-bind-src', compact: true }) : ''}
         <button class="osc-eye osc-lock ${locked ? 'on' : ''}" data-act="lock" title="${locked ? t('Destravar fonte') : t('Travar fonte (cadeado)')}" aria-label="${locked ? t('Destravar fonte') : t('Travar fonte')}">${locked ? ICO_LOCK_CLOSED : ICO_LOCK_OPEN}</button>
         ${empty ? '' : `<button class="osc-eye osc-shadow ${hasShadow ? 'on' : 'off'}" data-act="shadow" title="${hasShadow ? t('Desativar sombra nesta fonte') : t('Ativar sombra nesta fonte')}" aria-label="${hasShadow ? t('Desativar sombra nesta fonte') : t('Ativar sombra nesta fonte')}"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="13" height="13" rx="2"/><path d="M9 16v3a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-3" ${hasShadow ? 'fill="currentColor" fill-opacity="0.32"' : 'stroke-dasharray="2 2"'}/></svg></button>`}
-        <span class="osc-src-name" title="${esc(lbl)}">${esc(lbl)}${dupBadge}</span>
+        <span class="osc-src-name" title="${esc(lbl)}${offline ? ' — ' + t('Fonte offline ou desligada') : ''}">${offBadge}${esc(lbl)}${dupBadge}</span>
         <span class="osc-src-kind ${nested ? 'scene' : ''}">${esc(empty ? t('Slot') : nested ? t('Cena') : kindLabel(item.kind))}</span>
         <span class="osc-src-actions">
           <button data-act="dupsrc" title="${t('Duplicar na cena')}" aria-label="${t('Duplicar na cena')}">${ICO_DUP_SM}</button>
@@ -2013,7 +2139,10 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
           <div class="osc-col">
             <div class="osc-col-head">
               <b>${t('Fontes')}${sel ? ` · <span class="osc-col-sub">${esc(sel.name)}</span>` : ''}</b>
-              <button class="osc-add-btn" data-act="addsrc" title="${t('Adicionar fonte ou cena aninhada')}" aria-label="${t('Adicionar fonte ou cena aninhada')}">+</button>
+              <div class="osc-scene-tools">
+                <button type="button" class="sw-undo-btn" data-act="sc-undo" ${sel && (undoStacks.get(sel.id) || []).length ? '' : 'disabled'} title="${t('Desfazer alteração na cena (Ctrl+Z)')}" aria-label="${t('Desfazer')}">↶</button>
+                <button class="osc-add-btn" data-act="addsrc" title="${t('Adicionar fonte ou cena aninhada')}" aria-label="${t('Adicionar fonte ou cena aninhada')}">+</button>
+              </div>
             </div>
             <div class="osc-list">${sourcesHtml(sel)}</div>
           </div>
@@ -2040,7 +2169,7 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
       f: payload.freeScene,
       st: payload.stage,
       ids: payload.sceneIds,
-      sl: payload.sceneSlots.map((s) => [+s.x.toFixed(3), +s.y.toFixed(3), +s.w.toFixed(3), +s.h.toFixed(3), s.crop ? [s.crop.l, s.crop.r, s.crop.t, s.crop.b] : null]),
+      sl: payload.sceneSlots.map((s) => [+s.x.toFixed(3), +s.y.toFixed(3), +s.w.toFixed(3), +s.h.toFixed(3), s.shape || null, s.crop ? [s.crop.l, s.crop.r, s.crop.t, s.crop.b] : null]),
       k: payload.sceneKeys,
       so: payload.solo,
       bg: payload.sceneBg || null,
@@ -2090,11 +2219,13 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
       const isPgm = sc.id === active && (!swOn || S.take === null);
       const isPvw = sc.id === pvw && (!swOn || S.pvwMode === 'scene');
       const hasNested = (sc.stage || []).some((x) => isSceneRef(x));
-      const meta = sc.isStage
+      const transLbl = sceneTransShort(sc);
+      const offCount = sceneOfflineCount(sc);
+      const meta = (sc.isStage
         ? `${t('Estúdio')} · ${layoutLabel(sc.layout)}`
         : sc.layout === 'free'
           ? `${sc.stage?.length || 0} ${t('camadas')}${hasNested ? ' · ' + t('aninhada') : ''}`
-          : layoutLabel(sc.layout);
+          : layoutLabel(sc.layout)) + (transLbl ? ` · ${transLbl}` : '');
       const badge = isPgm
         ? '<span class="sw-sc-badge pgm">NO AR</span>'
         : isPvw
@@ -2102,6 +2233,8 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
           : sc.isStage
             ? '<span class="sw-sc-badge stage">PALCO</span>'
             : '';
+      const dirtyTag = previewDirtySceneId === sc.id ? `<span class="sw-sc-dirty-tag" title="${t('Prévia editada em relação ao ar — corte ou dissolva para aplicar')}">${t('EDITADA')}</span>` : '';
+      const offBadge = offCount > 0 ? `<span class="sw-sc-off" title="${offCount} ${t('fonte(s) offline ou desligada(s)')}">⚠ ${offCount}</span>` : '';
       const bm = sceneBannerMode(sc);
       const linkedBn = bm === 'set' ? (S.banners || []).find((b) => b.id === sc.banner) : null;
       const gcChip = linkedBn
@@ -2110,8 +2243,8 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
           ? `<span class="sw-sc-gc-chip is-clear" title="${esc(t('Tirar GC ao entrar'))}">${t('GC OFF')}</span>`
           : '';
       return `
-        <div class="sw-sc-card osc-scene ${sc.isStage ? 'is-stage' : ''} ${isPgm ? 'on' : ''} ${isPvw ? 'pvw' : ''} ${sc.muted ? 'is-muted' : ''} ${previewDirtySceneId === sc.id ? 'dirty' : ''}" data-i="${i}" data-id="${esc(sc.id)}" title="${sc.isStage ? t('Cena Palco (espelho do Estúdio) · clique = Prévia · duplo clique = no ar · botão direito = menu') : t('Clique = Prévia · duplo clique = no ar · botão direito = menu')}">
-          <div class="sw-sc-cv-wrap" data-thumb-id="${esc(sc.id)}">${badge}${gcChip}</div>
+        <div class="sw-sc-card osc-scene ${sc.isStage ? 'is-stage' : ''} ${isPgm ? 'on' : ''} ${isPvw ? 'pvw' : ''} ${sc.muted ? 'is-muted' : ''} ${previewDirtySceneId === sc.id ? 'dirty' : ''}" draggable="true" data-i="${i}" data-id="${esc(sc.id)}" title="${sc.isStage ? t('Cena Palco (espelho do Estúdio) · clique = Prévia · duplo clique = no ar · arraste para reordenar · botão direito = menu') : t('Clique = Prévia · duplo clique = no ar · arraste para reordenar · botão direito = menu')}">
+          <div class="sw-sc-cv-wrap" data-thumb-id="${esc(sc.id)}">${badge}${dirtyTag}${offBadge}${gcChip}${bindBadgeHtml(`pscene.cut.${sc.id}`, { cls: 'sw-bind-sc' })}</div>
           <div class="sw-sc-cap">
             <div class="sw-sc-info">
               <span class="sw-sc-nm">${esc(sc.name)}</span>
@@ -2119,13 +2252,16 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
             </div>
             <div class="sw-sc-aud">
               <div class="sw-sc-vu" aria-hidden="true"><i data-sc-vu="${esc(sc.id)}"></i></div>
+              ${bindBadgeHtml(`pscene.mute.${sc.id}`, { cls: 'sw-bind-sm', compact: true })}
               <button type="button" class="sw-sc-mute ${sc.muted ? 'muted' : ''}" data-act="sc-mute" data-sc-id="${esc(sc.id)}" title="${sc.muted ? t('Desmutar áudio desta cena') : t('Mutar áudio desta cena')}" aria-label="${sc.muted ? t('Desmutar áudio desta cena') : t('Mutar áudio desta cena')}">${sc.muted ? ICO_VOL_OFF : ICO_VOL_ON}</button>
             </div>
           </div>
         </div>`;
     }).join('');
 
+    dock.classList.toggle('is-learn', learnMode);
     dock.innerHTML = `
+      ${learnBarHtml()}
       <div class="sw-obs-rz-row" id="rz-obs-h" role="separator" aria-orientation="horizontal" tabindex="0" title="${t('Arraste para ajustar a altura dos painéis (duplo clique restaura)')}" aria-label="${t('Ajustar altura dos painéis de cenas')}"></div>
       <div class="sw-obs-pane sw-obs-scenes">
         <div class="sw-obs-head">
@@ -2152,6 +2288,7 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
         <div class="sw-obs-head">
           <div class="sw-obs-title"><b>${t('Fontes')}</b>${sel ? `<span class="osc-col-sub">${esc(sel.name)}</span>` : ''}</div>
           <div class="osc-scene-tools">
+            <button type="button" class="sw-undo-btn" data-act="sc-undo" ${sel && (undoStacks.get(sel.id) || []).length ? '' : 'disabled'} title="${t('Desfazer alteração na cena (Ctrl+Z)')}" aria-label="${t('Desfazer')}">↶</button>
             <button class="osc-add-btn" data-act="addsrc" title="${t('Adicionar fonte ou cena aninhada')}" aria-label="${t('Adicionar fonte ou cena aninhada')}">+</button>
             <button data-act="layout" title="${t('Compor camadas')}" aria-label="${t('Compor camadas')}">${ICO_LAYOUT}</button>
           </div>
@@ -2170,9 +2307,30 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
       const entry = ensureThumb(sc);
       wrap.prepend(entry.canvas);
     }
+    setupThumbObserver(dock);
     applyObsDockSizes(dock);
     bindObsDockResizers(dock);
     bind(dock);
+    invalidateDockCaches();
+  }
+
+  function setupThumbObserver(dock) {
+    if (thumbObserver) { try { thumbObserver.disconnect(); } catch {} thumbObserver = null; }
+    visibleThumbs.clear();
+    thumbObsReady = false;
+    if (typeof IntersectionObserver !== 'function') return;
+    const root = dock.querySelector('.sw-sc-grid');
+    if (!root) return;
+    thumbObserver = new IntersectionObserver((entries) => {
+      thumbObsReady = true;
+      for (const en of entries) {
+        const id = en.target.dataset?.thumbId;
+        if (!id) continue;
+        if (en.isIntersecting) visibleThumbs.add(id);
+        else visibleThumbs.delete(id);
+      }
+    }, { root, rootMargin: '80px', threshold: 0.01 });
+    root.querySelectorAll('.sw-sc-cv-wrap[data-thumb-id]').forEach((el) => thumbObserver.observe(el));
   }
 
   const DOCK_SIZE_KEY = 'castdeck.obsDock.sizes.v1';
@@ -2289,11 +2447,30 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
     try { return localStorage.getItem(AUD_MODE_KEY) === 'vertical' ? 'vertical' : 'horizontal'; }
     catch { return 'horizontal'; }
   })();
+  let audActiveOnly = (() => {
+    try { return localStorage.getItem(AUD_ACTIVE_KEY) === '1'; }
+    catch { return false; }
+  })();
   const setAudMode = (next) => {
     audMode = next === 'vertical' ? 'vertical' : 'horizontal';
     try { localStorage.setItem(AUD_MODE_KEY, audMode); } catch {}
     refreshAudio();
   };
+  const toggleAudActiveOnly = () => {
+    audActiveOnly = !audActiveOnly;
+    try { localStorage.setItem(AUD_ACTIVE_KEY, audActiveOnly ? '1' : '0'); } catch {}
+    refreshAudio();
+  };
+  function visibleAudioDockChannels() {
+    const all = audioDockChannels();
+    if (!audActiveOnly) return all;
+    const mx = getMixer?.();
+    return all.filter((r) => {
+      const s = mx?.sources?.get(r.id);
+      const muted = r.id === 'host:mic' ? !S.local?.micOn : !!s?.muted;
+      return !muted || !!s?.solo;
+    });
+  }
   function audioDockChannels() {
     const mx = getMixer?.();
     if (!mx?.sources) return [];
@@ -2337,24 +2514,25 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
     const hasCc = !isAmbient && typeof mx?.ccOf === 'function';
     const ccOn = hasCc && !!mx.ccOf(r.id);
     const ifb = mx?.ifbState?.(r.id) || { active: false, manual: false, program: false, available: false };
-    const sends = AUD_BUS_IDS.map((b) => `<button type="button" class="sw-aud-send ${s && mx?.getSend?.(r.id, b) ? 'on' : ''}" data-act="aud-send" data-aud-id="${esc(r.id)}" data-aud-bus="${b}" ${s ? '' : 'disabled'} title="${t('Enviar para o bus')} ${b}">${b}</button>`).join('');
+    const sends = AUD_BUS_IDS.map((b) => `<span class="sw-aud-rt-wrap"><button type="button" class="sw-aud-send ${s && mx?.getSend?.(r.id, b) ? 'on' : ''}" data-act="aud-send" data-aud-id="${esc(r.id)}" data-aud-bus="${b}" ${s ? '' : 'disabled'} title="${t('Enviar para o bus')} ${b}">${b}</button>${bindBadgeHtml(`audio.ch.send.${r.id}.${b}`, { cls: 'sw-bind-micro', compact: true })}</span>`).join('');
     return `
       <div class="sw-aud-routes">
-        <button type="button" class="sw-aud-rt is-pgm ${pgmOn ? 'on' : ''} ${pgmLocked ? 'locked' : ''}" data-act="aud-pgm" data-aud-id="${esc(r.id)}" ${s ? '' : 'disabled'} aria-pressed="${pgmOn}" title="${isAmbient ? t('Ligar ou tirar do PGM') : t('Forçar PGM (duplo clique: segue o palco)')}">PGM</button>
-        <button type="button" class="sw-aud-rt is-mon ${monOn ? 'on' : ''}" data-act="aud-mon" data-aud-id="${esc(r.id)}" ${s ? '' : 'disabled'} aria-pressed="${monOn}" title="${t('Monitoramento no fone (MON)')}">MON</button>
-        <button type="button" class="sw-aud-rt is-solo ${solo ? 'on' : ''}" data-act="aud-solo" data-aud-id="${esc(r.id)}" ${s ? '' : 'disabled'} aria-pressed="${solo}" title="${t('Solo no fone')}">S</button>
-        <button type="button" class="sw-aud-rt is-mute ${muted ? 'on' : ''}" data-act="aud-mute" data-aud-id="${esc(r.id)}" aria-pressed="${muted}" title="${muted ? t('Ativar som') : t('Silenciar canal')}">M</button>
-        ${hasCc ? `<button type="button" class="sw-aud-rt is-cc ${ccOn ? 'on' : ''} ${mx?.captionOn ? '' : 'idle'}" data-act="aud-cc" data-aud-id="${esc(r.id)}" aria-pressed="${ccOn}" title="${t('Enviar para legenda (duplo clique: só este)')}">CC</button>` : ''}
-        <button type="button" class="sw-aud-rt is-ifb ${ifb.active ? 'on' : ''} ${ifb.manual ? 'manual' : ''} ${ifb.program ? 'program' : ''} ${ifb.available ? '' : 'unavail'}" data-act="aud-ifb" data-aud-id="${esc(r.id)}" ${s ? '' : 'disabled'} aria-pressed="${ifb.active}" title="${t('Enviar para IFB / comunicação')}">IFB</button>
+        <span class="sw-aud-rt-wrap"><button type="button" class="sw-aud-rt is-pgm ${pgmOn ? 'on' : ''} ${pgmLocked ? 'locked' : ''}" data-act="aud-pgm" data-aud-id="${esc(r.id)}" ${s ? '' : 'disabled'} aria-pressed="${pgmOn}" title="${isAmbient ? t('Ligar ou tirar do PGM') : t('Forçar PGM (duplo clique: segue o palco)')}">PGM</button>${bindBadgeHtml(`audio.ch.pgm.${r.id}`, { cls: 'sw-bind-micro', compact: true })}</span>
+        <span class="sw-aud-rt-wrap"><button type="button" class="sw-aud-rt is-mon ${monOn ? 'on' : ''}" data-act="aud-mon" data-aud-id="${esc(r.id)}" ${s ? '' : 'disabled'} aria-pressed="${monOn}" title="${t('Monitoramento no fone (MON)')}">MON</button>${bindBadgeHtml(`audio.ch.mon.${r.id}`, { cls: 'sw-bind-micro', compact: true })}</span>
+        <span class="sw-aud-rt-wrap"><button type="button" class="sw-aud-rt is-solo ${solo ? 'on' : ''}" data-act="aud-solo" data-aud-id="${esc(r.id)}" ${s ? '' : 'disabled'} aria-pressed="${solo}" title="${t('Solo no fone')}">S</button>${bindBadgeHtml(`audio.ch.solo.${r.id}`, { cls: 'sw-bind-micro', compact: true })}</span>
+        <span class="sw-aud-rt-wrap"><button type="button" class="sw-aud-rt is-mute ${muted ? 'on' : ''}" data-act="aud-mute" data-aud-id="${esc(r.id)}" aria-pressed="${muted}" title="${muted ? t('Ativar som') : t('Silenciar canal')}">M</button>${bindBadgeHtml(muteActionId(r.id), { cls: 'sw-bind-micro', compact: true })}</span>
+        ${hasCc ? `<span class="sw-aud-rt-wrap"><button type="button" class="sw-aud-rt is-cc ${ccOn ? 'on' : ''} ${mx?.captionOn ? '' : 'idle'}" data-act="aud-cc" data-aud-id="${esc(r.id)}" aria-pressed="${ccOn}" title="${t('Enviar para legenda (duplo clique: só este)')}">CC</button>${bindBadgeHtml(`audio.ch.cc.${r.id}`, { cls: 'sw-bind-micro', compact: true })}</span>` : ''}
+        <span class="sw-aud-rt-wrap"><button type="button" class="sw-aud-rt is-ifb ${ifb.active ? 'on' : ''} ${ifb.manual ? 'manual' : ''} ${ifb.program ? 'program' : ''} ${ifb.available ? '' : 'unavail'}" data-act="aud-ifb" data-aud-id="${esc(r.id)}" ${s ? '' : 'disabled'} aria-pressed="${ifb.active}" title="${t('Enviar para IFB / comunicação')}">IFB</button>${bindBadgeHtml(`audio.ch.ifb.${r.id}`, { cls: 'sw-bind-micro', compact: true })}</span>
       </div>
       <div class="sw-aud-sends" title="${t('Enviar para buses A–G')}">${sends}</div>`;
   }
 
   function audioPaneInnerHtml() {
     const mx = getMixer?.();
-    const rows = audioDockChannels();
+    const allRows = audioDockChannels();
+    const rows = audActiveOnly ? visibleAudioDockChannels() : allRows;
     const isV = audMode === 'vertical';
-    lastAudSig = `${audMode}|` + rows.map((r) => `${r.id}:${r.name}`).join('|');
+    lastAudSig = `${audMode}|${audActiveOnly ? 1 : 0}|` + rows.map((r) => `${r.id}:${r.name}`).join('|');
     const mVol = mx?.master ?? 1;
     const mPct = Math.round(mVol * 100);
     const mFill = Math.max(0, Math.min(100, (mPct / 150) * 100)).toFixed(1);
@@ -2385,6 +2563,7 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
                 </div>
               </div>
               <span class="sw-aud-pct" data-aud-pct="${esc(r.id)}">${pct}%</span>
+              ${bindBadgeHtml(volActionId(r.id), { continuous: true, cls: 'sw-bind-fader' })}
               ${audRouteButtonsHtml(r, mx, s)}
             </div>`;
         }
@@ -2394,6 +2573,7 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
               <span class="sw-aud-tag">${esc(r.tag)}</span>
               <span class="sw-aud-nm" title="${esc(r.name)}">${esc(r.name)}</span>
               <span class="sw-aud-air" ${onAir ? '' : 'hidden'} title="${t('No ar')}"></span>
+              ${bindBadgeHtml(volActionId(r.id), { continuous: true, cls: 'sw-bind-fader' })}
               <span class="sw-aud-pct" data-aud-pct="${esc(r.id)}">${pct}%</span>
             </div>
             <div class="sw-aud-bot">
@@ -2403,7 +2583,7 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
             ${audRouteButtonsHtml(r, mx, s)}
           </div>`;
       }).join('')
-      : `<div class="sw-aud-empty">${t('Nenhuma fonte de áudio ativa.')}</div>`;
+      : `<div class="sw-aud-empty">${audActiveOnly && allRows.length ? t('Todos os canais estão mutados.') : t('Nenhuma fonte de áudio ativa.')}</div>`;
 
     const masterHtml = isV
       ? `<div class="sw-aud-vch sw-aud-vmaster ${mMuted ? 'muted' : ''}" data-aud-master>
@@ -2419,18 +2599,20 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
             </div>
           </div>
           <span class="sw-aud-pct" data-aud-pct="__master">${mPct}%</span>
+          ${bindBadgeHtml('audio.master.vol', { continuous: true, cls: 'sw-bind-fader' })}
           <div class="sw-aud-routes">
-            <button type="button" class="sw-aud-rt is-mute ${mMuted ? 'on' : ''}" data-act="aud-mute" data-aud-id="__master" title="${t('Mutar Master')}">M</button>
-            <button type="button" class="sw-aud-rt is-dim ${mDim ? 'on' : ''}" data-act="aud-dim" title="${t('Dim: abaixa o Master (~14 dB)')}">DIM</button>
+            <span class="sw-aud-rt-wrap"><button type="button" class="sw-aud-rt is-mute ${mMuted ? 'on' : ''}" data-act="aud-mute" data-aud-id="__master" title="${t('Mutar Master')}">M</button>${bindBadgeHtml('audio.master.mute', { cls: 'sw-bind-micro', compact: true })}</span>
+            <span class="sw-aud-rt-wrap"><button type="button" class="sw-aud-rt is-dim ${mDim ? 'on' : ''}" data-act="aud-dim" title="${t('Dim: abaixa o Master (~14 dB)')}">DIM</button>${bindBadgeHtml('audio.dim', { cls: 'sw-bind-micro', compact: true })}</span>
           </div>
         </div>`
       : `<div class="sw-aud-master ${mMuted ? 'muted' : ''}" data-aud-master>
           <div class="sw-aud-top">
             <span class="sw-aud-pgm">PGM</span>
             <span class="sw-aud-nm">${t('Master')}</span>
+            ${bindBadgeHtml('audio.master.vol', { continuous: true, cls: 'sw-bind-fader' })}
             <span class="sw-aud-pct" data-aud-pct="__master">${mPct}%</span>
-            <button type="button" class="sw-aud-rt is-dim ${mDim ? 'on' : ''}" data-act="aud-dim" title="${t('Dim: abaixa o Master (~14 dB)')}">DIM</button>
-            <button type="button" class="sw-aud-rt is-mute ${mMuted ? 'on' : ''}" data-act="aud-mute" data-aud-id="__master" title="${t('Mutar Master')}">M</button>
+            <span class="sw-aud-rt-wrap"><button type="button" class="sw-aud-rt is-dim ${mDim ? 'on' : ''}" data-act="aud-dim" title="${t('Dim: abaixa o Master (~14 dB)')}">DIM</button>${bindBadgeHtml('audio.dim', { cls: 'sw-bind-micro', compact: true })}</span>
+            <span class="sw-aud-rt-wrap"><button type="button" class="sw-aud-rt is-mute ${mMuted ? 'on' : ''}" data-act="aud-mute" data-aud-id="__master" title="${t('Mutar Master')}">M</button>${bindBadgeHtml('audio.master.mute', { cls: 'sw-bind-micro', compact: true })}</span>
           </div>
           <div class="sw-aud-mvu" aria-hidden="true">
             <div class="sw-aud-vu"><i data-aud-ml></i></div>
@@ -2441,8 +2623,9 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
 
     return `
       <div class="sw-obs-head">
-        <div class="sw-obs-title"><b>${t('Áudio')}</b><span class="sw-obs-cnt">${rows.length}</span></div>
+        <div class="sw-obs-title"><b>${t('Áudio')}</b><span class="sw-obs-cnt">${audActiveOnly ? `${rows.length}/${allRows.length}` : rows.length}</span></div>
         <div class="osc-scene-tools">
+          <button type="button" class="sw-aud-act-btn ${audActiveOnly ? 'active' : ''}" data-act="aud-active" aria-pressed="${audActiveOnly}" title="${t('Mostrar só canais ativos (desmutados ou no ar)')}">${t('Só ativos')}</button>
           <button type="button" class="${isV ? 'active' : ''}" data-act="aud-mode" title="${isV ? t('Voltar para modo horizontal') : t('Mudar para mesa vertical')}" aria-pressed="${isV}" aria-label="${isV ? t('Modo horizontal') : t('Modo vertical')}">${isV ? ICO_AUD_H : ICO_AUD_V}</button>
           <button type="button" data-act="aud-open" title="${t('Abrir mesa completa de áudio')}" aria-label="${t('Abrir mesa completa de áudio')}">${ICO_SLIDERS}</button>
         </div>
@@ -2456,47 +2639,130 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
     if (!pane) return;
     pane.classList.toggle('is-vertical', audMode === 'vertical');
     pane.innerHTML = audioPaneInnerHtml();
+    audDomCache = null;
+    audSigAt = 0;
+  }
+
+  let audDomCache = null;
+  let audSigAt = 0;
+  let audRowsCache = [];
+  let scVuCache = null;
+  let scAudioCache = new Map();
+  let scAudioCacheAt = 0;
+  let dockElCache = null;
+
+  function buildAudDomCache(pane, rows) {
+    const mWrap = pane.querySelector('[data-aud-master]');
+    const mFader = mWrap?.querySelector('[data-aud-fader="__master"]') || null;
+    const cache = {
+      pane,
+      rows,
+      isV: audMode === 'vertical',
+      ml: pane.querySelector('[data-aud-ml]'),
+      mr: pane.querySelector('[data-aud-mr]'),
+      mlT: '', mrT: '',
+      mWrap,
+      mMute: mWrap?.querySelector('[data-act="aud-mute"]') || null,
+      mDim: mWrap?.querySelector('[data-act="aud-dim"]') || null,
+      mFader,
+      mPct: mWrap?.querySelector('[data-aud-pct="__master"]') || null,
+      mMuted: null, mDimOn: null, mPctVal: null,
+      channels: [],
+    };
+    for (const r of rows) {
+      const rowEl = pane.querySelector(`[data-aud-ch="${CSS.escape(r.id)}"]`);
+      if (!rowEl) continue;
+      const sends = [];
+      for (const sb of rowEl.querySelectorAll('[data-act="aud-send"]')) {
+        sends.push({ bus: sb.dataset.audBus, el: sb, on: null });
+      }
+      cache.channels.push({
+        r,
+        rowEl,
+        vu: rowEl.querySelector('[data-aud-vu]'),
+        airEl: rowEl.querySelector('.sw-aud-air'),
+        mute: rowEl.querySelector('[data-act="aud-mute"]'),
+        solo: rowEl.querySelector('[data-act="aud-solo"]'),
+        pgm: rowEl.querySelector('[data-act="aud-pgm"]'),
+        mon: rowEl.querySelector('[data-act="aud-mon"]'),
+        cc: rowEl.querySelector('[data-act="aud-cc"]'),
+        ifb: rowEl.querySelector('[data-act="aud-ifb"]'),
+        sends,
+        fader: rowEl.querySelector('[data-aud-fader]'),
+        pctEl: rowEl.querySelector('[data-aud-pct]'),
+        last: { vuT: '', muted: null, onAir: null, solo: null, pgm: null, pgmL: null, mon: null, cc: null, ccI: null, ifb: null, ifbM: null, ifbP: null, ifbU: null, pct: null },
+      });
+    }
+    audDomCache = cache;
+    return cache;
+  }
+
+  function invalidateDockCaches() {
+    audDomCache = null;
+    audSigAt = 0;
+    scVuCache = null;
+    dockElCache = null;
+    scAudioCacheAt = 0;
   }
 
   function tickDockAudio(dock) {
     const mx = getMixer?.();
-    const pane = dock?.querySelector('#sw-obs-audio');
-    if (!mx || !pane) return;
-    pane.classList.toggle('is-vertical', audMode === 'vertical');
-    const rows = audioDockChannels();
-    const sig = `${audMode}|` + rows.map((r) => `${r.id}:${r.name}`).join('|');
-    if (sig !== lastAudSig && !pane.contains(document.activeElement)) {
-      pane.innerHTML = audioPaneInnerHtml();
-      return;
+    if (!mx) return;
+    let c = audDomCache;
+    if (!c || !c.pane?.isConnected) {
+      const pane = dock?.querySelector('#sw-obs-audio');
+      if (!pane) return;
+      const rows = visibleAudioDockChannels();
+      audRowsCache = rows;
+      c = buildAudDomCache(pane, rows);
     }
-    const isV = audMode === 'vertical';
-    const scaleFn = (v) => (isV ? `scaleY(${v.toFixed(3)})` : `scaleX(${v.toFixed(3)})`);
-    if (typeof mx.programDb === 'function') {
-      const [l, r] = mx.programDb();
-      const ml = pane.querySelector('[data-aud-ml]');
-      const mr = pane.querySelector('[data-aud-mr]');
-      if (ml) ml.style.transform = scaleFn(audDbPos(l.peak));
-      if (mr) mr.style.transform = scaleFn(audDbPos(r.peak));
-    }
-    const mWrap = pane.querySelector('[data-aud-master]');
-    if (mWrap) {
-      mWrap.classList.toggle('muted', !!mx.masterMuted);
-      const mb = mWrap.querySelector('[data-act="aud-mute"]');
-      if (mb) mb.classList.toggle('on', !!mx.masterMuted);
-      const db = mWrap.querySelector('[data-act="aud-dim"]');
-      if (db) db.classList.toggle('on', !!mx.dim);
-      const mf = mWrap.querySelector('[data-aud-fader="__master"]');
-      const mp = Math.round((mx.master ?? 1) * 100);
-      if (mf && document.activeElement !== mf) {
-        mf.value = mp;
-        mf.style.setProperty('--fpct', `${Math.max(0, Math.min(100, (mp / 150) * 100)).toFixed(1)}%`);
+    const now = performance.now();
+    if (now - audSigAt >= 500) {
+      audSigAt = now;
+      const rows = visibleAudioDockChannels();
+      const sig = `${audMode}|${audActiveOnly ? 1 : 0}|` + rows.map((r) => `${r.id}:${r.name}`).join('|');
+      if (sig !== lastAudSig && !c.pane.contains(document.activeElement)) {
+        c.pane.classList.toggle('is-vertical', audMode === 'vertical');
+        c.pane.innerHTML = audioPaneInnerHtml();
+        audRowsCache = rows;
+        audDomCache = null;
+        return;
       }
-      const mpEl = mWrap.querySelector('[data-aud-pct="__master"]');
-      if (mpEl && document.activeElement !== mf) mpEl.textContent = `${mp}%`;
     }
-    for (const r of rows) {
-      const rowEl = pane.querySelector(`[data-aud-ch="${CSS.escape(r.id)}"]`);
-      if (!rowEl) continue;
+    const isV = c.isV;
+    if (typeof mx.programDb === 'function' && (c.ml || c.mr)) {
+      const [l, r] = mx.programDb();
+      const lv = audDbPos(l.peak).toFixed(3);
+      const rv = audDbPos(r.peak).toFixed(3);
+      const lt = isV ? `scaleY(${lv})` : `scaleX(${lv})`;
+      const rt = isV ? `scaleY(${rv})` : `scaleX(${rv})`;
+      if (c.ml && lt !== c.mlT) { c.mlT = lt; c.ml.style.transform = lt; }
+      if (c.mr && rt !== c.mrT) { c.mrT = rt; c.mr.style.transform = rt; }
+    }
+    if (c.mWrap) {
+      const mMuted = !!mx.masterMuted;
+      if (mMuted !== c.mMuted) {
+        c.mMuted = mMuted;
+        c.mWrap.classList.toggle('muted', mMuted);
+        c.mMute?.classList.toggle('on', mMuted);
+      }
+      const mDim = !!mx.dim;
+      if (mDim !== c.mDimOn) {
+        c.mDimOn = mDim;
+        c.mDim?.classList.toggle('on', mDim);
+      }
+      const mp = Math.round((mx.master ?? 1) * 100);
+      if (mp !== c.mPctVal && c.mFader && document.activeElement !== c.mFader) {
+        c.mPctVal = mp;
+        c.mFader.value = mp;
+        c.mFader.style.setProperty('--fpct', `${Math.max(0, Math.min(100, (mp / 150) * 100)).toFixed(1)}%`);
+        if (c.mPct) c.mPct.textContent = `${mp}%`;
+      }
+    }
+    const activeEl = document.activeElement;
+    for (const ch of c.channels) {
+      const r = ch.r;
+      const L = ch.last;
       const s = mx.sources.get(r.id);
       const muted = r.id === 'host:mic' ? !S.local?.micOn : !!s?.muted;
       const solo = !!s?.solo;
@@ -2504,68 +2770,109 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
       const pgmOn = !!s && !!mx.isInProgram?.(r.id);
       const pgmLocked = typeof s?.route?.program === 'boolean';
       const monOn = !!s && !!mx.isMonitored?.(r.id);
-      const vu = rowEl.querySelector('[data-aud-vu]');
-      if (vu && typeof mx.levelDb === 'function') {
-        const lvl = muted ? 0 : audDbPos(mx.levelDb(r.id).peak);
-        vu.style.transform = scaleFn(lvl);
+      if (ch.vu && typeof mx.levelDb === 'function') {
+        const lvl = muted ? '0.000' : audDbPos(mx.levelDb(r.id).peak).toFixed(3);
+        const vt = isV ? `scaleY(${lvl})` : `scaleX(${lvl})`;
+        if (vt !== L.vuT) { L.vuT = vt; ch.vu.style.transform = vt; }
       }
-      rowEl.classList.toggle('muted', muted);
-      rowEl.classList.toggle('on-air', onAir);
-      rowEl.classList.toggle('solo-on', solo);
-      const airEl = rowEl.querySelector('.sw-aud-air');
-      if (airEl) airEl.hidden = !onAir;
-      const setBtn = (sel, on, extra) => {
-        const el = rowEl.querySelector(sel);
-        if (!el) return;
-        el.classList.toggle('on', !!on);
-        el.setAttribute('aria-pressed', String(!!on));
-        if (extra) extra(el);
-      };
-      setBtn('[data-act="aud-mute"]', muted);
-      setBtn('[data-act="aud-solo"]', solo);
-      setBtn('[data-act="aud-pgm"]', pgmOn, (el) => el.classList.toggle('locked', pgmLocked));
-      setBtn('[data-act="aud-mon"]', monOn);
-      if (!r.ambient && typeof mx.ccOf === 'function') {
-        setBtn('[data-act="aud-cc"]', mx.ccOf(r.id), (el) => el.classList.toggle('idle', !mx.captionOn));
+      if (muted !== L.muted) {
+        L.muted = muted;
+        ch.rowEl.classList.toggle('muted', muted);
+        if (ch.mute) { ch.mute.classList.toggle('on', muted); ch.mute.setAttribute('aria-pressed', String(muted)); }
       }
-      if (typeof mx.ifbState === 'function') {
+      if (onAir !== L.onAir) {
+        L.onAir = onAir;
+        ch.rowEl.classList.toggle('on-air', onAir);
+        if (ch.airEl) ch.airEl.hidden = !onAir;
+      }
+      if (solo !== L.solo) {
+        L.solo = solo;
+        ch.rowEl.classList.toggle('solo-on', solo);
+        if (ch.solo) { ch.solo.classList.toggle('on', solo); ch.solo.setAttribute('aria-pressed', String(solo)); }
+      }
+      if (pgmOn !== L.pgm || pgmLocked !== L.pgmL) {
+        L.pgm = pgmOn; L.pgmL = pgmLocked;
+        if (ch.pgm) { ch.pgm.classList.toggle('on', pgmOn); ch.pgm.classList.toggle('locked', pgmLocked); ch.pgm.setAttribute('aria-pressed', String(pgmOn)); }
+      }
+      if (monOn !== L.mon) {
+        L.mon = monOn;
+        if (ch.mon) { ch.mon.classList.toggle('on', monOn); ch.mon.setAttribute('aria-pressed', String(monOn)); }
+      }
+      if (ch.cc && !r.ambient && typeof mx.ccOf === 'function') {
+        const ccOn = !!mx.ccOf(r.id);
+        const ccIdle = !mx.captionOn;
+        if (ccOn !== L.cc || ccIdle !== L.ccI) {
+          L.cc = ccOn; L.ccI = ccIdle;
+          ch.cc.classList.toggle('on', ccOn);
+          ch.cc.classList.toggle('idle', ccIdle);
+          ch.cc.setAttribute('aria-pressed', String(ccOn));
+        }
+      }
+      if (ch.ifb && typeof mx.ifbState === 'function') {
         const ifb = mx.ifbState(r.id);
-        setBtn('[data-act="aud-ifb"]', ifb.active, (el) => {
-          el.classList.toggle('manual', !!ifb.manual);
-          el.classList.toggle('program', !!ifb.program);
-          el.classList.toggle('unavail', !ifb.available);
-        });
+        const ia = !!ifb.active, im = !!ifb.manual, ip = !!ifb.program, iu = !ifb.available;
+        if (ia !== L.ifb || im !== L.ifbM || ip !== L.ifbP || iu !== L.ifbU) {
+          L.ifb = ia; L.ifbM = im; L.ifbP = ip; L.ifbU = iu;
+          ch.ifb.classList.toggle('on', ia);
+          ch.ifb.classList.toggle('manual', im);
+          ch.ifb.classList.toggle('program', ip);
+          ch.ifb.classList.toggle('unavail', iu);
+          ch.ifb.setAttribute('aria-pressed', String(ia));
+        }
       }
-      for (const sb of rowEl.querySelectorAll('[data-act="aud-send"]')) {
-        sb.classList.toggle('on', !!s && !!mx.getSend?.(r.id, sb.dataset.audBus));
+      for (const sb of ch.sends) {
+        const on = !!s && !!mx.getSend?.(r.id, sb.bus);
+        if (on !== sb.on) { sb.on = on; sb.el.classList.toggle('on', on); }
       }
-      const f = rowEl.querySelector('[data-aud-fader]');
       const pct = Math.round((s?.volume ?? 1) * 100);
-      if (f && document.activeElement !== f) {
-        f.value = pct;
-        f.style.setProperty('--fpct', `${Math.max(0, Math.min(100, (pct / r.max) * 100)).toFixed(1)}%`);
+      if (pct !== L.pct && ch.fader && activeEl !== ch.fader) {
+        L.pct = pct;
+        ch.fader.value = pct;
+        ch.fader.style.setProperty('--fpct', `${Math.max(0, Math.min(100, (pct / r.max) * 100)).toFixed(1)}%`);
+        if (ch.pctEl) ch.pctEl.textContent = `${pct}%`;
       }
-      const pctEl = rowEl.querySelector('[data-aud-pct]');
-      if (pctEl && document.activeElement !== f) pctEl.textContent = `${pct}%`;
     }
   }
 
   let lastVuAt = 0;
   function renderThumbs() {
-    if (!S.switcher) return;
-    const dock = $('#sw-obs-dock');
+    if (!S.switcher || document.hidden) return;
+    if (!dockElCache?.isConnected) {
+      dockElCache = $('#sw-obs-dock');
+      scVuCache = null;
+      audDomCache = null;
+    }
+    const dock = dockElCache;
     if (!dock || dock.hidden) return;
-    for (const entry of thumbViews.values()) {
-      if (entry.canvas.isConnected) entry.view.render();
+    for (const [id, entry] of thumbViews.entries()) {
+      if (!entry.canvas.isConnected) continue;
+      if (thumbObsReady && !visibleThumbs.has(id)) continue;
+      entry.view.render();
     }
     const now = performance.now();
-    if (now - lastVuAt >= 66) { // ~15 Hz leve via transform scaleX na GPU
+    if (now - lastVuAt >= 66) { // ~15 Hz leve via transform scaleX na GPU, com cache DOM e dirty-check
       lastVuAt = now;
-      for (const sc of list()) {
-        const bar = dock.querySelector(`[data-sc-vu="${CSS.escape(sc.id)}"]`);
-        if (!bar) continue;
-        const lvl = sc.muted ? 0 : scenePeakLevel(sc);
-        bar.style.transform = `scaleX(${lvl.toFixed(3)})`;
+      const arr = list();
+      if (!scVuCache || scVuCache.length !== arr.length) {
+        scVuCache = arr.map((sc) => ({ sc, bar: dock.querySelector(`[data-sc-vu="${CSS.escape(sc.id)}"]`), last: '' }));
+      }
+      const refreshAudioChs = now - scAudioCacheAt >= 1000;
+      if (refreshAudioChs) { scAudioCacheAt = now; scAudioCache.clear(); }
+      const mx = getMixer?.();
+      for (const item of scVuCache) {
+        if (!item.bar) continue;
+        let lvl = 0;
+        if (!item.sc.muted && mx?.level) {
+          let chs = scAudioCache.get(item.sc.id);
+          if (!chs) { chs = sceneAudioChannels(item.sc); scAudioCache.set(item.sc.id, chs); }
+          for (const cid of chs) {
+            const v = Number(mx.level(cid)) || 0;
+            if (v > lvl) lvl = v;
+          }
+          if (lvl > 1) lvl = 1;
+        }
+        const tStr = `scaleX(${lvl.toFixed(3)})`;
+        if (tStr !== item.last) { item.last = tStr; item.bar.style.transform = tStr; }
       }
       tickDockAudio(dock);
     }
@@ -2592,6 +2899,7 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
               ${bn.subtitle ? `<small translate="no">${esc(bn.subtitle)}</small>` : ''}
             </div>
             <div class="sw-gc-badges">
+              ${bindBadgeHtml(`gc.${bn.id}`, { cls: 'sw-bind-gc' })}
               ${isOn ? `<span class="sw-gc-live">NO AR</span>` : ''}
               ${isPinned ? `<span class="sw-gc-pin-tag">${t('VINC.')}</span>` : ''}
             </div>
@@ -2608,10 +2916,10 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
             <button type="button" class="btn sm" data-act="gc-open">${ICO_PALETTE} ${t('Grafismo')}</button>
           </div>
         </div>`;
-    const wgChips = wgItems.map((x) => `<button type="button" class="sw-ov-chip ${x.on ? 'on' : ''}" data-act="ov-wg" data-wg-id="${esc(x.id)}" title="${x.on ? t('Tirar do PGM') : t('Pôr no PGM')}">${esc(wgNames[x.id] || x.label)}</button>`).join('');
-    const dskChips = dskMod ? [0, 1].map((i) => `<button type="button" class="sw-ov-chip ${dskMod.isOn?.(i) ? 'on-dsk' : ''}" data-act="ov-dsk" data-dsk-i="${i}" title="${t('Alternar DSK')} ${i + 1} (${t('botão direito: configurar')})">DSK ${i + 1}</button>`).join('') : '';
+    const wgChips = wgItems.map((x) => `<span class="sw-ov-wrap"><button type="button" class="sw-ov-chip ${x.on ? 'on' : ''}" data-act="ov-wg" data-wg-id="${esc(x.id)}" title="${x.on ? t('Tirar do PGM') : t('Pôr no PGM')}">${esc(wgNames[x.id] || x.label)}</button>${bindBadgeHtml(`overlay.wg.${x.id}`, { cls: 'sw-bind-micro', compact: true })}</span>`).join('');
+    const dskChips = dskMod ? [0, 1].map((i) => `<span class="sw-ov-wrap"><button type="button" class="sw-ov-chip ${dskMod.isOn?.(i) ? 'on-dsk' : ''}" data-act="ov-dsk" data-dsk-i="${i}" title="${t('Alternar DSK')} ${i + 1} (${t('botão direito: configurar')})">DSK ${i + 1}</button>${bindBadgeHtml(`overlay.dsk.${i}`, { cls: 'sw-bind-micro', compact: true })}</span>`).join('') : '';
     const ccOn = !!ccMod?.isShow?.();
-    const ccChip = ccMod ? `<button type="button" class="sw-ov-chip ${ccOn ? 'on' : ''}" data-act="ov-cc" title="${t('Mostrar/esconder legenda na tela')}">${t('Legenda')}</button>` : '';
+    const ccChip = ccMod ? `<span class="sw-ov-wrap"><button type="button" class="sw-ov-chip ${ccOn ? 'on' : ''}" data-act="ov-cc" title="${t('Mostrar/esconder legenda na tela')}">${t('Legenda')}</button>${bindBadgeHtml('overlay.cc', { cls: 'sw-bind-micro', compact: true })}</span>` : '';
     return `
       <div class="sw-obs-head">
         <div class="sw-obs-title"><b>${t('GCs & Gráficos')}</b><span class="sw-obs-cnt">${banners.length}</span></div>
@@ -2624,7 +2932,7 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
       <div class="sw-gc-list">${listHtml}</div>
       <div class="sw-ov-strip">
         ${wgChips}${dskChips}${ccChip}
-        <button type="button" class="sw-ov-chip is-clear" data-act="ov-clear" title="${t('Limpar GCs, widgets e mensagens do ar')}">${t('Limpar ar')}</button>
+        <span class="sw-ov-wrap"><button type="button" class="sw-ov-chip is-clear" data-act="ov-clear" title="${t('Limpar GCs, widgets e mensagens do ar')}">${t('Limpar ar')}</button>${bindBadgeHtml('overlay.clear', { cls: 'sw-bind-micro', compact: true })}</span>
       </div>`;
   }
 
@@ -2666,6 +2974,7 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
       { sep: true },
       { label: t('Editar GC'), run: () => gfx?.editBanner?.(bn.id) },
       { label: t('Duplicar'), run: () => { gfx?.duplicateBanner?.(bn.id); refreshGfx(); } },
+      ...(controls ? [{ sep: true }, { label: t('MIDI / Atalho'), submenu: learnSubmenuItems(`gc.${bn.id}`) }] : []),
       { sep: true },
       { label: t('Apagar'), danger: true, run: () => { gfx?.deleteBanner?.(bn.id); refreshGfx(); } },
     ]);
@@ -2674,6 +2983,17 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
   function bind(box) {
     if (!box.dataset.audBound) {
       box.dataset.audBound = '1';
+      box.addEventListener('change', (e) => {
+        const dev = e.target.closest('[data-act="lb-dev"]');
+        if (dev) {
+          controls?.getMidi?.()?.setDeviceId?.(dev.value);
+          return;
+        }
+        const sc = e.target.closest('[data-act="lb-scope"]');
+        if (sc) {
+          wizScope = sc.value || 'all';
+        }
+      });
       box.addEventListener('input', (e) => {
         const f = e.target.closest('[data-aud-fader]');
         if (!f) return;
@@ -2723,6 +3043,63 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
       const sel = selectedScene();
       if (b) {
         const act = b.dataset.act;
+        if (act === 'bind') {
+          e.stopPropagation();
+          const aid = b.dataset.bindId;
+          const cont = b.dataset.bindCont === '1';
+          if (learnKind === 'key' || e.shiftKey) {
+            if (cont) { toast?.(t('Faders contínuos usam MIDI CC (0–127).'), 'warn'); return; }
+            startDockHotkey(aid);
+          } else {
+            controls?.stopHotkeyLearn?.();
+            learnKeyId = null;
+            controls?.getMidi?.()?.startInlineLearn?.(aid);
+            syncLearnBadges(box);
+          }
+          return;
+        }
+        if (act === 'lb-kind') {
+          e.stopPropagation();
+          controls?.getMidi?.()?.stopInlineLearn?.();
+          controls?.stopHotkeyLearn?.();
+          learnKeyId = null;
+          setLearnMode(true, { kind: b.dataset.kind, rerender: true });
+          return;
+        }
+        if (act === 'lb-midi-on') { e.stopPropagation(); controls?.getMidi?.()?.enable?.(); return; }
+        if (act === 'lb-wiz') {
+          e.stopPropagation();
+          const q = buildDockWizardQueue(wizScope);
+          if (!q.length) { toast?.(t('Nenhum controle encontrado nesse filtro.'), 'warn'); return; }
+          controls?.getMidi?.()?.startInlineWizard?.(q);
+          return;
+        }
+        if (act === 'lb-wiz-prev') { e.stopPropagation(); controls?.getMidi?.()?.stepInlineWizard?.(-1); return; }
+        if (act === 'lb-wiz-skip') { e.stopPropagation(); controls?.getMidi?.()?.stepInlineWizard?.(1); return; }
+        if (act === 'lb-wiz-stop') { e.stopPropagation(); controls?.getMidi?.()?.stopInlineWizard?.(); return; }
+        if (act === 'lb-fix-conf') {
+          e.stopPropagation();
+          const n = controls?.getMidi?.()?.resolveConflicts?.() || 0;
+          syncLearnBadges(box);
+          toast?.(`${n} ${t('conflito(s) MIDI resolvido(s) (mantidos os controles globais).')}`, 'ok');
+          return;
+        }
+        if (act === 'lb-clear-all') {
+          e.stopPropagation();
+          confirmDialog(t('Limpar TODOS os mapeamentos MIDI (Cenas, Fontes, GCs, Áudio, Mesa e Pad)?'), { ok: t('Limpar todos'), danger: true }).then((ok) => {
+            if (!ok) return;
+            controls?.getMidi?.()?.clearAllGlobal?.();
+            syncLearnBadges(box);
+          });
+          return;
+        }
+        if (act === 'lb-open') {
+          e.stopPropagation();
+          if (learnKind === 'key') controls?.openHotkeys?.();
+          else controls?.openMidi?.();
+          return;
+        }
+        if (act === 'lb-done') { e.stopPropagation(); setLearnMode(false); return; }
         if (act === 'sc-mute') {
           e.stopPropagation();
           const scMute = findById(b.dataset.scId);
@@ -2746,6 +3123,7 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
         if (act === 'ov-cc') { e.stopPropagation(); gfx?.getCaptions?.()?.toggleShow?.(); refreshGfx(); return; }
         if (act === 'ov-clear') { e.stopPropagation(); gfx?.clearOverlays?.(); refreshGfx(); return; }
         if (act === 'aud-open') { e.stopPropagation(); openAudioTab?.(); return; }
+        if (act === 'aud-active') { e.stopPropagation(); toggleAudActiveOnly(); return; }
         if (act === 'aud-mode') { e.stopPropagation(); setAudMode(audMode === 'vertical' ? 'horizontal' : 'vertical'); return; }
         if (act === 'aud-dim') {
           e.stopPropagation();
@@ -2839,7 +3217,8 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
           } else {
             mx.setMuted?.(id, !mx.sources.get(id)?.muted);
           }
-          tickDockAudio(box);
+          if (audActiveOnly) refreshAudio();
+          else tickDockAudio(box);
           return;
         }
         if (act === 'enable-sw') {
@@ -2857,6 +3236,7 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
           if (S.switcher && sw?.take) sw.take('mix');
           else autoScene(findById(S.previewSceneId) || sel);
         } else if (act === 'new') saveNew();
+        else if (act === 'sc-undo') undoScene(sel);
         else if (act === 'addsrc') addSource(sel);
         else if (act === 'eye') {
           const row = e.target.closest('.osc-src');
@@ -2913,14 +3293,58 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
     box.ondblclick = (e) => {
       const scRow = e.target.closest('.osc-scene');
       if (!scRow || e.target.closest('[data-act]')) return;
-      cut(+scRow.dataset.i);
+      activateSceneCard(+scRow.dataset.i);
     };
     box.oncontextmenu = (e) => {
+      const bindBtn = e.target.closest('[data-act="bind"]');
+      if (bindBtn) {
+        e.preventDefault();
+        e.stopPropagation();
+        const aid = bindBtn.dataset.bindId;
+        const cont = bindBtn.dataset.bindCont === '1';
+        if (learnKind === 'key' && !cont) {
+          if (controls?.clearHotkey?.(aid)) toast?.(t('Atalho removido.'), 'info');
+        } else {
+          if (controls?.getMidi?.()?.clearMapping?.(aid)) toast?.(t('MIDI removido.'), 'info');
+        }
+        syncLearnBadges(box);
+        return;
+      }
       const dskBtn = e.target.closest('[data-act="ov-dsk"]');
       if (dskBtn) {
         e.preventDefault();
         e.stopPropagation();
-        gfx?.getDsk?.()?.openConfig?.(+dskBtn.dataset.dskI);
+        const di = +dskBtn.dataset.dskI;
+        if (controls) {
+          showCtxMenu(e.clientX, e.clientY, [
+            { label: `${t('Configurar')} DSK ${di + 1}`, run: () => gfx?.getDsk?.()?.openConfig?.(di) },
+            { sep: true },
+            ...learnSubmenuItems(`overlay.dsk.${di}`),
+          ]);
+        } else {
+          gfx?.getDsk?.()?.openConfig?.(di);
+        }
+        return;
+      }
+      const ovWg = e.target.closest('[data-act="ov-wg"]');
+      if (ovWg && controls) {
+        e.preventDefault();
+        e.stopPropagation();
+        showCtxMenu(e.clientX, e.clientY, learnSubmenuItems(`overlay.wg.${ovWg.dataset.wgId}`));
+        return;
+      }
+      const ovCc = e.target.closest('[data-act="ov-cc"]');
+      if (ovCc && controls) {
+        e.preventDefault();
+        e.stopPropagation();
+        showCtxMenu(e.clientX, e.clientY, learnSubmenuItems('overlay.cc'));
+        return;
+      }
+      const ovClr = e.target.closest('[data-act="ov-clear"]');
+      if (ovClr && controls) {
+        e.preventDefault();
+        e.stopPropagation();
+        showCtxMenu(e.clientX, e.clientY, learnSubmenuItems('overlay.clear'));
         return;
       }
       const gcCard = e.target.closest('.sw-gc-card');
@@ -2952,13 +3376,26 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
       }
     };
     // Arrastar fontes da lista: soltar em outra linha reordena z-order; soltar no monitor PRÉVIA coloca no slot.
+    // Arrastar cards de cena em .sw-sc-grid: reordena as cenas (e atualiza Alt+1..9).
     let dragFromIdx = -1;
     box.ondragstart = (e) => {
+      const scCard = e.target.closest('.sw-sc-card');
+      if (scCard && !e.target.closest('button')) {
+        dragSceneFromIdx = +scCard.dataset.i;
+        dragFromIdx = -1;
+        scCard.classList.add('dragging');
+        try {
+          e.dataTransfer.setData('application/x-castdeck-scene-idx', String(dragSceneFromIdx));
+          e.dataTransfer.effectAllowed = 'move';
+        } catch {}
+        return;
+      }
       const row = e.target.closest('.osc-src');
       if (!row || +row.dataset.idx < 0 || e.target.closest('button')) return;
       const sel = selectedScene();
       if (!sel) return;
       dragFromIdx = +row.dataset.idx;
+      dragSceneFromIdx = -1;
       const srcId = row.dataset.src;
       row.classList.add('dragging');
       window.__cdDragPayload = { type: 'scene-src', srcId, fromIdx: dragFromIdx, sceneId: sel.id };
@@ -2970,10 +3407,20 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
     };
     box.ondragend = () => {
       dragFromIdx = -1;
+      dragSceneFromIdx = -1;
       window.__cdDragPayload = null;
-      box.querySelectorAll('.osc-src.dragging,.osc-src.drag-over').forEach((el) => el.classList.remove('dragging', 'drag-over'));
+      box.querySelectorAll('.osc-src.dragging,.osc-src.drag-over,.sw-sc-card.dragging,.sw-sc-card.drag-over').forEach((el) => el.classList.remove('dragging', 'drag-over'));
     };
     box.ondragover = (e) => {
+      if (dragSceneFromIdx >= 0) {
+        const scCard = e.target.closest('.sw-sc-card');
+        if (!scCard || +scCard.dataset.i === dragSceneFromIdx) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        box.querySelectorAll('.sw-sc-card.drag-over').forEach((el) => { if (el !== scCard) el.classList.remove('drag-over'); });
+        scCard.classList.add('drag-over');
+        return;
+      }
       if (dragFromIdx < 0) return;
       const row = e.target.closest('.osc-src');
       if (!row || +row.dataset.idx < 0 || +row.dataset.idx === dragFromIdx) return;
@@ -2983,10 +3430,23 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
       row.classList.add('drag-over');
     };
     box.ondragleave = (e) => {
+      const scCard = e.target.closest('.sw-sc-card');
+      if (scCard) scCard.classList.remove('drag-over');
       const row = e.target.closest('.osc-src');
       if (row) row.classList.remove('drag-over');
     };
     box.ondrop = (e) => {
+      if (dragSceneFromIdx >= 0) {
+        const scCard = e.target.closest('.sw-sc-card');
+        if (!scCard) return;
+        e.preventDefault();
+        const toIdx = +scCard.dataset.i;
+        const from = dragSceneFromIdx;
+        dragSceneFromIdx = -1;
+        box.querySelectorAll('.sw-sc-card.dragging,.sw-sc-card.drag-over').forEach((el) => el.classList.remove('dragging', 'drag-over'));
+        if (from !== toIdx) reorderScene(from, toIdx);
+        return;
+      }
       const row = e.target.closest('.osc-src');
       if (!row || dragFromIdx < 0 || +row.dataset.idx < 0) return;
       e.preventDefault();
@@ -3248,9 +3708,13 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
     appendNestedScene,
     duplicateSource,
     removeSourceAt,
+    pruneSource,
+    pruneSceneOrphans,
     toggleItemHidden,
     toggleItemLocked,
     moveScene,
+    reorderScene,
+    setSceneTrans,
     clearSceneSources,
     transformItem,
     moveSourceExtreme,
@@ -3271,6 +3735,9 @@ export function createProductionScenes({ S, comp, $, toast, modal, promptDialog,
     reorderSource,
     toggleFullscreenItem,
     toggleSceneMute,
+    isLearnMode: () => learnMode,
+    setLearnMode,
+    toggleLearnMode,
     setSceneBg,
     openSceneBgPicker,
     ensureStageScene,

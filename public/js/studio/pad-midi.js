@@ -6,28 +6,34 @@
 //   preenchimento sequencial rápido em CH 1 (Notas 36, 37, 38…).
 // - Sincronizado em tempo real entre o Estúdio e a janela externa via BroadcastChannel + localStorage.
 
-const STORAGE_KEY = 'castdeck.midi.pad.v1';
-const CHANNEL_NAME = 'castdeck.pad.midi';
+import {
+  GLOBAL_MIDI_KEY,
+  PAD_MIDI_KEY,
+  GLOBAL_MIDI_BC,
+  PAD_MIDI_BC,
+  midiMsgKey as msgKey,
+  readMidiStore,
+  writeMidiStore,
+  evictMidiFromStore,
+  clearAllMidiStores,
+  setMidiLearnOwner,
+  isOtherMidiLearning,
+} from './midi-shared.js';
 
-const msgKey = (m) => `${m.ch}:${m.type}:${m.num}`;
+const STORAGE_KEY = PAD_MIDI_KEY;
+const CHANNEL_NAME = PAD_MIDI_BC;
 
-const loadState = () => {
-  try {
-    const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
-    return {
-      deviceId: typeof raw?.deviceId === 'string' ? raw.deviceId : '',
-      mappings: raw?.mappings && typeof raw.mappings === 'object' && !Array.isArray(raw.mappings) ? raw.mappings : {},
-    };
-  } catch {
-    return { deviceId: '', mappings: {} };
-  }
-};
+const loadState = () => readMidiStore(STORAGE_KEY);
 
 export function createPadMidi({ onTrigger, toast, shouldTrigger = () => true, getSampleName = (id) => id } = {}) {
   const t = (s) => window.CDi18n?.t(s) ?? s;
   let state = loadState();
   let access = null;
   let learnId = null;
+  const setLearn = (id) => {
+    learnId = id || null;
+    setMidiLearnOwner(learnId ? 'pad' : (isOtherMidiLearning('pad') ? globalThis.__cdMidiLearnOwner : null));
+  };
   let auto = null; // { ids: string[], idx: number, mapped: number, lastKey: string, lastAt: number }
   let lastSignal = '';
   const ccLastHigh = new Map();
@@ -41,8 +47,7 @@ export function createPadMidi({ onTrigger, toast, shouldTrigger = () => true, ge
   };
 
   const save = () => {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {}
-    try { bc?.postMessage({ type: 'sync', state }); } catch {}
+    writeMidiStore(STORAGE_KEY, state, CHANNEL_NAME);
     notify();
   };
 
@@ -79,10 +84,17 @@ export function createPadMidi({ onTrigger, toast, shouldTrigger = () => true, ge
 
   function assign(sampleId, mapping) {
     const kNew = msgKey(mapping);
+    const evictedSelf = [];
     for (const [sid, m] of Object.entries(state.mappings)) {
-      if (m && msgKey(m) === kNew) delete state.mappings[sid];
+      if (sid !== sampleId && m && msgKey(m) === kNew) {
+        delete state.mappings[sid];
+        evictedSelf.push(sid);
+      }
     }
     state.mappings[sampleId] = mapping;
+    // Previne conflito GLOBAL: remove o mesmo botão de Cenas/GCs/Áudio/Mesa também!
+    const evictedGlobal = evictMidiFromStore(GLOBAL_MIDI_KEY, GLOBAL_MIDI_BC, mapping);
+    return { evictedSelf, evictedGlobal };
   }
 
   function onMessage(input, ev) {
@@ -125,30 +137,38 @@ export function createPadMidi({ onTrigger, toast, shouldTrigger = () => true, ge
       if (auto && (now - auto.lastAt) < 240) return;
 
       const targetId = learnId;
-      assign(targetId, mapping);
+      const { evictedGlobal, evictedSelf } = assign(targetId, mapping);
+      const conflictNote = evictedGlobal.length
+        ? ` · ${t('removido de outro controle global')}`
+        : evictedSelf.length
+          ? ` · ${t('substituiu outro áudio')}`
+          : '';
       if (auto) {
         auto.lastKey = incoming;
         auto.lastAt = now;
         auto.mapped++;
         if (auto.idx + 1 < auto.ids.length) {
           auto.idx++;
-          learnId = auto.ids[auto.idx];
+          setLearn(auto.ids[auto.idx]);
           save();
-          toast?.(`${t('MIDI mapeado')}: ${describeShort(mapping)} → ${getSampleName(targetId)}`, 'ok');
+          toast?.(`${t('MIDI mapeado')}: ${describeShort(mapping)} → ${getSampleName(targetId)}${conflictNote}`, conflictNote ? 'warn' : 'ok');
         } else {
           const count = auto.mapped;
           auto = null;
-          learnId = null;
+          setLearn(null);
           save();
           toast?.(`${t('Assistente concluído')}: ${count} ${t('áudio(s) mapeado(s).')}`, 'ok');
         }
       } else {
-        learnId = null;
+        setLearn(null);
         save();
-        toast?.(`${t('MIDI mapeado')}: ${describeShort(mapping)} → ${getSampleName(targetId)}`, 'ok');
+        toast?.(`${t('MIDI mapeado')}: ${describeShort(mapping)} → ${getSampleName(targetId)}${conflictNote}`, conflictNote ? 'warn' : 'ok');
       }
       return;
     }
+
+    // Não dispara áudio do Pad enquanto outro painel estiver aprendendo MIDI!
+    if (isOtherMidiLearning('pad')) return;
 
     // Disparo normal ao vivo: somente a janela dona da reprodução toca o áudio (evita som duplicado!)
     if (!shouldTrigger()) { notify(); return; }
@@ -197,13 +217,13 @@ export function createPadMidi({ onTrigger, toast, shouldTrigger = () => true, ge
     if (!sampleId) return false;
     if (!access && !(await enable())) return false;
     auto = null;
-    learnId = learnId === sampleId ? null : sampleId;
+    setLearn(learnId === sampleId ? null : sampleId);
     notify();
     return !!learnId;
   }
 
   function stopLearn() {
-    learnId = null;
+    setLearn(null);
     auto = null;
     notify();
   }
@@ -216,7 +236,7 @@ export function createPadMidi({ onTrigger, toast, shouldTrigger = () => true, ge
       return false;
     }
     auto = { ids: queue, idx: 0, mapped: 0, lastKey: '', lastAt: 0 };
-    learnId = queue[0];
+    setLearn(queue[0]);
     notify();
     return true;
   }
@@ -228,24 +248,24 @@ export function createPadMidi({ onTrigger, toast, shouldTrigger = () => true, ge
     if (next >= auto.ids.length) {
       const count = auto.mapped;
       auto = null;
-      learnId = null;
+      setLearn(null);
       notify();
       toast?.(`${t('Assistente concluído')}: ${count} ${t('áudio(s) mapeado(s).')}`, count ? 'ok' : 'info');
       return;
     }
     auto.idx = next;
-    learnId = auto.ids[next];
+    setLearn(auto.ids[next]);
     notify();
   }
 
   function stopAutoFill({ silent = false } = {}) {
     if (!auto) {
-      if (learnId) { learnId = null; notify(); }
+      if (learnId) { setLearn(null); notify(); }
       return;
     }
     const count = auto.mapped;
     auto = null;
-    learnId = null;
+    setLearn(null);
     notify();
     if (!silent) toast?.(`${t('Assistente concluído')}: ${count} ${t('áudio(s) mapeado(s).')}`, count ? 'ok' : 'info');
   }
@@ -258,7 +278,11 @@ export function createPadMidi({ onTrigger, toast, shouldTrigger = () => true, ge
     }
     const used = new Set();
     if (!overwrite) {
+      const globalMap = readMidiStore(GLOBAL_MIDI_KEY).mappings;
       for (const m of Object.values(state.mappings)) {
+        if (m && m.ch === 0 && m.type === 'note') used.add(m.num);
+      }
+      for (const m of Object.values(globalMap)) {
         if (m && m.ch === 0 && m.type === 'note') used.add(m.num);
       }
     }
@@ -299,10 +323,20 @@ export function createPadMidi({ onTrigger, toast, shouldTrigger = () => true, ge
 
   function clearAll() {
     state.mappings = {};
-    learnId = null;
+    setLearn(null);
     auto = null;
     save();
     toast?.(t('Mapeamentos MIDI do Pad limpos.'), 'info');
+  }
+
+  function clearAllGlobal() {
+    const res = clearAllMidiStores();
+    state.mappings = {};
+    setLearn(null);
+    auto = null;
+    notify();
+    toast?.(`${t('Todos os mapeamentos MIDI foram limpos')} (${res.total}).`, 'info');
+    return res;
   }
 
   function status() {
@@ -340,6 +374,7 @@ export function createPadMidi({ onTrigger, toast, shouldTrigger = () => true, ge
     clearSample,
     clearMany,
     clearAll,
+    clearAllGlobal,
     setDeviceId,
     getMapping: (id) => state.mappings[id] || null,
     allMappings: () => ({ ...state.mappings }),

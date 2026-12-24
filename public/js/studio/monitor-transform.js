@@ -4,20 +4,9 @@
 // Permite clicar numa fonte/cena aninhada na tela, arrastar para mover e puxar os cantos para redimensionar livremente
 // (Shift mantém a proporção; Alt corta a imagem como no OBS Studio; pode escalar maior que a tela; encaixa nas bordas e centro).
 
-const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-const MIN_DIM = 0.04;
-const MAX_DIM = 4.0;
+import { MIN_DIM, MAX_DIM, clamp, normShape, normCrop, hasCrop, cloneSlot } from './layout-editor.js';
+
 const SNAP_EPS = 0.014;
-const normCrop = (c) => {
-  let l = clamp(+(c?.l) || 0, 0, 0.95);
-  let r = clamp(+(c?.r) || 0, 0, 0.95);
-  let t = clamp(+(c?.t) || 0, 0, 0.95);
-  let b = clamp(+(c?.b) || 0, 0, 0.95);
-  if (l + r > 0.96) { const k = 0.96 / (l + r); l *= k; r *= k; }
-  if (t + b > 0.96) { const k = 0.96 / (t + b); t *= k; b *= k; }
-  return { l, r, t, b };
-};
-const hasCrop = (c) => !!(c && (c.l > 0.001 || c.r > 0.001 || c.t > 0.001 || c.b > 0.001));
 
 export function createMonitorTransformOverlay({ container, cv, target, getView, getScenes, isEnabled, isSwitcherOn, onFallbackDragStart, onContextMenu }) {
   if (!container || !cv) return null;
@@ -65,21 +54,23 @@ export function createMonitorTransformOverlay({ container, cv, target, getView, 
   function rectOf(scene, idx, view) {
     if (!scene || idx < 0 || !scene.stage?.[idx]) return null;
     if (scene.layout === 'free' && Array.isArray(scene.slots) && scene.slots[idx]) {
-      const s = scene.slots[idx];
-      return { x: +s.x || 0, y: +s.y || 0, w: +s.w || 0.2, h: +s.h || 0.2, crop: s.crop ? normCrop(s.crop) : null };
+      return cloneSlot(scene.slots[idx], { allowOverflow: true });
     }
     const item = scene.stage[idx];
     const a = view?.anim?.get(item.uid) || view?.anim?.get(item.id);
     if (a && view?.W && view?.H && a.w > 2 && a.h > 2) {
       const w = clamp(a.w / view.W, MIN_DIM, MAX_DIM);
       const h = clamp(a.h / view.H, MIN_DIM, MAX_DIM);
-      return {
-        x: clamp(a.x / view.W, -w + MIN_DIM, 1 - MIN_DIM),
-        y: clamp(a.y / view.H, -h + MIN_DIM, 1 - MIN_DIM),
+      const prev = scene.slots?.[idx];
+      return cloneSlot({
+        x: a.x / view.W,
+        y: a.y / view.H,
         w,
         h,
-        crop: null,
-      };
+        crop: a.crop || prev?.crop || null,
+        shape: a.shape || prev?.shape || 'rect',
+        shadow: prev?.shadow === false ? false : undefined,
+      }, { allowOverflow: true });
     }
     return null;
   }
@@ -104,11 +95,19 @@ export function createMonitorTransformOverlay({ container, cv, target, getView, 
     box.hidden = false;
   }
 
+  let lastFsPseudoAt = 0;
+  let lastFsPseudo = false;
   function activeContext() {
     if (!isEnabled?.()) return null;
     const scenes = getScenes?.();
     if (!scenes) return null;
-    if (document.fullscreenElement || document.querySelector('.fs-pseudo')) return null;
+    if (document.fullscreenElement) return null;
+    const now = performance.now();
+    if (now - lastFsPseudoAt >= 250) {
+      lastFsPseudoAt = now;
+      lastFsPseudo = !!document.querySelector('.fs-pseudo');
+    }
+    if (lastFsPseudo) return null;
     const scene = scenes.getEditableScene?.(target);
     if (!scene) return null;
     const view = getView?.();
@@ -149,6 +148,8 @@ export function createMonitorTransformOverlay({ container, cv, target, getView, 
     const R = layer.getBoundingClientRect();
     if (!R.width || !R.height) return;
     const crop0 = normCrop(rect0.crop);
+    const shape0 = normShape(rect0.shape);
+    const shadow0 = rect0.shadow === false ? false : undefined;
     drag = {
       scenes: ctx.scenes,
       scene,
@@ -160,9 +161,11 @@ export function createMonitorTransformOverlay({ container, cv, target, getView, 
       R,
       r0: { x: rect0.x, y: rect0.y, w: rect0.w, h: rect0.h },
       crop0,
+      shape0,
+      shadow0,
       aspect: rect0.w / Math.max(0.01, rect0.h),
       moved: false,
-      lastSlot: hasCrop(crop0) ? { x: rect0.x, y: rect0.y, w: rect0.w, h: rect0.h, crop: { ...crop0 } } : { x: rect0.x, y: rect0.y, w: rect0.w, h: rect0.h },
+      lastSlot: cloneSlot(rect0, { allowOverflow: true }),
     };
     try { (e.currentTarget || layer).setPointerCapture?.(e.pointerId); } catch {}
     e.preventDefault();
@@ -184,6 +187,8 @@ export function createMonitorTransformOverlay({ container, cv, target, getView, 
       if (cur) {
         drag.r0 = { x: +cur.x || 0, y: +cur.y || 0, w: +cur.w || 0.2, h: +cur.h || 0.2 };
         drag.crop0 = normCrop(cur.crop);
+        drag.shape0 = normShape(cur.shape);
+        drag.shadow0 = cur.shadow === false ? false : undefined;
       }
       drag.aspect = drag.r0.w / Math.max(0.01, drag.r0.h);
     }
@@ -245,7 +250,11 @@ export function createMonitorTransformOverlay({ container, cv, target, getView, 
       y = top;
     }
 
-    drag.lastSlot = crop ? { x, y, w, h, crop } : { x, y, w, h };
+    const nextSlot = { x, y, w, h };
+    if (crop) nextSlot.crop = crop;
+    if (drag.shape0 && drag.shape0 !== 'rect') nextSlot.shape = drag.shape0;
+    if (drag.shadow0 === false) nextSlot.shadow = false;
+    drag.lastSlot = nextSlot;
     ctx.scenes.updateSlotLive(drag.scene, drag.idx, drag.lastSlot, { commit: false, target });
     const item = drag.scene.stage[drag.idx];
     paintBox(drag.lastSlot, `${ctx.scenes.itemLabel(item)} · #${drag.idx + 1}`, true, cropping, false);

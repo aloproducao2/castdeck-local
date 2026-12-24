@@ -535,18 +535,23 @@ export function levelMeter(stream, onLevel) {
   an.fftSize = 512;
   src.connect(an);
   const buf = new Float32Array(an.fftSize);
-  let raf;
+  let raf = 0;
+  let closed = false;
   const tick = () => {
+    if (closed) return;
     an.getFloatTimeDomainData(buf);
     let sum = 0;
     for (const v of buf) sum += v * v;
     onLevel(Math.min(1, Math.sqrt(sum / buf.length) * 4));
-    raf = requestAnimationFrame(tick);
+    if (!closed) raf = requestAnimationFrame(tick);
   };
   tick();
   return () => {
+    if (closed) return;
+    closed = true;
     cancelAnimationFrame(raf);
-    ctx.close();
+    try { src.disconnect(); an.disconnect(); } catch {}
+    if (ctx.state !== 'closed') ctx.close().catch(() => {});
   };
 }
 
@@ -711,17 +716,31 @@ export function lobby({ mount, title, subtitle, askName = true, defaultName = ''
       } catch (e) { if (req === camReq) err.textContent = 'Câmera indisponível: ' + e.message; }
       finally { if (req === camReq) { loading(false); paint(); } }
     };
+    const lbLevel = $('#lb-level', el);
+    const lbVuL = $('#lb-vu-l', el);
+    const lbVuR = $('#lb-vu-r', el);
+    let lastLv = -1;
+    let micReq = 0;
     const setVu = (v) => {
+      if (entered || !el.isConnected) { stopMeter(); return; }
       const lv = micOn ? Math.min(1, v) : 0;
-      $('#lb-level', el).style.width = lv * 100 + '%';
-      $('#lb-vu-l', el)?.style.setProperty('--v', lv.toFixed(3));
-      $('#lb-vu-r', el)?.style.setProperty('--v', (lv * 0.92).toFixed(3));
+      if (Math.abs(lv - lastLv) < 0.004) return;
+      lastLv = lv;
+      if (lbLevel) lbLevel.style.width = (lv * 100).toFixed(1) + '%';
+      const s = lv.toFixed(3);
+      if (lbVuL) lbVuL.style.setProperty('--v', s);
+      if (lbVuR) lbVuR.style.setProperty('--v', (lv * 0.92).toFixed(3));
     };
     const startMic = async () => {
+      const req = ++micReq;
       stopMeter(); micStream?.getTracks().forEach((t) => t.stop()); micStream = null;
-      try { micStream = await getMic(micSel.value || undefined); stopMeter = levelMeter(micStream, setVu); }
-      catch (e) { err.textContent = 'Microfone indisponível: ' + e.message; }
-      paint();
+      try {
+        const ms = await getMic(micSel.value || undefined);
+        if (req !== micReq || entered || !el.isConnected) { ms?.getTracks?.().forEach((t) => t.stop()); return; }
+        micStream = ms;
+        stopMeter = levelMeter(micStream, setVu);
+      } catch (e) { if (req === micReq && !entered) err.textContent = 'Microfone indisponível: ' + e.message; }
+      if (!entered) paint();
     };
     const paint = () => {
       $('#lb-cam', el).classList.toggle('off', !camOn);
@@ -762,7 +781,7 @@ export function lobby({ mount, title, subtitle, askName = true, defaultName = ''
     $('#lb-go', el).onclick = () => {
       const name = askName ? $('#lb-name', el).value.trim() : defaultName;
       if (askName && !name) { $('#lb-name', el).focus(); err.textContent = 'Informe seu nome.'; return; }
-      entered = true; stopMeter(); goBtn.disabled = true; goBtn.textContent = 'Entrando…';
+      entered = true; micReq++; stopMeter(); goBtn.disabled = true; goBtn.textContent = 'Entrando…';
       const effectiveCamId = camSel.value || camStream?.getVideoTracks?.()[0]?.getSettings?.().deviceId || prefs.camId || '';
       const effectiveMicId = micSel.value || micStream?.getAudioTracks?.()[0]?.getSettings?.().deviceId || prefs.micId || '';
       const p = { name, camId: effectiveCamId, micId: effectiveMicId, quality: qSel.value, camOn, micOn };

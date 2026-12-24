@@ -38944,5 +38944,665 @@
     "Dim: baja el Master (~14 dB)",
     "Dim : baisse le Master (~14 dB)",
     "Dim: Master absenken (~14 dB)"
+  ],
+  "Bolinhas": [
+    "Bubbles",
+    "Burbujas",
+    "Bulles",
+    "Kreise"
+  ],
+  "2 círculos": [
+    "2 circles",
+    "2 círculos",
+    "2 cercles",
+    "2 Kreise"
+  ],
+  "Formato do espaço": [
+    "Slot shape",
+    "Forma del espacio",
+    "Forme de l’emplacement",
+    "Feldform"
+  ],
+  "Retângulo": [
+    "Rectangle",
+    "Rectángulo",
+    "Rectangle",
+    "Rechteck"
+  ],
+  "Circular": [
+    "Circle",
+    "Circular",
+    "Circulaire",
+    "Kreis"
+  ],
+  "Oval / elipse": [
+    "Oval / ellipse",
+    "Óvalo / elipse",
+    "Ovale / ellipse",
+    "Oval / Ellipse"
+  ],
+  "Oval": [
+    "Oval",
+    "Óvalo",
+    "Ovale",
+    "Oval"
+  ],
+  "Deixa o espaço quadrado (1:1 — ideal para círculo perfeito)": [
+    "Makes the slot square (1:1 — ideal for a perfect circle)",
+    "Hace el espacio cuadrado (1:1 — ideal para círculo perfecto)",
+    "Rend l’emplacement carré (1:1 — idéal pour un cercle parfait)",
+    "Macht das Feld quadratisch (1:1 — ideal für perfekten Kreis)"
+  ],
+  "item(ns) órfão(s) removido(s) da cena.": [
+    "orphan item(s) removed from the scene.",
+    "elemento(s) huérfano(s) eliminado(s) de la escena.",
+    "élément(s) orphelin(s) retiré(s) de la scène.",
+    "verwaiste(s) Element(e) aus der Szene entfernt."
+  ],
+  "No máximo": [
+    "At most",
+    "Como máximo",
+    "Au maximum",
+    "Höchstens"
+  ],
+  "espaços": [
+    "slots",
+    "espacios",
+    "emplacements",
+    "Slots"
+  ],
+  "Todos com": [
+    "All set to",
+    "Todos con",
+    "Tous à",
+    "Alle auf"
+  ],
+  "Arraste os espaços, puxe o canto para redimensionar ou use as ferramentas abaixo.": [
+    "Drag the slots, pull the corner to resize, or use the tools below.",
+    "Arrastra los espacios, tira de la esquina para redimensionar o usa las herramientas de abajo.",
+    "Faites glisser les emplacements, tirez le coin pour redimensionner ou utilisez les outils ci-dessous.",
+    "Ziehen Sie die Slots, ziehen Sie die Ecke zum Skalieren oder nutzen Sie die Werkzeuge unten."
+  ],
+  "MIDI / Atalhos": [
+    "MIDI / Hotkeys",
+    "MIDI / Atajos",
+    "MIDI / Raccourcis",
+    "MIDI / Kürzel"
+  ],
+  "Cadastrar MIDI…": [
+    "Assign MIDI…",
+    "Asignar MIDI…",
+    "Assigner MIDI…",
+    "MIDI zuweisen…"
+  ],
+  "Cadastrar atalho…": [
+    "Assign hotkey…",
+    "Asignar atajo…",
+    "Assigner raccourci…",
+    "Kürzel zuweisen…"
+  ],
+  "Trocar MIDI": [
+    "Change MIDI",
+    "Cambiar MIDI",
+    "Changer MIDI",
+    "MIDI ändern"
+  ],
+  "Trocar atalho": [
+    "Change hotkey",
+    "Cambiar atajo",
+    "Changer raccourci",
+    "Kürzel ändern"
+  ],
+  "Limpar MIDI": [
+    "Clear MIDI",
+    "Limpiar MIDI",
+    "Effacer MIDI",
+    "MIDI löschen"
+  ],
+  "Limpar atalho": [
+    "Clear hotkey",
+    "Limpiar atajo",
+    "Effacer raccourci",
+    "Kürzel löschen"
+  ],
+  "MIDI removido.": [
+    "MIDI removed.",
+    "MIDI eliminado.",
+    "MIDI supprimé.",
+    "MIDI entfernt."
+  ],
+  "Atalho removido.": [
+    "Hotkey removed.",
+    "Atajo eliminado.",
+    "Raccourci supprimé.",
+    "Kürzel entfernt."
+  ],
+  "Lista completa": [
+    "Full list",
+    "Lista completa",
+    "Liste complète",
+    "Vollständige Liste"
+  ],
+  "Tipo de cadastro": [
+    "Binding type",
+    "Tipo de asignación",
+    "Type d’assignation",
+    "Zuweisungstyp"
+  ],
+  "Aguardando sinal": [
+    "Waiting for signal",
+    "Esperando señal",
+    "En attente de signal",
+    "Warte auf Signal"
+  ],
+  "Tecla…": [
+    "Key…",
+    "Tecla…",
+    "Touche…",
+    "Taste…"
+  ],
+  "Mova…": [
+    "Move…",
+    "Mueve…",
+    "Bougez…",
+    "Bewegen…"
+  ],
+  "Aperte…": [
+    "Press…",
+    "Pulsa…",
+    "Appuyez…",
+    "Drücken…"
+  ],
+  "Clique em qualquer badge e pressione a tecla · Esc cancela · Botão direito limpa": [
+    "Click any badge and press a key · Esc cancels · Right-click clears",
+    "Haz clic en cualquier etiqueta y pulsa una tecla · Esc cancela · Clic derecho borra",
+    "Cliquez sur un badge et appuyez sur une touche · Échap annule · Clic droit efface",
+    "Badge anklicken und Taste drücken · Esc bricht ab · Rechtsklick löscht"
+  ],
+  "Faders contínuos usam MIDI CC (0–127).": [
+    "Continuous faders use MIDI CC (0–127).",
+    "Los faders continuos usan MIDI CC (0–127).",
+    "Les faders continus utilisent MIDI CC (0–127).",
+    "Kontinuierliche Fader nutzen MIDI CC (0–127)."
+  ],
+  "Mova um fader/knob (CC)…": [
+    "Move a fader/knob (CC)…",
+    "Mueve un fader/perilla (CC)…",
+    "Bougez un fader/bouton (CC)…",
+    "Fader/Regler bewegen (CC)…"
+  ],
+  "Todos os controles visíveis já estão mapeados.": [
+    "All visible controls are already mapped.",
+    "Todos los controles visibles ya están asignados.",
+    "Tous les contrôles visibles sont déjà assignés.",
+    "Alle sichtbaren Regler sind bereits zugewiesen."
+  ],
+  "Cadastrar MIDI ou atalhos de teclado direto em Cenas, Fontes, GCs e Áudio": [
+    "Assign MIDI or keyboard shortcuts directly in Scenes, Sources, Lower Thirds, and Audio",
+    "Asigna MIDI o atajos de teclado directo en Escenas, Fuentes, GCs y Audio",
+    "Assignez MIDI ou des raccourcis clavier directement dans Scènes, Sources, Bandeaux et Audio",
+    "MIDI oder Tastenkürzel direkt in Szenen, Quellen, Bauchbinden und Audio zuweisen"
+  ],
+  "MIDI / Atalho (cortar)": [
+    "MIDI / Hotkey (cut)",
+    "MIDI / Atajo (corte)",
+    "MIDI / Raccourci (coupe)",
+    "MIDI / Kürzel (Schnitt)"
+  ],
+  "MIDI / Atalho (mudo)": [
+    "MIDI / Hotkey (mute)",
+    "MIDI / Atajo (silencio)",
+    "MIDI / Raccourci (muet)",
+    "MIDI / Kürzel (Stumm)"
+  ],
+  "MIDI / Atalho (olho)": [
+    "MIDI / Hotkey (eye)",
+    "MIDI / Atajo (ojo)",
+    "MIDI / Raccourci (œil)",
+    "MIDI / Kürzel (Auge)"
+  ],
+  "MIDI / Atalho": [
+    "MIDI / Hotkey",
+    "MIDI / Atajo",
+    "MIDI / Raccourci",
+    "MIDI / Kürzel"
+  ],
+  "removido do Pad": [
+    "removed from Pad",
+    "eliminado del Pad",
+    "retiré du Pad",
+    "vom Pad entfernt"
+  ],
+  "substituiu outro controle": [
+    "replaced another control",
+    "reemplazó otro control",
+    "a remplacé un autre contrôle",
+    "hat anderen Regler ersetzt"
+  ],
+  "removido de outro controle global": [
+    "removed from another global control",
+    "eliminado de otro control global",
+    "retiré d’un autre contrôle global",
+    "von anderem globalem Regler entfernt"
+  ],
+  "substituiu outro áudio": [
+    "replaced another audio",
+    "reemplazó otro audio",
+    "a remplacé un autre audio",
+    "hat anderes Audio ersetzt"
+  ],
+  "globais": [
+    "global",
+    "globales",
+    "globaux",
+    "global"
+  ],
+  "no Pad": [
+    "on Pad",
+    "en Pad",
+    "sur Pad",
+    "im Pad"
+  ],
+  "Resolver conflitos": [
+    "Resolve conflicts",
+    "Resolver conflictos",
+    "Résoudre les conflits",
+    "Konflikte lösen"
+  ],
+  "Conflitos": [
+    "Conflicts",
+    "Conflictos",
+    "Conflits",
+    "Konflikte"
+  ],
+  "conflito(s) MIDI resolvido(s) (mantidos os controles globais).": [
+    "MIDI conflict(s) resolved (global controls kept).",
+    "conflicto(s) MIDI resuelto(s) (controles globales mantenidos).",
+    "conflit(s) MIDI résolu(s) (contrôles globaux conservés).",
+    "MIDI-Konflikt(e) gelöst (globale Regler beibehalten)."
+  ],
+  "Limpar todos os MIDI": [
+    "Clear all MIDI",
+    "Limpiar todo MIDI",
+    "Tout effacer MIDI",
+    "Alle MIDI löschen"
+  ],
+  "Limpar TODOS os mapeamentos MIDI (Cenas, Fontes, GCs, Áudio, Mesa e Pad)?": [
+    "Clear ALL MIDI mappings (Scenes, Sources, Lower Thirds, Audio, Switcher, and Pad)?",
+    "¿Limpiar TODAS las asignaciones MIDI (Escenas, Fuentes, GCs, Audio, Mesa y Pad)?",
+    "Effacer TOUTES les assignations MIDI (Scènes, Sources, Bandeaux, Audio, Régie et Pad) ?",
+    "ALLE MIDI-Zuweisungen löschen (Szenen, Quellen, Bauchbinden, Audio, Mischer und Pad)?"
+  ],
+  "Todos os mapeamentos MIDI foram limpos": [
+    "All MIDI mappings were cleared",
+    "Todas las asignaciones MIDI fueron limpiadas",
+    "Toutes les assignations MIDI ont été effacées",
+    "Alle MIDI-Zuweisungen wurden gelöscht"
+  ],
+  "Remove duplicatas do Pad mantendo os controles globais": [
+    "Removes Pad duplicates while keeping global controls",
+    "Elimina duplicados del Pad manteniendo los controles globales",
+    "Supprime les doublons du Pad en gardant les contrôles globaux",
+    "Entfernt Pad-Duplikate und behält globale Regler"
+  ],
+  "Limpar TODOS os mapeamentos MIDI (globais + Pad)": [
+    "Clear ALL MIDI mappings (global + Pad)",
+    "Limpiar TODAS las asignaciones MIDI (globales + Pad)",
+    "Effacer TOUTES les assignations MIDI (globaux + Pad)",
+    "ALLE MIDI-Zuweisungen löschen (global + Pad)"
+  ],
+  "Editada": [
+    "Edited",
+    "Editada",
+    "Modifiée",
+    "Bearbeitet"
+  ],
+  "EDITADA": [
+    "EDITED",
+    "EDITADA",
+    "MODIFIÉE",
+    "BEARBEITET"
+  ],
+  "Prévia editada em relação ao ar — corte ou dissolva para aplicar": [
+    "Preview edited compared to on-air — cut or dissolve to apply",
+    "Vista previa editada respecto al aire — corta o disuelve para aplicar",
+    "Aperçu modifié par rapport à l’antenne — coupez ou fondez pour appliquer",
+    "Vorschau gegenüber Sendung geändert — schneiden oder überblenden zum Übernehmen"
+  ],
+  "Padrão da mesa": [
+    "Switcher default",
+    "Predeterminado de la mesa",
+    "Défaut de la régie",
+    "Mischer-Standard"
+  ],
+  "Dissolve 300 ms": [
+    "Dissolve 300 ms",
+    "Disolver 300 ms",
+    "Fondu 300 ms",
+    "Überblendung 300 ms"
+  ],
+  "Dissolve 500 ms": [
+    "Dissolve 500 ms",
+    "Disolver 500 ms",
+    "Fondu 500 ms",
+    "Überblendung 500 ms"
+  ],
+  "Dissolve 1s": [
+    "Dissolve 1s",
+    "Disolver 1s",
+    "Fondu 1s",
+    "Überblendung 1s"
+  ],
+  "transição": [
+    "transition",
+    "transición",
+    "transition",
+    "Übergang"
+  ],
+  "Transição da cena": [
+    "Scene transition",
+    "Transición de la escena",
+    "Transition de scène",
+    "Szenenübergang"
+  ],
+  "fonte(s) offline ou desligada(s)": [
+    "offline or disabled source(s)",
+    "fuente(s) fuera de línea o desactivada(s)",
+    "source(s) hors ligne ou désactivée(s)",
+    "Offline- oder deaktivierte Quelle(n)"
+  ],
+  "Fonte offline ou desligada": [
+    "Source offline or disabled",
+    "Fuente fuera de línea o desactivada",
+    "Source hors ligne ou désactivée",
+    "Quelle offline oder deaktiviert"
+  ],
+  "Desfazer alteração na cena (Ctrl+Z)": [
+    "Undo scene change (Ctrl+Z)",
+    "Deshacer cambio en la escena (Ctrl+Z)",
+    "Annuler la modification de scène (Ctrl+Z)",
+    "Szenenänderung rückgängig (Strg+Z)"
+  ],
+  "Só ativos": [
+    "Active only",
+    "Solo activos",
+    "Actifs seul.",
+    "Nur aktive"
+  ],
+  "Mostrar só canais ativos (desmutados ou no ar)": [
+    "Show only active channels (unmuted or on air)",
+    "Mostrar solo canales activos (sin silencio o al aire)",
+    "Afficher uniquement les canaux actifs (non coupés ou à l’antenne)",
+    "Nur aktive Kanäle anzeigen (nicht stumm oder auf Sendung)"
+  ],
+  "Todos os canais estão mutados.": [
+    "All channels are muted.",
+    "Todos los canales están silenciados.",
+    "Tous les canaux sont coupés.",
+    "Alle Kanäle sind stummgeschaltet."
+  ],
+  "Escopo do guia rápido": [
+    "Quick guide scope",
+    "Alcance de la guía rápida",
+    "Portée du guide rapide",
+    "Umfang des Schnellstarts"
+  ],
+  "Filtrar o que o guia rápido vai mapear": [
+    "Filter what the quick guide will map",
+    "Filtrar lo que mapeará la guía rápida",
+    "Filtrer ce que le guide rapide va mapper",
+    "Filtern, was der Schnellstart zuweist"
+  ],
+  "Só Cenas": [
+    "Scenes only",
+    "Solo Escenas",
+    "Scènes seul.",
+    "Nur Szenen"
+  ],
+  "Só GCs": [
+    "GCs only",
+    "Solo GCs",
+    "GCs seul.",
+    "Nur GCs"
+  ],
+  "Só Áudio": [
+    "Audio only",
+    "Solo Audio",
+    "Audio seul.",
+    "Nur Audio"
+  ],
+  "Só Faders": [
+    "Faders only",
+    "Solo Faders",
+    "Faders seul.",
+    "Nur Fader"
+  ],
+  "Nenhum controle encontrado nesse filtro.": [
+    "No controls found for this filter.",
+    "No se encontraron controles para este filtro.",
+    "Aucun contrôle trouvé pour ce filtre.",
+    "Keine Steuerelemente für diesen Filter gefunden."
+  ],
+  "Cena Palco (espelho do Estúdio) · clique = Prévia · duplo clique = no ar · arraste para reordenar · botão direito = menu": [
+    "Stage Scene (Studio mirror) · click = Preview · double-click = on air · drag to reorder · right-click = menu",
+    "Escena Escenario (espejo del Estudio) · clic = Vista previa · doble clic = al aire · arrastra para reordenar · clic derecho = menú",
+    "Scène Plateau (miroir du Studio) · clic = Aperçu · double-clic = à l’antenne · glisser pour réordonner · clic droit = menu",
+    "Bühnen-Szene (Studio-Spiegel) · Klick = Vorschau · Doppelklick = auf Sendung · ziehen zum Sortieren · Rechtsklick = Menü"
+  ],
+  "Clique = Prévia · duplo clique = no ar · arraste para reordenar · botão direito = menu": [
+    "Click = Preview · double-click = on air · drag to reorder · right-click = menu",
+    "Clic = Vista previa · doble clic = al aire · arrastra para reordenar · clic derecho = menú",
+    "Clic = Aperçu · double-clic = à l’antenne · glisser pour réordonner · clic droit = menu",
+    "Klick = Vorschau · Doppelklick = auf Sendung · ziehen zum Sortieren · Rechtsklick = Menü"
+  ],
+  "Transporte": [
+    "Transport",
+    "Transporte",
+    "Transport",
+    "Transport"
+  ],
+  "Direto (P2P)": [
+    "Direct (P2P)",
+    "Directo (P2P)",
+    "Direct (P2P)",
+    "Direkt (P2P)"
+  ],
+  "Codec": [
+    "Codec",
+    "Códec",
+    "Codec",
+    "Codec"
+  ],
+  "Decoder": [
+    "Decoder",
+    "Decodificador",
+    "Décodeur",
+    "Decoder"
+  ],
+  "Drops": [
+    "Drops",
+    "Pérdidas",
+    "Pertes",
+    "Verluste"
+  ],
+  "Jitter": [
+    "Jitter",
+    "Jitter",
+    "Gigue",
+    "Jitter"
+  ],
+  "Modo": [
+    "Mode",
+    "Modo",
+    "Mode",
+    "Modus"
+  ],
+  "Saída padrão (Fone IFB)": [
+    "Default output (IFB headset)",
+    "Salida predeterminada (auricular IFB)",
+    "Sortie par défaut (casque IFB)",
+    "Standardausgabe (IFB-Kopfhörer)"
+  ],
+  "Saída padrão (Monitor PGM)": [
+    "Default output (PGM monitor)",
+    "Salida predeterminada (monitor PGM)",
+    "Sortie par défaut (moniteur PGM)",
+    "Standardausgabe (PGM-Monitor)"
+  ],
+  "Nenhuma deixa recebida ainda.": [
+    "No cues received yet.",
+    "Aún no se ha recibido ninguna indicación.",
+    "Aucune consigne reçue pour le moment.",
+    "Noch keine Regieanweisungen erhalten."
+  ],
+  "AGUARDANDO SINAL": [
+    "WAITING FOR SIGNAL",
+    "ESPERANDO SEÑAL",
+    "EN ATTENTE DE SIGNAL",
+    "WARTE AUF SIGNAL"
+  ],
+  "HDMI / Telas (Saída Limpa)": [
+    "HDMI / Displays (Clean Feed)",
+    "HDMI / Pantallas (Salida Limpia)",
+    "HDMI / Écrans (Sortie Propre)",
+    "HDMI / Displays (Clean Feed)"
+  ],
+  "HDMI": [
+    "HDMI",
+    "HDMI",
+    "HDMI",
+    "HDMI"
+  ],
+  "Abrir limpa": [
+    "Open clean",
+    "Abrir limpia",
+    "Ouvrir propre",
+    "Clean öffnen"
+  ],
+  "Nenhuma placa Blackmagic DeckLink detectada neste PC. Execute o CastLink Receiver na máquina com a placa instalada.": [
+    "No Blackmagic DeckLink card detected on this PC. Run CastLink Receiver on the machine with the card installed.",
+    "No se detectó ninguna tarjeta Blackmagic DeckLink en este PC. Ejecuta CastLink Receiver en el equipo con la tarjeta instalada.",
+    "Aucune carte Blackmagic DeckLink détectée sur ce PC. Exécutez CastLink Receiver sur la machine équipée de la carte.",
+    "Keine Blackmagic DeckLink-Karte auf diesem PC erkannt. Starten Sie CastLink Receiver auf dem Rechner mit installierter Karte."
+  ],
+  "CONECTANDO": [
+    "CONNECTING",
+    "CONECTANDO",
+    "CONNEXION",
+    "VERBINDUNG"
+  ],
+  "Áudio inteligente: quando alguém fala, trilha sonora, vídeos, telas, Browser e abas abaixam sozinhos; pessoas têm prioridade": [
+    "Smart audio: when someone speaks, music, videos, screens, Browser and tabs lower automatically; people have priority",
+    "Audio inteligente: cuando alguien habla, la música, vídeos, pantallas, navegador y pestañas bajan solos; las personas tienen prioridad",
+    "Audio intelligent : quand quelqu’un parle, musique, vidéos, écrans, navigateur et onglets baissent automatiquement ; les personnes ont priorité",
+    "Intelligentes Audio: Wenn jemand spricht, werden Musik, Videos, Bildschirme, Browser und Tabs automatisch abgesenkt; Personen haben Priorität"
+  ],
+  "Quem fala abaixa trilha sonora, vídeos, telas, Browser e abas; pessoas têm prioridade": [
+    "Speakers lower music, videos, screens, Browser and tabs; people have priority",
+    "Quien habla baja la música, vídeos, pantallas, navegador y pestañas; las personas tienen prioridad",
+    "La parole baisse musique, vidéos, écrans, navigateur et onglets ; les personnes ont priorité",
+    "Sprecher senken Musik, Videos, Bildschirme, Browser und Tabs ab; Personen haben Priorität"
+  ],
+  "Áudio inteligente ligado: trilha sonora, vídeos, telas, Browser e abas abaixam quando alguém fala. Pessoas têm prioridade.": [
+    "Smart audio on: music, videos, screens, Browser and tabs lower when someone speaks. People have priority.",
+    "Audio inteligente activado: la música, vídeos, pantallas, navegador y pestañas bajan cuando alguien habla. Las personas tienen prioridad.",
+    "Audio intelligent activé : musique, vidéos, écrans, navigateur et onglets baissent quand quelqu’un parle. Les personnes ont priorité.",
+    "Intelligentes Audio an: Musik, Videos, Bildschirme, Browser und Tabs werden abgesenkt, wenn jemand spricht. Personen haben Priorität."
+  ],
+  "Reduzindo trilha sonora, vídeos, telas, Browser e abas": [
+    "Ducking music, videos, screens, Browser and tabs",
+    "Reduciendo música, vídeos, pantallas, navegador y pestañas",
+    "Réduction de la musique, vidéos, écrans, navigateur et onglets",
+    "Musik, Videos, Bildschirme, Browser und Tabs werden abgesenkt"
+  ],
+  "Web MIDI não está disponível neste navegador (use Chrome/Edge/Desktop).": [
+    "Web MIDI is not available in this browser (use Chrome/Edge/Desktop).",
+    "Web MIDI no está disponible en este navegador (usa Chrome/Edge/Desktop).",
+    "Web MIDI n’est pas disponible dans ce navigateur (utilisez Chrome/Edge/Desktop).",
+    "Web MIDI ist in diesem Browser nicht verfügbar (Chrome/Edge/Desktop verwenden)."
+  ],
+  "Tecla": [
+    "Key",
+    "Tecla",
+    "Touche",
+    "Taste"
+  ],
+  "Faders contínuos usam MIDI CC (0–127)": [
+    "Continuous faders use MIDI CC (0–127)",
+    "Los faders continuos usan MIDI CC (0–127)",
+    "Les faders continus utilisent MIDI CC (0–127)",
+    "Kontinuierliche Fader nutzen MIDI CC (0–127)"
+  ],
+  "Clique para definir atalho · Botão direito limpa": [
+    "Click to set hotkey · Right-click clears",
+    "Haz clic para definir atajo · Clic derecho borra",
+    "Cliquez pour définir le raccourci · Clic droit efface",
+    "Klicken für Kürzel · Rechtsklick löscht"
+  ],
+  "Clique para aprender MIDI · Shift+clique: atalho · Botão direito limpa": [
+    "Click to learn MIDI · Shift+click: hotkey · Right-click clears",
+    "Haz clic para aprender MIDI · Shift+clic: atajo · Clic derecho borra",
+    "Cliquez pour apprendre MIDI · Maj+clic : raccourci · Clic droit efface",
+    "Klicken für MIDI-Learn · Umschalt+Klick: Kürzel · Rechtsklick löscht"
+  ],
+  "Atalho": [
+    "Hotkey",
+    "Atajo",
+    "Raccourci",
+    "Kürzel"
+  ],
+  "Último sinal MIDI": [
+    "Last MIDI signal",
+    "Última señal MIDI",
+    "Dernier signal MIDI",
+    "Letztes MIDI-Signal"
+  ],
+  "Limpar todos MIDI": [
+    "Clear all MIDI",
+    "Limpiar todo MIDI",
+    "Tout effacer MIDI",
+    "Alle MIDI löschen"
+  ],
+  "Enviar para o bus": [
+    "Send to bus",
+    "Enviar al bus",
+    "Envoyer vers le bus",
+    "An Bus senden"
+  ],
+  "3 dias": [
+    "3-day",
+    "3 días",
+    "3 jours",
+    "3 Tage"
+  ],
+  "Clique para tirar do ar": [
+    "Click to take off air",
+    "Haz clic para sacar del aire",
+    "Cliquez pour retirer de l’antenne",
+    "Klicken zum Ausblenden"
+  ],
+  "Clique para pôr no ar": [
+    "Click to put on air",
+    "Haz clic para poner al aire",
+    "Cliquez pour mettre à l’antenne",
+    "Klicken zum Einblenden"
+  ],
+  "Pôr no PGM": [
+    "Send to PGM",
+    "Poner en PGM",
+    "Mettre au PGM",
+    "Auf PGM senden"
+  ],
+  "PGM voltou a seguir o palco.": [
+    "PGM is following the stage again.",
+    "PGM volvió a seguir el escenario.",
+    "Le PGM suit de nouveau le plateau.",
+    "PGM folgt wieder der Bühne."
+  ],
+  "IFB sem destino ativo. Ligue o IFB no Intercom e conecte uma câmera.": [
+    "IFB has no active target. Turn on IFB in Intercom and connect a camera.",
+    "IFB sin destino activo. Activa IFB en Intercom y conecta una cámara.",
+    "IFB sans cible active. Activez l’IFB dans l’Intercom et connectez une caméra.",
+    "IFB ohne aktives Ziel. IFB im Intercom aktivieren und eine Kamera verbinden."
   ]
 }

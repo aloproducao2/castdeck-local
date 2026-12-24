@@ -112,6 +112,24 @@
 .le-snap { margin-left: auto; align-self: center; font-size: 12.5px; padding: 0; }
 .le-keys { margin: 2px 0 8px; font-size: 11.5px; }
 .le-presets { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 0 10px; }
+.le-shapes { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--bg-1); border: 1px solid var(--line); align-self: flex-end; }
+.le-shape-btn { min-width: 30px; height: 28px; min-height: 28px; padding: 0 7px; font-size: 13px; justify-content: center; }
+.le-slot.is-oval { border-radius: 50%; }
+.le-slot.is-circle { border-style: dashed; background: rgba(124, 92, 255, 0.08); }
+.le-slot.is-circle .le-circ-ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  border: 2px solid rgba(167, 139, 250, 0.85);
+  background: rgba(124, 92, 255, 0.24);
+  pointer-events: none;
+  z-index: 0;
+}
+.le-slot.is-circle > span:not(.se-z), .le-slot.is-circle > strong, .le-slot.is-circle > em { position: relative; z-index: 1; }
+.le-slot.is-circle > .se-z { z-index: 2; }
+.le-slot.is-circle.sel .le-circ-ring { border-color: #fff; background: rgba(124, 92, 255, 0.36); }
 @media (max-width: 560px) { .le-fine .input { width: 64px; } .le-snap { margin-left: 0; } }
 
 /* ===== Estúdio no celular (Android/telas estreitas): em pé e deitado ===== */

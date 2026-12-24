@@ -26,7 +26,7 @@ export function createSwitcher({ S, comp, $, esc, toast, sendControl, onIngestTa
   S.transMs = MS_OPTS.includes(pref.ms) ? pref.ms : 500;
   S.take = null;
   S.pvw = null;
-  S.pvwMode = 'source'; // 'scene' = cena de produção na prévia | 'source' = fonte única em tela cheia
+  S.pvwMode = 'scene'; // começa em Cenas ('scene' = cena de produção na prévia | 'source' = fonte única em tela cheia)
   S.ftb = false;
   let preview = null;
   let fadeWas = false; // para reabilitar CUT/AUTO quando a transição termina
@@ -104,6 +104,8 @@ export function createSwitcher({ S, comp, $, esc, toast, sendControl, onIngestTa
         ? 'Clique na cena = prévia · duplo clique = no ar · arraste na prévia p/ mover/redimensionar'
         : 'Clique na miniatura = prévia · duplo clique = corte direto · botão direito = ações';
     }
+    const learnBtn = $('#sw-learn-btn');
+    if (learnBtn) learnBtn.hidden = dockMode !== 'scenes';
     onDockChange?.(dockMode);
   }
 
@@ -134,6 +136,7 @@ export function createSwitcher({ S, comp, $, esc, toast, sendControl, onIngestTa
           <button type="button" data-dock="scenes" class="${dockMode === 'scenes' ? 'active' : ''}" aria-pressed="${dockMode === 'scenes'}" title="Cenas com miniaturas ao vivo e lista de fontes (estilo OBS)">Cenas</button>
           <button type="button" data-dock="cams" class="${dockMode === 'cams' ? 'active' : ''}" aria-pressed="${dockMode === 'cams'}" title="Miniaturas de todas as câmeras e fontes do estúdio">Fontes</button>
         </div>
+        <button type="button" class="btn sm ghost sw-learn-toggle" id="sw-learn-btn" ${dockMode === 'scenes' ? '' : 'hidden'} aria-pressed="false" title="Cadastrar MIDI ou atalhos de teclado direto em Cenas, Fontes, GCs e Áudio">🎹 MIDI / Atalhos</button>
         <span class="sw-help" id="sw-bus-help" title="Atalhos: Shift+número = corte direto · Espaço corta · T dissolve · Shift+F tela cheia">${dockMode === 'scenes' ? 'Clique na cena = prévia · duplo clique = no ar · arraste na prévia p/ mover/redimensionar' : 'Clique na miniatura = prévia · duplo clique = corte direto · botão direito = ações'}</span>
         <span class="sw-help-touch">Toque = prévia · toque duplo = no ar</span>
         <span class="sw-legend"><i class="lg pgm"></i>No ar <i class="lg pvw"></i>Prévia</span>
@@ -145,6 +148,10 @@ export function createSwitcher({ S, comp, $, esc, toast, sendControl, onIngestTa
       if (!b) return;
       applyDockMode(b.dataset.dock);
       if (e.detail) b.blur();
+    });
+    $('#sw-learn-btn')?.addEventListener('click', (e) => {
+      window.__castdeck?.productionScenes?.toggleLearnMode?.();
+      if (e.detail) e.currentTarget.blur();
     });
     preview = new PreviewView(comp, $('#sw-pvw-canvas'), { fps: programFps() });
     // e.detail > 0 = clique/ponteiro; teclado mantém o foco para a ativação nativa.
@@ -231,20 +238,29 @@ export function createSwitcher({ S, comp, $, esc, toast, sendControl, onIngestTa
         toast(`Mesa desligada: "${label(prev)}" saiu do ar; o PGM voltou para a ${label(null)}.`, 'ok');
       }
     } else {
+      dockMode = 'scenes';
+      saveDock();
+      studio?.classList.toggle('sw-dock-scenes', true);
+      studio?.classList.toggle('sw-dock-cams', false);
+      if (dock) dock.hidden = false;
+      for (const b of document.querySelectorAll('#sw-dock-seg [data-dock]')) {
+        const active = b.dataset.dock === 'scenes';
+        b.classList.toggle('active', active);
+        b.setAttribute('aria-pressed', String(active));
+      }
+      const learnBtn = $('#sw-learn-btn');
+      if (learnBtn) learnBtn.hidden = false;
       const pvwSc = getScenePreview?.();
-      if (pvwSc && S.programSceneId && pvwSc.id !== S.programSceneId && S.take === null) {
+      if (pvwSc) {
         S.pvw = null;
         S.pvwMode = 'scene';
-        preview.set(toPreviewData(pvwSc));
-      } else if (S.pvwMode === 'scene' && pvwSc) {
-        S.pvw = null;
         preview.set(toPreviewData(pvwSc));
       } else {
         S.pvw = S.pvw ?? busList().find((s) => s.id !== S.take && s.kind === 'camera')?.id ?? null;
         S.pvwMode = S.pvw ? 'source' : 'scene';
         preview.set(S.pvw ? { take: S.pvw } : toPreviewData(pvwSc));
       }
-      if (!silent) toast('Mesa de corte ligada: escolha a prévia e corte com Espaço (ou T para dissolver).', 'ok');
+      if (!silent) toast('Mesa de corte ligada em Cenas: escolha a prévia e corte com Espaço (ou T para dissolver).', 'ok');
     }
     onMode?.(S.switcher);
     refresh();
@@ -519,7 +535,10 @@ export function createSwitcher({ S, comp, $, esc, toast, sendControl, onIngestTa
   function refresh() {
     if (!S.switcher) return;
     const nm = $('#sw-pvw-name');
-    if (nm) nm.textContent = label(S.pvw, true);
+    const pvwDirty = S.pvwMode === 'scene' && !!hasPreviewDirty?.(S.previewSceneId);
+    if (nm) nm.textContent = label(S.pvw, true) + (pvwDirty ? ` • ${t('Editada')}` : '');
+    const pvwBox = nm?.closest?.('.sw-pvw-box') || $('.sw-pvw');
+    if (pvwBox) pvwBox.classList.toggle('is-dirty', pvwDirty);
     const pn = $('#sw-pgm-name');
     if (pn) pn.textContent = label(S.take, false);
     for (const b of document.querySelectorAll('#sw-ms [data-ms]')) b.classList.toggle('active', +b.dataset.ms === S.transMs);
@@ -590,15 +609,26 @@ export function createSwitcher({ S, comp, $, esc, toast, sendControl, onIngestTa
     }
     const base = tb.anim ? tb.from : tb.rest;
     const pos = tb.drag ? tb.pos : tb.anim ? tb.from + (tb.to - tb.from) * prog : tb.pos;
-    const h = $('#sw-tbar-handle');
-    if (h) {
+    if (!tb._h?.isConnected) {
+      tb._h = $('#sw-tbar-handle');
+      tb._f = $('#sw-tbar-fill');
+      tb._lastPos = NaN;
+      tb._lastBase = NaN;
+    }
+    const h = tb._h;
+    if (h && (pos !== tb._lastPos || base !== tb._lastBase)) {
+      tb._lastPos = pos;
+      tb._lastBase = base;
+      const pct = Math.round(pos * 100);
       h.style.top = `${pos * 100}%`;
-      h.setAttribute('aria-valuenow', String(Math.round(pos * 100)));
-      h.setAttribute('aria-valuetext', `${Math.round(pos * 100)}%`);
-      const f = $('#sw-tbar-fill');
-      const p = Math.abs(pos - base);
-      f.style.top = `${Math.min(pos, base) * 100}%`;
-      f.style.height = `${p * 100}%`;
+      h.setAttribute('aria-valuenow', String(pct));
+      h.setAttribute('aria-valuetext', `${pct}%`);
+      const f = tb._f;
+      if (f) {
+        const p = Math.abs(pos - base);
+        f.style.top = `${Math.min(pos, base) * 100}%`;
+        f.style.height = `${p * 100}%`;
+      }
     }
     $('.studio')?.classList.toggle('sw-mixing', prog !== null);
   }

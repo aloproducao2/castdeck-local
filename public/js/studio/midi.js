@@ -5,21 +5,27 @@
 // unificado de ações (PGM/Corte, Áudio/Mixer com faders contínuos CC 0–127, Cenas, Fontes,
 // Transformação, Layouts, GCs, Playout, Painéis e Ações ao vivo).
 
-const STORAGE_KEY = 'castdeck.midi.global.v1';
+import {
+  GLOBAL_MIDI_KEY,
+  PAD_MIDI_KEY,
+  GLOBAL_MIDI_BC,
+  PAD_MIDI_BC,
+  midiMsgKey as msgKey,
+  readMidiStore,
+  writeMidiStore,
+  evictMidiFromStore,
+  clearAllMidiStores,
+  findCrossMidiConflicts,
+  resolveCrossMidiConflicts,
+  countAllMidiMappings,
+  setMidiLearnOwner,
+  isOtherMidiLearning,
+} from './midi-shared.js';
+import { confirmDialog } from '../ui.js';
 
-const loadState = () => {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { deviceId: '', mappings: {} };
-    const parsed = JSON.parse(raw);
-    return {
-      deviceId: typeof parsed?.deviceId === 'string' ? parsed.deviceId : '',
-      mappings: parsed?.mappings && typeof parsed.mappings === 'object' && !Array.isArray(parsed.mappings) ? parsed.mappings : {},
-    };
-  } catch {
-    return { deviceId: '', mappings: {} };
-  }
-};
+const STORAGE_KEY = GLOBAL_MIDI_KEY;
+
+const loadState = () => readMidiStore(STORAGE_KEY);
 
 const CAT_LABELS = {
   pgm: 'PGM / Mesa',
@@ -36,7 +42,6 @@ const CAT_LABELS = {
 };
 const CAT_ORDER = ['pgm', 'audio', 'cenas', 'fontes', 'transform', 'layouts', 'gcs', 'playout', 'paineis', 'acoes', 'midi'];
 
-const msgKey = (m) => `${m.ch}:${m.type}:${m.num}`;
 const pad2 = (n) => String(n).padStart(2, '0');
 const escSel = (s) => (globalThis.CSS?.escape ? CSS.escape(String(s)) : String(s).replace(/["\\]/g, '\\$&'));
 const describe = (m) => {
@@ -48,15 +53,51 @@ const normText = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/
 
 export function createMidiController({ getActions, runAction, modal, esc, toast }) {
   const t = (s) => window.CDi18n?.t(s) ?? s;
-  const state = loadState();
+  let state = loadState();
   let access = null;
   let learnActionId = null;
+  const setLearnId = (id) => {
+    learnActionId = id || null;
+    setMidiLearnOwner(learnActionId ? 'global' : (isOtherMidiLearning('global') ? globalThis.__cdMidiLearnOwner : null));
+  };
   let selectedCat = 'all';
   let lastMsgText = t('Nenhum sinal MIDI recebido ainda');
   let activeModal = null;
   let ledTimer = 0;
+  let inlineLearnCb = null;
+  let inlineWiz = null; // { queue: { id, label, continuous }[], idx: number, mapped: number, lastKey: string, lastAt: number }
+  const subs = new Set();
   const ccLastHigh = new Map(); // evita disparo repetido enquanto botão/knob CC está >= 64
   const lastNorm = new Map(); // actionId -> último valor 0..1 para barra ao vivo no modal
+  const bc = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(GLOBAL_MIDI_BC) : null;
+  const padBc = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(PAD_MIDI_BC) : null;
+
+  const notify = () => {
+    for (const fn of subs) {
+      try { fn(status()); } catch {}
+    }
+  };
+  const describeShort = (m) => (!m ? '' : `${m.type === 'cc' ? 'C' : 'N'}${pad2(m.num)}${m.inv ? '⇅' : ''}`);
+
+  if (bc) {
+    bc.onmessage = (ev) => {
+      const d = ev?.data;
+      if (d?.type !== 'sync' || !d.state) return;
+      state = {
+        deviceId: typeof d.state.deviceId === 'string' ? d.state.deviceId : '',
+        mappings: d.state.mappings && typeof d.state.mappings === 'object' ? { ...d.state.mappings } : {},
+      };
+      updateModalStatus();
+      renderModalList();
+      notify();
+    };
+  }
+  if (padBc) {
+    padBc.onmessage = () => {
+      updateModalStatus();
+      notify();
+    };
+  }
 
   // Estado do modo Auto-preencher (setup ou assistente passo a passo)
   let autoPanelOpen = false;
@@ -65,7 +106,8 @@ export function createMidiController({ getActions, runAction, modal, esc, toast 
   let wiz = null; // { queue: action[], idx: number, mapped: number, lastKey: string, lastAt: number }
 
   const save = () => {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {}
+    writeMidiStore(STORAGE_KEY, state, GLOBAL_MIDI_BC);
+    notify();
   };
 
   const supported = () => typeof navigator !== 'undefined' && typeof navigator.requestMIDIAccess === 'function';
@@ -169,10 +211,17 @@ export function createMidiController({ getActions, runAction, modal, esc, toast 
   function assignMapping(actionId, mapping, isCont) {
     if (isCont && state.mappings[actionId]?.inv) mapping.inv = true;
     const kNew = msgKey(mapping);
+    const evictedSelf = [];
     for (const [aid, m] of Object.entries(state.mappings)) {
-      if (m && msgKey(m) === kNew) delete state.mappings[aid];
+      if (aid !== actionId && m && msgKey(m) === kNew) {
+        delete state.mappings[aid];
+        evictedSelf.push(aid);
+      }
     }
     state.mappings[actionId] = mapping;
+    // Previne conflito GLOBAL: remove o mesmo botão do Pad de Efeitos também!
+    const evictedPad = evictMidiFromStore(PAD_MIDI_KEY, PAD_MIDI_BC, mapping);
+    return { evictedSelf, evictedPad };
   }
 
   function autoAssignStandardCh1(preset) {
@@ -185,7 +234,13 @@ export function createMidiController({ getActions, runAction, modal, esc, toast 
     const usedCc = new Set();
     const usedNote = new Set();
     if (!autoOverwrite) {
+      const padMap = readMidiStore(PAD_MIDI_KEY).mappings;
       for (const m of Object.values(state.mappings)) {
+        if (!m || m.ch !== 0) continue;
+        if (m.type === 'cc') usedCc.add(m.num);
+        if (m.type === 'note') usedNote.add(m.num);
+      }
+      for (const m of Object.values(padMap)) {
         if (!m || m.ch !== 0) continue;
         if (m.type === 'cc') usedCc.add(m.num);
         if (m.type === 'note') usedNote.add(m.num);
@@ -359,6 +414,7 @@ export function createMidiController({ getActions, runAction, modal, esc, toast 
     lastMsgText = `${input.name || 'MIDI'} · CH${ch + 1} · ${type === 'cc' ? 'CC' : 'N'}${pad2(num)} = ${val}`;
     updateModalStatus();
     pulseLed(type === 'cc');
+    if (!learnActionId) notify();
 
     const k = msgKey({ ch, type, num });
 
@@ -368,8 +424,9 @@ export function createMidiController({ getActions, runAction, modal, esc, toast 
       const isCont = !!target?.continuous;
       const now = performance.now();
 
-      if (wiz && k === wiz.lastKey && (now - wiz.lastAt) < 1200) return;
-      if (wiz && (now - wiz.lastAt) < 280) return;
+      const activeWiz = wiz || inlineWiz;
+      if (activeWiz && k === activeWiz.lastKey && (now - activeWiz.lastAt) < 1200) return;
+      if (activeWiz && (now - activeWiz.lastAt) < 280) return;
 
       if (isCont) {
         if (type !== 'cc') {
@@ -381,10 +438,15 @@ export function createMidiController({ getActions, runAction, modal, esc, toast 
       }
 
       const mapping = { ch, type, num };
-      assignMapping(learnActionId, mapping, isCont);
+      const { evictedSelf, evictedPad } = assignMapping(learnActionId, mapping, isCont);
       const mappedId = learnActionId;
       save();
       updateModalStatus();
+      const conflictNote = evictedPad.length
+        ? ` · ${t('removido do Pad')}`
+        : evictedSelf.length
+          ? ` · ${t('substituiu outro controle')}`
+          : '';
 
       if (wiz) {
         wiz.lastKey = k;
@@ -392,21 +454,41 @@ export function createMidiController({ getActions, runAction, modal, esc, toast 
         wiz.mapped++;
         if (wiz.idx + 1 < wiz.queue.length) {
           wiz.idx++;
-          learnActionId = wiz.queue[wiz.idx].id;
+          setLearnId(wiz.queue[wiz.idx].id);
           renderAutoPanel();
           renderModalList();
           scrollCurrentRowIntoView();
-          toast?.(`${t('MIDI mapeado')}: ${describe(mapping)} → ${target?.label || mappedId}`, 'ok');
+          toast?.(`${t('MIDI mapeado')}: ${describe(mapping)} → ${target?.label || mappedId}${conflictNote}`, conflictNote ? 'warn' : 'ok');
         } else {
           stopWizard();
         }
+      } else if (inlineWiz) {
+        const curLbl = inlineWiz.queue[inlineWiz.idx]?.label || target?.label || mappedId;
+        inlineWiz.lastKey = k;
+        inlineWiz.lastAt = now;
+        inlineWiz.mapped++;
+        if (inlineWiz.idx + 1 < inlineWiz.queue.length) {
+          inlineWiz.idx++;
+          setLearnId(inlineWiz.queue[inlineWiz.idx].id);
+          notify();
+          toast?.(`${t('MIDI mapeado')}: ${describeShort(mapping)} → ${curLbl}${conflictNote}`, conflictNote ? 'warn' : 'ok');
+        } else {
+          stopInlineWizard();
+        }
       } else {
-        learnActionId = null;
+        const cb = inlineLearnCb;
+        inlineLearnCb = null;
+        setLearnId(null);
         renderModalList();
-        toast?.(`${t('MIDI mapeado')}: ${describe(mapping)} → ${target?.label || mappedId}`, 'ok');
+        notify();
+        try { cb?.({ actionId: mappedId, mapping, evictedPad, evictedSelf }); } catch {}
+        toast?.(`${t('MIDI mapeado')}: ${describe(mapping)} → ${target?.label || mappedId}${conflictNote}`, conflictNote ? 'warn' : 'ok');
       }
       return;
     }
+
+    // Não dispara ações globais enquanto o Pad MIDI estiver no modo aprendizado!
+    if (isOtherMidiLearning('global')) return;
 
     // Fast path: só consulta catálogo se houver pelo menos 1 ação mapeada para essa tecla/CC
     const matchedIds = [];
@@ -442,8 +524,10 @@ export function createMidiController({ getActions, runAction, modal, esc, toast 
       access.onstatechange = () => {
         bindInputs();
         updateModalStatus();
+        notify();
       };
       updateModalStatus();
+      notify();
       if (!silent) {
         const n = access.inputs.size;
         toast?.(n ? `${t('MIDI ativo')} (${n}).` : t('MIDI ativo — conecte um controlador USB.'), 'ok');
@@ -463,7 +547,8 @@ export function createMidiController({ getActions, runAction, modal, esc, toast 
     const last = activeModal.querySelector('#cd-midi-last');
     const btn = activeModal.querySelector('#cd-midi-enable');
     const inputs = access ? [...access.inputs.values()] : [];
-    const mappedTotal = Object.keys(state.mappings).length;
+    const counts = countAllMidiMappings();
+    const conflicts = findCrossMidiConflicts().length;
     if (sel) {
       const cur = state.deviceId || '';
       const opts = `<option value="">${esc(t('Todos os controladores'))}</option>${inputs.map((i) => `<option value="${esc(i.id)}" ${i.id === cur ? 'selected' : ''}>${esc(i.name || i.id)}</option>`).join('')}`;
@@ -474,7 +559,16 @@ export function createMidiController({ getActions, runAction, modal, esc, toast 
     }
     if (st) st.textContent = access ? (inputs.length ? `${t('Conectado')} (${inputs.length})` : t('Nenhum dispositivo')) : t('Desligado');
     if (st) st.classList.toggle('on', !!access && inputs.length > 0);
-    if (cnt) cnt.textContent = `${mappedTotal} ${t('mapeados')}`;
+    if (cnt) {
+      cnt.textContent = counts.pad > 0
+        ? `${counts.global} ${t('globais')} · ${counts.pad} ${t('no Pad')}`
+        : `${counts.global} ${t('mapeados')}`;
+    }
+    const confBtn = activeModal.querySelector('#cd-midi-fix-conflicts');
+    if (confBtn) {
+      confBtn.hidden = conflicts === 0;
+      confBtn.textContent = `⚠ ${t('Resolver conflitos')} (${conflicts})`;
+    }
     if (btn) btn.textContent = access ? t('Reconectar') : t('Ativar MIDI');
     if (last) last.textContent = lastMsgText;
   }
@@ -588,6 +682,7 @@ export function createMidiController({ getActions, runAction, modal, esc, toast 
       <div class="cd-midi-top">
         <select class="input sm" id="cd-midi-dev" aria-label="${esc(t('Controlador MIDI'))}"><option value="">${esc(t('Todos os controladores'))}</option></select>
         <button type="button" class="btn sm" id="cd-midi-auto">${esc(t('Auto-preencher…'))}</button>
+        <button type="button" class="btn sm danger" id="cd-midi-fix-conflicts" hidden></button>
         <button type="button" class="btn sm primary" id="cd-midi-enable">${esc(t('Ativar MIDI'))}</button>
       </div>
       <div class="cd-midi-wiz" id="cd-midi-wiz" hidden></div>
@@ -601,7 +696,7 @@ export function createMidiController({ getActions, runAction, modal, esc, toast 
       <div class="cd-midi-cats" id="cd-midi-cats"></div>
       <div id="cd-midi-list" class="cd-midi-list"></div>
       <div class="modal-actions">
-        <button type="button" class="btn ghost danger" id="cd-midi-clearall">${esc(t('Limpar todos'))}</button>
+        <button type="button" class="btn ghost danger" id="cd-midi-clearall">${esc(t('Limpar todos os MIDI'))}</button>
         <span class="grow"></span>
         <button type="button" class="btn" data-close>${esc(t('Fechar'))}</button>
       </div>
@@ -620,15 +715,17 @@ export function createMidiController({ getActions, runAction, modal, esc, toast 
           renderModalList();
           if (autoPanelOpen && !wiz) renderAutoPanel();
         };
-        m.querySelector('#cd-midi-clearall').onclick = () => {
-          state.mappings = {};
-          learnActionId = null;
-          wiz = null;
-          save();
+        m.querySelector('#cd-midi-fix-conflicts')?.addEventListener('click', () => {
+          const n = resolveCrossMidiConflicts();
           updateModalStatus();
-          renderAutoPanel();
           renderModalList();
-          toast?.(t('Mapeamentos MIDI limpos.'), 'info');
+          notify();
+          toast?.(`${n} ${t('conflito(s) MIDI resolvido(s) (mantidos os controles globais).')}`, 'ok');
+        });
+        m.querySelector('#cd-midi-clearall').onclick = async () => {
+          const ok = await confirmDialog(t('Limpar TODOS os mapeamentos MIDI (Cenas, Fontes, GCs, Áudio, Mesa e Pad)?'), { ok: t('Limpar todos'), danger: true });
+          if (!ok) return;
+          clearAllGlobal();
         };
         if (supported() && !access) enable({ silent: true }).then(() => { updateModalStatus(); renderAutoPanel(); renderModalList(); });
         else { updateModalStatus(); renderAutoPanel(); renderModalList(); }
@@ -646,15 +743,146 @@ export function createMidiController({ getActions, runAction, modal, esc, toast 
     if (supported() && Object.keys(state.mappings).length) enable({ silent: true });
   }
 
+  async function startInlineLearn(actionId, onDone) {
+    if (!actionId) return false;
+    if (!access && !(await enable())) return false;
+    wiz = null;
+    inlineWiz = null;
+    if (learnActionId === actionId && !activeModal) {
+      setLearnId(null);
+      inlineLearnCb = null;
+      notify();
+      return false;
+    }
+    setLearnId(actionId);
+    inlineLearnCb = typeof onDone === 'function' ? onDone : null;
+    notify();
+    return true;
+  }
+
+  function stopInlineLearn() {
+    setLearnId(null);
+    inlineLearnCb = null;
+    inlineWiz = null;
+    notify();
+  }
+
+  async function startInlineWizard(queue, { overwrite = false } = {}) {
+    if (!access && !(await enable())) return false;
+    const list = (queue || []).filter((q) => q && q.id && (overwrite || !state.mappings[q.id]));
+    if (!list.length) {
+      toast?.(t('Todos os controles visíveis já estão mapeados.'), 'info');
+      return false;
+    }
+    wiz = null;
+    inlineLearnCb = null;
+    inlineWiz = { queue: list, idx: 0, mapped: 0, lastKey: '', lastAt: 0 };
+    setLearnId(list[0].id);
+    notify();
+    return true;
+  }
+
+  function stepInlineWizard(delta) {
+    if (!inlineWiz) return;
+    const next = inlineWiz.idx + delta;
+    if (next < 0) return;
+    if (next >= inlineWiz.queue.length) {
+      stopInlineWizard();
+      return;
+    }
+    inlineWiz.idx = next;
+    setLearnId(inlineWiz.queue[next].id);
+    notify();
+  }
+
+  function stopInlineWizard({ silent = false } = {}) {
+    if (!inlineWiz) return;
+    const count = inlineWiz.mapped;
+    inlineWiz = null;
+    setLearnId(null);
+    notify();
+    if (!silent) toast?.(`${t('Assistente concluído')}: ${count} ${t('mapeado(s).')}`, count ? 'ok' : 'info');
+  }
+
+  function clearAllGlobal() {
+    const res = clearAllMidiStores();
+    state.mappings = {};
+    setLearnId(null);
+    wiz = null;
+    inlineWiz = null;
+    inlineLearnCb = null;
+    updateModalStatus();
+    renderAutoPanel();
+    renderModalList();
+    notify();
+    toast?.(`${t('Todos os mapeamentos MIDI foram limpos')} (${res.total}).`, 'info');
+    return res;
+  }
+
+  function clearMapping(actionId) {
+    if (!actionId || !state.mappings[actionId]) return false;
+    delete state.mappings[actionId];
+    save();
+    updateModalStatus();
+    renderModalList();
+    return true;
+  }
+
+  function setDeviceId(id) {
+    state.deviceId = String(id || '');
+    save();
+    updateModalStatus();
+  }
+
+  function subscribe(fn) {
+    subs.add(fn);
+    return () => subs.delete(fn);
+  }
+
   function status() {
+    const counts = countAllMidiMappings();
     return {
       supported: supported(),
       active: !!access,
       inputs: access ? [...access.inputs.values()].map((i) => ({ id: i.id, name: i.name || i.id })) : [],
-      mappedCount: Object.keys(state.mappings).length,
+      deviceId: state.deviceId,
+      mappedCount: counts.global,
+      padMappedCount: counts.pad,
+      totalMappedCount: counts.total,
+      conflictsCount: findCrossMidiConflicts().length,
+      learnId: learnActionId,
+      lastSignal: lastMsgText,
+      inlineWiz: inlineWiz
+        ? { idx: inlineWiz.idx, total: inlineWiz.queue.length, current: inlineWiz.queue[inlineWiz.idx], mapped: inlineWiz.mapped }
+        : null,
       mappings: { ...state.mappings },
     };
   }
 
-  return { open, enable, autoStart, status, getMappings: () => ({ ...state.mappings }) };
+  return {
+    open,
+    enable,
+    autoStart,
+    status,
+    subscribe,
+    getMapping: (id) => state.mappings[id] || null,
+    getMappings: () => ({ ...state.mappings }),
+    describe,
+    describeShort,
+    startInlineLearn,
+    stopInlineLearn,
+    startInlineWizard,
+    stepInlineWizard,
+    stopInlineWizard,
+    clearMapping,
+    clearAllGlobal,
+    resolveConflicts: () => {
+      const n = resolveCrossMidiConflicts();
+      updateModalStatus();
+      renderModalList();
+      notify();
+      return n;
+    },
+    setDeviceId,
+  };
 }

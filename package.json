@@ -1,6 +1,6 @@
 {
   "name": "castdeck-local",
-  "version": "2.1.94",
+  "version": "2.1.95",
   "description": "EstÃºdio de transmissÃ£o ao vivo 100% local para Windows: chamadas de vÃ­deo com convidados, composiÃ§Ã£o de cena e multistream RTMP via FFmpeg.",
   "type": "module",
   "main": "server/index.js",
@@ -93,12 +93,15 @@
     "test:api-ui": "node test/api-ui-commands.mjs",
     "test:orientation": "node test/source-orientation-unit.mjs",
     "test:footer": "node test/footer-analytics-e2e.mjs",
+    "seo:build": "node landpage/tools/seo/build.mjs",
+    "test:seo": "node test/seo-layer.mjs && node test/seo-layer-e2e.mjs",
     "test:audio-bus": "node test/audio-bus-unit.mjs && node test/audio-bus-e2e.mjs && node test/audio-bus-vertical-e2e.mjs",
     "test:audio-bus:unit": "node test/audio-bus-unit.mjs",
     "test:audio-bus:e2e": "node test/audio-bus-e2e.mjs",
     "test:audio-bus:vertical": "node test/audio-bus-vertical-e2e.mjs",
     "test:multirec": "node test/multirec-e2e.mjs",
-    "macos-dmg:build": "bash build/build-macos-dmg.sh"
+    "macos-dmg:build": "bash build/build-macos-dmg.sh",
+    "macos-dmg:publish": "node build/publish-macos-dmg.mjs"
   },
   "engines": {
     "node": ">=20"

@@ -23,7 +23,14 @@ jobs:
       - name: Extract source and stage binaries
         run: |
           mkdir -p src/dist
-          unzip artifacts/castdeck-*-source.zip -d src
+          unzip -q artifacts/castdeck-*-source.zip -d tmp_src
+          SRC_DIR="$(find tmp_src -mindepth 1 -maxdepth 1 -type d | head -n1)"
+          if [ -f "$SRC_DIR/build/build-appimage.sh" ]; then
+            cp -a "$SRC_DIR/." src/
+          else
+            cp -a tmp_src/. src/
+          fi
+          rm -rf tmp_src
           cp artifacts/CastDeck-*-linux-x64 src/dist/CastDeck-linux-x64
           cp artifacts/CastDeck-*-linux-arm64 src/dist/CastDeck-linux-arm64
           chmod +x src/build/build-appimage.sh src/dist/CastDeck-linux-*
@@ -34,9 +41,14 @@ jobs:
         run: |
           cd src
           bash build/build-appimage.sh
+          mv dist/CastDeck-x86_64.AppImage "dist/CastDeck-${{ inputs.version }}-linux-x64-appimage.AppImage"
+          mv dist/CastDeck-aarch64.AppImage "dist/CastDeck-${{ inputs.version }}-linux-arm64-appimage.AppImage"
           ls -lh dist/*.AppImage
       - name: Upload AppImages to release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release upload "v${{ inputs.version }}" src/dist/CastDeck-x86_64.AppImage src/dist/CastDeck-aarch64.AppImage --repo "$GITHUB_REPOSITORY" --clobber
+          gh release upload "v${{ inputs.version }}" \
+            "src/dist/CastDeck-${{ inputs.version }}-linux-x64-appimage.AppImage" \
+            "src/dist/CastDeck-${{ inputs.version }}-linux-arm64-appimage.AppImage" \
+            --repo "$GITHUB_REPOSITORY" --clobber

@@ -949,3 +949,103 @@
   opacity: .85;
 }
 
+
+/* ===== Painel Dante / ASIO (ASIO nativo, foco no Dante Virtual Soundcard) ===== */
+.asio-panel .asio-card {
+  border: 1px solid var(--line, rgba(148, 163, 184, .18));
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin: 8px 0 12px;
+  background: var(--bg-2, #12141d);
+}
+.asio-panel .asio-card.ok { border-color: rgba(56, 211, 159, .32); }
+.asio-panel .asio-card.err { border-color: rgba(239, 77, 95, .38); }
+.asio-panel .asio-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+.asio-panel .asio-card-line { margin: 3px 0; font-size: 12.5px; color: var(--text-1, #e6e8ef); }
+.asio-panel .asio-card-err { margin: 4px 0 8px; font-size: 12.5px; line-height: 1.45; color: #ff9ba5; }
+.asio-panel .asio-card-tips { margin: 4px 0 0; padding-left: 18px; line-height: 1.5; }
+.asio-panel .asio-add-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.asio-panel .asio-add-row .field { flex: 1 1 130px; margin: 0; min-width: 0; }
+.asio-panel .asio-add-row .btn { flex: none; }
+.asio-panel .asio-list { margin-bottom: 6px; }
+.asio-panel .asio-row { align-items: center; gap: 8px; }
+.asio-panel .asio-row .meta { min-width: 0; flex: 1 1 auto; }
+.asio-panel .asio-row .meta strong { overflow-wrap: anywhere; }
+.asio-panel .asio-row-actions { flex: none; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+.asio-panel .asio-row-err { display: block; margin-top: 3px; font-size: 11.5px; line-height: 1.4; color: #ff9ba5; }
+.asio-panel .asio-note {
+  margin: 6px 0 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.4;
+  background: rgba(231, 169, 59, .1);
+  border: 1px solid rgba(231, 169, 59, .32);
+  color: #f0c57d;
+}
+.asio-panel .asio-guide { margin-top: 12px; border-top: 1px solid var(--line, rgba(148, 163, 184, .14)); padding-top: 10px; }
+.asio-panel .asio-guide summary { cursor: pointer; font-size: 12.5px; }
+.asio-panel .asio-guide ol { margin: 8px 0 0; padding-left: 18px; font-size: 12px; line-height: 1.55; color: var(--text-2, #aab2c5); }
+.asio-panel .asio-guide li { margin-bottom: 5px; }
+
+/* ===== Configurações do dispositivo ASIO (tela estilo REAPER) ===== */
+.asio-panel .asio-device {
+  border: 1px solid var(--line, rgba(148, 163, 184, .18));
+  border-radius: 10px;
+  padding: 10px 12px 12px;
+  margin: 8px 0 12px;
+  background: var(--bg-2, #12141d);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.asio-panel .asio-device-title { font-size: 12.5px; font-weight: 700; color: var(--text-1, #e6e8ef); letter-spacing: .02em; }
+.asio-panel .asio-form-row { display: flex; align-items: center; gap: 8px; }
+.asio-panel .asio-form-label { flex: 0 0 98px; font-size: 12px; color: var(--text-2, #aab2c5); }
+.asio-panel .asio-form-row .input { flex: 1 1 auto; min-width: 0; }
+.asio-panel .asio-check-row { gap: 6px; }
+.asio-panel .asio-check { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-1, #e6e8ef); cursor: pointer; user-select: none; white-space: nowrap; }
+.asio-panel .asio-check input[type="checkbox"] { width: 14px; height: 14px; accent-color: var(--accent, #7c5cff); margin: 0; }
+.asio-panel .asio-check:has(input:disabled) { opacity: .55; cursor: default; }
+.asio-panel .asio-range-row { display: flex; gap: 10px; align-items: flex-end; padding-left: 14px; }
+.asio-panel .asio-range-field { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 3px; font-size: 11.5px; color: var(--text-2, #aab2c5); }
+.asio-panel .asio-range-field .input { width: 100%; }
+.asio-panel .asio-range-title { font-size: 12px; color: var(--text-2, #aab2c5); margin-top: 2px; }
+.asio-panel .asio-opt-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 8px 14px;
+  margin-top: 2px;
+}
+.asio-panel .asio-opt { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.asio-panel .asio-opt .asio-check { flex: 1 1 auto; min-width: 0; white-space: normal; line-height: 1.3; gap: 6px; }
+/* Campo numérico (taxa/bloco): largo o bastante para 6 dígitos (ex.: 384000) sem cortar;
+   sem os spin buttons do navegador, que roubavam espaço e causavam o "4…". */
+.asio-panel .asio-num {
+  width: 92px;
+  min-width: 92px;
+  flex: 0 0 92px;
+  padding: 0 8px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+.asio-panel .asio-num::-webkit-inner-spin-button,
+.asio-panel .asio-num::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.asio-panel .asio-device-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 2px; }
+.asio-panel .asio-apply-state { min-height: 1em; }
+.asio-panel .asio-device .asio-card { margin: 0; }

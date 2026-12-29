@@ -64,6 +64,7 @@ Name: "launch"; Description: "Abrir o CastDeck agora"; GroupDescription: "Depois
 Source: "..\..\dist\CastDeck.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\dist\castdeck-ndi.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\dist\castdeck-omt.exe"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "..\..\dist\castdeck-asio.exe"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "..\..\dist\libomt.dll"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "..\..\dist\libvmx.dll"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "..\..\dist\libomt-LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist

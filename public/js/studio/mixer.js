@@ -53,16 +53,26 @@ export class AudioMixer {
     // monitor da SAÍDA: o host ouve exatamente o que vai ao ar (inclui o próprio microfone)
     this.programMonitor = ctx.createGain();
     this.programMonitor.gain.value = 0;
-    limiter.connect(this.programMonitor).connect(ctx.destination);
+    limiter.connect(this.programMonitor);
 
     this.monitorBus = ctx.createGain();
-    this.monitorBus.connect(ctx.destination);
 
     // Fone / CUE: solo substitui o retorno normal e sai com prioridade (vMix).
     this.cueBus = ctx.createGain();
     this.cueBus.gain.value = 0;
-    this.cueBus.connect(ctx.destination);
     this.anySolo = false;
+
+    // Soma do retorno/fone (o que o host ouve): vai para a saída padrão do sistema através de
+    // monitorOut e também pode ser capturada por uma saída ASIO (fonte "monitor").
+    this.monitorMix = ctx.createGain();
+    this.monitorMix.channelCount = 2;
+    this.monitorMix.channelCountMode = 'explicit';
+    this.monitorMix.channelInterpretation = 'speakers';
+    this.programMonitor.connect(this.monitorMix);
+    this.monitorBus.connect(this.monitorMix);
+    this.cueBus.connect(this.monitorMix);
+    this.monitorOut = ctx.createGain();
+    this.monitorMix.connect(this.monitorOut).connect(ctx.destination);
 
     // Buses auxiliares A–G (Master é o programBus). Cada bus tem seu próprio MediaStreamDestination
     // para ir a um dispositivo de saída (interface USB, placa, etc.) — um par estéreo por dispositivo.
@@ -1145,6 +1155,20 @@ export class AudioMixer {
 
   async setSpeaker(deviceId) {
     if (this.ctx.setSinkId) await this.ctx.setSinkId(deviceId || '');
+  }
+
+  // Muta a saída física padrão do retorno/fone (monitorOut). Usado quando o retorno está sendo
+  // enviado por um driver ASIO (fonte "monitor") para não tocar em dobro na placa padrão.
+  setMonitorOutputEnabled(on) {
+    const g = this.monitorOut?.gain;
+    if (!g) return;
+    const t = this.ctx.currentTime;
+    try {
+      g.cancelScheduledValues(t);
+      g.setTargetAtTime(on ? 1 : 0, t, 0.02);
+    } catch {
+      g.value = on ? 1 : 0;
+    }
   }
 
   _rms(an) {

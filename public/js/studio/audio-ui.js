@@ -36,6 +36,12 @@ export function createAudioPanel({
   addAudioInput,
   capturePcAudio,
   removeAudioSource,
+  onAddAsio,
+  getAsioInputs,
+  getAsioOutputs,
+  getAsioOutputFor,
+  onAsioOutputChange,
+  onAsioInputAdd,
   getMediaAudioAuto,
   setMediaAudioAuto,
   container = '#panel-audio',
@@ -43,6 +49,13 @@ export function createAudioPanel({
 }) {
   const meters = new Map(); // id -> estado de balística (pico, retenção, clip)
   let lastText = 0;
+  // Saídas/entradas ASIO entram nos seletores de dispositivo como valores "asio:<CLSID>:<canais>".
+  const isAsioVal = (v) => typeof v === 'string' && v.startsWith('asio:');
+  const asioOptGroup = (source) => {
+    const list = (typeof source === 'function' ? source() : source) || [];
+    if (!list.length) return '';
+    return `<optgroup label="ASIO">${list.map((o) => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join('')}</optgroup>`;
+  };
   // Accordion: estado por usuário; primeira visita mostra Master + Canais principais abertos.
   const SEC_KEY = 'castdeck.audiosec.v3';
   const DEFAULT_SEC = { master: true, channels: true, buses: false, mon: false };
@@ -365,6 +378,7 @@ export function createAudioPanel({
           </select>
           <button class="ax-mini" id="ax-add-input" title="Criar um canal de áudio para esta entrada">+ Entrada</button>
           ${canPcAudio ? `<button class="ax-mini ${S.local.pcAudio ? 'on' : ''}" id="ax-add-pc" title="Captura o áudio de saída do computador (marque “Compartilhar áudio do sistema”)">${S.local.pcAudio ? 'Parar áudio do PC' : 'Áudio do PC'}</button>` : ''}
+          ${onAddAsio ? `<button class="ax-mini" id="ax-add-asio" title="Adicionar uma fonte ASIO (driver ASIO x64 instalado)">+ ASIO</button>` : ''}
           ${auxSources.length ? `<div class="ax-aux-list">${auxSources.map((a) => `<span class="ax-aux-chip"><b>${esc(a.name)}</b><button data-remove-aux="${esc(a.id)}" title="Remover esta entrada">×</button></span>`).join('')}</div>` : ''}
         </div>
         <div class="ax-acc-tools">
@@ -549,7 +563,21 @@ export function createAudioPanel({
     }
     const masterDev = $('#ax-master-dev', p);
     if (masterDev) {
-      masterDev.onchange = () => mixer.setMasterDevice(masterDev.value).catch((e) => toast(e.message, 'err'));
+      masterDev.onchange = async () => {
+        const v = masterDev.value || '';
+        try {
+          if (isAsioVal(v)) {
+            if (mixer.masterDeviceId) await mixer.setMasterDevice('').catch(() => { });
+            await onAsioOutputChange?.('program', v);
+          } else {
+            if (getAsioOutputFor?.('program')) await onAsioOutputChange?.('program', '');
+            await mixer.setMasterDevice(v);
+          }
+        } catch (e) {
+          toast?.('ASIO: ' + (e?.message || e), 'err');
+        }
+        render();
+      };
     }
     const btnView = $('#ax-btn-view', p);
     if (btnView) btnView.onclick = () => applyAudioView(audioView === 'vertical' ? 'horizontal' : 'vertical');
@@ -724,16 +752,38 @@ export function createAudioPanel({
     const addDev = $('#ax-add-dev', p);
     if (addDev) {
       listDevices().then(({ mics }) => {
-        addDev.innerHTML = '<option value="">Entrada padrão</option>' + mics.map((d) => `<option value="${esc(d.deviceId)}">${esc(d.label || 'Entrada de áudio')}</option>`).join('');
+        const cur = addDev.value;
+        addDev.innerHTML =
+          '<option value="">Entrada padrão</option>' +
+          mics.map((d) => `<option value="${esc(d.deviceId)}">${esc(d.label || 'Entrada de áudio')}</option>`).join('') +
+          asioOptGroup(getAsioInputs);
+        if ([...addDev.options].some((o) => o.value === cur)) addDev.value = cur;
       }).catch(() => { });
     }
     const addInputBtn = $('#ax-add-input', p);
-    if (addInputBtn && addAudioInput) {
-      addInputBtn.onclick = () => addAudioInput(addDev?.value || '');
+    if (addInputBtn && (addAudioInput || onAsioInputAdd)) {
+      addInputBtn.onclick = async () => {
+        const v = addDev?.value || '';
+        if (isAsioVal(v) && onAsioInputAdd) {
+          addInputBtn.disabled = true;
+          try {
+            await onAsioInputAdd(v);
+          } catch (e) {
+            toast?.('ASIO: ' + (e?.message || e), 'err');
+          }
+          addInputBtn.disabled = false;
+          return;
+        }
+        addAudioInput?.(v);
+      };
     }
     const addPcBtn = $('#ax-add-pc', p);
     if (addPcBtn && capturePcAudio) {
       addPcBtn.onclick = () => capturePcAudio();
+    }
+    const addAsioBtn = $('#ax-add-asio', p);
+    if (addAsioBtn && onAddAsio) {
+      addAsioBtn.onclick = () => onAddAsio();
     }
     for (const b of p.querySelectorAll('[data-remove-aux]')) {
       if (removeAudioSource) b.onclick = () => removeAudioSource(b.dataset.removeAux);
@@ -774,6 +824,7 @@ export function createAudioPanel({
       const label = $('#spk', p)?.selectedOptions?.[0]?.textContent || '';
       const headset = /headphone|headset|fone|earbud|auricular/i.test(label);
       if (monSpeaker?.checked) echoHint.innerHTML = '<b>Modo caixa de som ativo:</b> AEC forçado e “Ouvir programa” desligado. Use fone para a melhor qualidade.';
+      else if (/^ASIO\b/i.test(label)) echoHint.textContent = 'Saída ASIO selecionada para o retorno/fone (a saída padrão do sistema fica muda enquanto ela estiver ativa).';
       else if (label && !/padrão do sistema|default/i.test(label) && !headset) echoHint.innerHTML = '<b>Caixa de som selecionada:</b> ative “Estou usando caixa de som” ou use fone para evitar eco.';
       else echoHint.textContent = 'Se estiver usando caixa de som, ative o modo acima. Fone continua sendo a melhor opção.';
     };
@@ -818,34 +869,61 @@ export function createAudioPanel({
       if (test) test.onclick = () => mixer.testBus(b);
       const dev = $('[data-bus-dev]', row);
       if (dev) {
-        dev.onchange = () => mixer.setBusDevice(b, dev.value).then((ok) => {
-          if (!ok) toast(`Não foi possível abrir a saída do bus ${b}`, 'err');
-        });
+        dev.onchange = async () => {
+          const v = dev.value || '';
+          try {
+            if (isAsioVal(v)) {
+              if (mixer.getBus(b)?.deviceId) await mixer.setBusDevice(b, '').catch(() => { });
+              await onAsioOutputChange?.(b, v);
+            } else {
+              if (getAsioOutputFor?.(b)) await onAsioOutputChange?.(b, '');
+              const ok = await mixer.setBusDevice(b, v);
+              if (!ok) toast?.(`Não foi possível abrir a saída do bus ${b}`, 'err');
+            }
+          } catch (e) {
+            toast?.('ASIO: ' + (e?.message || e), 'err');
+          }
+          render();
+        };
       }
     }
     listDevices().then(({ speakers }) => {
-      const opts = '<option value="">Padrão do sistema</option>' + speakers.map((d) => `<option value="${d.deviceId}">${esc(d.label || 'Saída')}</option>`).join('');
+      const spkList = speakers.map((d) => `<option value="${d.deviceId}">${esc(d.label || 'Saída')}</option>`).join('');
+      const asioOutGroup = asioOptGroup(getAsioOutputs);
       const sel = $('#spk', p);
       if (sel) {
-        sel.innerHTML = opts;
-        sel.value = loadPrefs().speakerId || '';
-        sel.onchange = () => {
-          mixer.setSpeaker(sel.value).catch((e) => toast(e.message, 'err'));
-          savePrefs({ speakerId: sel.value });
+        sel.innerHTML = '<option value="">Padrão do sistema</option>' + spkList + asioOutGroup;
+        sel.value = getAsioOutputFor?.('monitor') || loadPrefs().speakerId || '';
+        sel.onchange = async () => {
+          const v = sel.value || '';
+          try {
+            if (isAsioVal(v)) {
+              savePrefs({ speakerId: '' });
+              await mixer.setSpeaker('').catch(() => { });
+              await onAsioOutputChange?.('monitor', v);
+            } else {
+              if (getAsioOutputFor?.('monitor')) await onAsioOutputChange?.('monitor', '');
+              await mixer.setSpeaker(v);
+              savePrefs({ speakerId: v });
+            }
+          } catch (e) {
+            toast?.('ASIO: ' + (e?.message || e), 'err');
+          }
           paintEchoHint();
+          render();
         };
         paintEchoHint();
       }
-      const busOpts = '<option value="">Sem saída</option>' + speakers.map((d) => `<option value="${d.deviceId}">${esc(d.label || 'Saída')}</option>`).join('');
+      const busOpts = '<option value="">Sem saída</option>' + spkList + asioOutGroup;
       for (const dev of $$('[data-bus-dev]', p)) {
         const b = dev.dataset.busDev;
         dev.innerHTML = busOpts;
-        dev.value = mixer.getBus(b)?.deviceId || '';
+        dev.value = getAsioOutputFor?.(b) || mixer.getBus(b)?.deviceId || '';
       }
       const md = $('#ax-master-dev', p);
       if (md) {
         md.innerHTML = busOpts;
-        md.value = mixer.masterDeviceId || '';
+        md.value = getAsioOutputFor?.('program') || mixer.masterDeviceId || '';
       }
     });
   }

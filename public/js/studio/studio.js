@@ -13,6 +13,7 @@ import { AudioMixer } from './mixer.js';
 import { createAudioPanel } from './audio-ui.js';
 import { createMusic } from './music.js';
 import { createNdiOutput } from './ndi.js';
+import { createAsio } from './asio.js';
 import { createBrowserSources } from './browser-source.js';
 import { createAutoFrame } from './auto-frame.js';
 import { VideoFx, FX_BACKGROUNDS } from './vfx.js';
@@ -217,6 +218,7 @@ let ifb; // canal IFB nativo do app de câmera (host → /ifb)
 let whatsappCalls; // fonte separada de chamadas do WhatsApp Web
 let music; // trilha sonora ambiente (aba Trilha), independente do Playout
 let ndiOut; // saída NDI do programa (aba NDI)
+let asio; // drivers ASIO nativos (aba ASIO)
 let ndiEnabled = false; // liga/desliga o subsistema NDI (economiza recursos)
 let ndiState = 'off';
 let ndiDetail = '';
@@ -303,7 +305,7 @@ const TAB_GROUPS = [
   },
   { id: 'director', label: 'Diretor', icon: 'auto', hint: 'Diretor automático: corta ou destaca quem fala e abaixa a música quando alguém fala', tabs: [['director', 'Diretor automático', 'auto', 'Corte automático e áudio inteligente']] },
   { id: 'scenes', label: 'Cenas', icon: 'multiview', hint: 'Cenas estilo OBS: monte composições de fontes e corte entre elas no PGM', tabs: [['scenes', 'Cenas', 'multiview', 'Cenas e composições: programa, prévia, corte e dissolve']] },
-  { id: 'audio', label: 'Áudio', icon: 'mixer', hint: 'Mixer, trilha sonora, Pad de efeitos e intercom', tabs: [['audio', 'Mixer', 'mixer', 'Volume de cada fonte'], ['music', 'Trilha & Pad', 'music', 'Trilha sonora reordenável e Pad de efeitos sonoros (samples)'], ['intercom', 'Intercom', 'mic', 'Intercom do diretor com câmeras e repórteres']] },
+  { id: 'audio', label: 'Áudio', icon: 'mixer', hint: 'Mixer, ASIO, trilha sonora, Pad de efeitos e intercom', tabs: [['audio', 'Mixer', 'mixer', 'Volume de cada fonte'], ['asio', 'ASIO', 'signal', 'Drivers ASIO: entradas e saídas de áudio'], ['music', 'Trilha & Pad', 'music', 'Trilha sonora reordenável e Pad de efeitos sonoros (samples)'], ['intercom', 'Intercom', 'mic', 'Intercom do diretor com câmeras e repórteres']] },
   { id: 'captions', label: 'Legendas', icon: 'cc', hint: 'Legenda ao vivo da fala: na tela (PGM) e por link, com tradução opcional', tabs: [['captions', 'Legenda ao vivo', 'cc', 'Legenda ao vivo: na tela e por link']] },
   { id: 'outputs', label: 'Sinais', icon: 'signal', hint: 'Sinais para OBS/vMix, saída NDI e gravação Multi-Rec', tabs: [['outputs', 'OBS/vMix', 'signal', 'Sinais separados para OBS e vMix: programa horizontal, vertical e cada pessoa'], ['receiver', 'Receptor', 'signal', 'CastLink Receiver: multiview multi-sinal, HDMI/SDI limpo e IFB isolado'], ...(IS_MOBILE ? [] : [['ndi', 'NDI', 'signal', 'Saída NDI do programa']]), ['multirec', 'Multi-Rec', 'record', 'Multi-Rec: grave cada câmera, convidado ou fonte em arquivo separado (ISO)']] },
   {
@@ -873,6 +875,7 @@ async function buildStudio() {
       <div class="panel" id="panel-chat"></div>
       <div class="panel" id="panel-social"></div>
       <div class="panel" id="panel-audio"></div>
+      <div class="panel" id="panel-asio"></div>
       <div class="panel" id="panel-music"></div>
       <div class="panel" id="panel-intercom"></div>
       <div class="panel" id="panel-captions"></div>
@@ -1086,6 +1089,12 @@ async function buildStudio() {
     addAudioInput: (id) => addAudioInput(id),
     capturePcAudio: () => capturePcAudio(),
     removeAudioSource: (id) => removeAudioSource(id),
+    onAddAsio: () => asio?.openSourceDialog?.(),
+    getAsioInputs: () => asio?.inputOptions?.() || [],
+    getAsioOutputs: () => asio?.outputOptions?.() || [],
+    getAsioOutputFor: (source) => asio?.outputValueFor?.(source) || '',
+    onAsioOutputChange: (source, value) => asio?.setOutputFor?.(source, value),
+    onAsioInputAdd: (value) => asio?.addInputFromValue?.(value),
     getMediaAudioAuto: () => S.brand.mediaAudioAuto !== false,
     setMediaAudioAuto: (on) => {
       S.brand.mediaAudioAuto = !!on;
@@ -1094,6 +1103,33 @@ async function buildStudio() {
       syncTakeProgramRoutes();
     },
   });
+  // Atualiza os seletores de dispositivo (Mixer, Intercom e popout da mesa) quando as opções
+  // ASIO ou as saídas mudam (sonda do driver, faixas aplicadas, saída criada/removida).
+  const onAsioOptionsChanged = () => {
+    try {
+      if (tabOpen('audio')) renderAudioPanel();
+      if (tabOpen('intercom')) renderIntercomPanel();
+      window._audioPopout?.renderAudio?.();
+    } catch { }
+  };
+  // ASIO: entradas viram fontes do mixer e Programa/buses saem pelo driver ASIO.
+  asio = createAsio({
+    api,
+    mixer,
+    S,
+    $,
+    esc,
+    icons,
+    toast,
+    modal,
+    studioId,
+    registerInput: ({ id, name, tag, node, release }) => registerAuxAudioNode(id, name, tag, node, release),
+    removeInput: (id) => removeAudioSource(id),
+    onOpenAudioPanel: () => openSideTab('audio'),
+    openAsioPanel: () => openSideTab('asio'),
+    onOptionsChanged: onAsioOptionsChanged,
+  });
+  asio.init().catch((e) => console.warn('[asio]', e));
   await mixer.resume();
   music = createMusic({ studioId, mixer, getStudioName: () => S.studio?.name || '' });
   comp.getPadOverlays = () => music?.getActiveVideoOverlays?.() || [];
@@ -1261,6 +1297,7 @@ async function buildStudio() {
     // fonte única dos rótulos de aba (popout.html usa para o título da janela destacada)
     tabLabels: Object.fromEntries(TAB_GROUPS.flatMap((g) => g.tabs.map(([id, label]) => [id, label]))),
     get ndi() { return ndiOut; },
+    get asio() { return asio; },
     get sports() { return sports; },
     applySpeakerMode: (safe) => applySpeakerMode(safe),
     setCallQuality: (profile) => setCallQuality(profile),
@@ -1298,6 +1335,18 @@ async function buildStudio() {
     addAudioInput,
     capturePcAudio,
     removeAudioSource,
+    // ASIO nos seletores de dispositivo (Mixer/Intercom/popout da mesa)
+    getAsioInputs: () => asio?.inputOptions?.() || [],
+    getAsioOutputs: () => asio?.outputOptions?.() || [],
+    getAsioOutputFor: (source) => asio?.outputValueFor?.(source) || '',
+    onAsioOutputChange: (source, value) => asio?.setOutputFor?.(source, value),
+    onAsioInputAdd: (value) => asio?.addInputFromValue?.(value),
+    openAsioSourceDialog: () => {
+      try {
+        window.focus();
+      } catch { }
+      return asio?.openSourceDialog?.();
+    },
     renderTab: (tab) => renderTabContent(tab),
     renderTabContent: (tab) => renderTabContent(tab),
     popouts: new Map(),
@@ -2955,6 +3004,8 @@ async function buildStudio() {
         { id: 'act:pc-audio', cat: 'audio', grupo: 'Áudio', title: 'Capturar Áudio do PC', hint: 'Loopback da saída do computador', kw: 'audio pc loopback captura som sistema computador', run: () => capturePcAudio() },
       ]),
       { id: 'act:audio-in', cat: 'audio', grupo: 'Áudio', title: 'Adicionar Entrada de Áudio', hint: 'Microfone, mesa ou interface externa', kw: 'entrada audio microfone placa som mesa interface cabo virtual', run: () => openAudioInputDialog() },
+      { id: 'act:asio-source', cat: 'audio', grupo: 'Áudio', title: 'Adicionar Fonte ASIO', hint: 'Canais de um driver ASIO x64 no mixer', kw: 'asio driver fonte adicionar entrada interface placa mixer', run: () => asio?.openSourceDialog?.() },
+      { id: 'act:asio', cat: 'audio', grupo: 'Áudio', title: 'Abrir ASIO (configurações do dispositivo)', hint: 'Drivers ASIO: entradas e saídas de áudio', kw: 'asio driver audio interface entrada saida canal dante dvs rme focusrite behringer', run: () => openSideTab('asio') },
       { id: 'act:remote-cam', cat: 'fontes', grupo: 'Fontes', title: 'Celular como câmera (QR Code)', hint: 'LAN ou internet via navegador', kw: 'celular camera qr code rede lan smartphone', run: () => showRemoteCam() },
       { id: 'act:castlink', cat: 'fontes', grupo: 'Fontes', title: 'CastLink CastDeck (app câmera)', hint: 'WebRTC com IFB e câmera UVC', kw: 'castlink app camera webrtc uvc ifb apk celular', run: () => showRemoteCam({ mochi: true }) },
       { id: 'act:ingest', cat: 'fontes', grupo: 'Fontes', title: 'Entrada RTMP / SRT (Drone / Encoder)', hint: 'Receber stream direto no estúdio', kw: 'ingest rtmp srt drone encoder obs stream entrada', run: () => ingest?.openPanel?.() },
@@ -5978,6 +6029,7 @@ function uiTick() {
   meters?.tick();
   scenes?.render();
   if (tabOpen('audio')) audioPanel?.tick();
+  if (tabOpen('asio')) asio?.tick?.();
 }
 
 // desenha o quadro processado pelos efeitos (cover + foco/zoom do enquadramento automático)
@@ -6992,6 +7044,25 @@ function registerAuxAudioSource(id, name, tag, stream) {
   return item;
 }
 
+// Fonte auxiliar a partir de um nó WebAudio (entradas ASIO). O `release` desliga
+// o WebSocket e o worklet quando a fonte é removida pelo mixer ou pelo painel.
+function registerAuxAudioNode(id, name, tag, node, release = null) {
+  const list = (S.local.audioSources || []).filter((a) => a.id !== id);
+  setAuxAudioSources([...list, { id, name, tag, node: null, release }]);
+  const src = mixer.addNode(id, node, { ownerId: 'host', stageKey: id, monitor: false });
+  if (!src) {
+    setAuxAudioSources((S.local.audioSources || []).filter((a) => a.id !== id));
+    try { release?.(); } catch { }
+    return false;
+  }
+  src.ccRoute = true;
+  src.auxTag = tag;
+  if (typeof mixer.setCc === 'function') mixer.setCc(id, true, { save: false });
+  mixer.setRoute(id, { program: true, monitor: false });
+  renderAudioPanel();
+  return true;
+}
+
 async function addAudioInput(deviceId = '') {
   try {
     const audio = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
@@ -7048,6 +7119,7 @@ function removeAudioSource(id) {
   const item = (S.local.audioSources || []).find((a) => a.id === id);
   setAuxAudioSources((S.local.audioSources || []).filter((a) => a.id !== id));
   if (item?.stream) item.stream.getTracks().forEach((t) => t.stop());
+  try { item?.release?.(); } catch { }
   if (id === 'host:pc:audio') S.local.pcAudio = null;
   mixer.remove(id);
   renderAudioPanel();
@@ -9864,7 +9936,7 @@ function tabOpen(t) {
   return S.tab === t || !!floatWins?.has(t);
 }
 function renderTabContent(tab) {
-  ({ replay: renderReplayPanel, journal: () => journal.render(), sports: () => sports.render(), ar: () => castArPanel?.render(), widgets: () => widgets.render(), raffle: () => raffle.render($('#panel-raffle')), messages: () => messages.render(), whatsapp: () => whatsapp?.renderPanel(), brand: renderBrandPanel, pip: renderPipPanel, banners: renderBannersPanel, chat: renderChatPanel, social: () => social.render($('#panel-social')), media: renderMediaPanel, playout: renderPlayoutPanel, audio: renderAudioPanel, music: renderMusicPanel, captions: () => captions?.render(), models: () => captions?.renderModels($('#panel-models')), director: () => (autoVoice?.mountPanel(), autoVoice?.paint(), remote?.mountPanel()), scenes: () => productionScenes?.render(), output: renderOutputPanel, display: renderDisplayPanel, devices: renderDevicesPanel, plugins: () => plugins?.render(), outputs: () => outputs.open(), receiver: () => receivers?.open(), ndi: renderNdiPanel, multirec: () => multiRec?.render?.(), intercom: renderIntercomPanel })[tab]?.();
+  ({ replay: renderReplayPanel, journal: () => journal.render(), sports: () => sports.render(), ar: () => castArPanel?.render(), widgets: () => widgets.render(), raffle: () => raffle.render($('#panel-raffle')), messages: () => messages.render(), whatsapp: () => whatsapp?.renderPanel(), brand: renderBrandPanel, pip: renderPipPanel, banners: renderBannersPanel, chat: renderChatPanel, social: () => social.render($('#panel-social')), media: renderMediaPanel, playout: renderPlayoutPanel, audio: renderAudioPanel, music: renderMusicPanel, captions: () => captions?.render(), models: () => captions?.renderModels($('#panel-models')), director: () => (autoVoice?.mountPanel(), autoVoice?.paint(), remote?.mountPanel()), scenes: () => productionScenes?.render(), output: renderOutputPanel, display: renderDisplayPanel, devices: renderDevicesPanel, plugins: () => plugins?.render(), outputs: () => outputs.open(), receiver: () => receivers?.open(), ndi: renderNdiPanel, asio: () => asio?.render(), multirec: () => multiRec?.render?.(), intercom: renderIntercomPanel })[tab]?.();
 }
 
 // marca nas abas da lateral quais estão destacadas e cuida do botão ⧉
@@ -12528,16 +12600,26 @@ function renderIntercomPanel() {
       };
     }
     if (icOutDev && canPickOutput) {
-      icOutDev.innerHTML = '<option value="">Saída padrão do sistema</option>' + speakers.map((d) => `<option value="${esc(d.deviceId)}">${esc(d.label || 'Saída')}</option>`).join('');
-      const saved = loadPrefs().speakerId || '';
+      const asioOut = asio?.outputOptions?.() || [];
+      const asioGroup = asioOut.length ? `<optgroup label="ASIO">${asioOut.map((o) => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join('')}</optgroup>` : '';
+      icOutDev.innerHTML = '<option value="">Saída padrão do sistema</option>' + speakers.map((d) => `<option value="${esc(d.deviceId)}">${esc(d.label || 'Saída')}</option>`).join('') + asioGroup;
+      const saved = asio?.outputValueFor?.('monitor') || loadPrefs().speakerId || '';
       if ([...icOutDev.options].some((o) => o.value === saved)) icOutDev.value = saved;
       icOutDev.onchange = async () => {
+        const v = icOutDev.value || '';
         try {
-          await mixer.setSpeaker(icOutDev.value);
-          savePrefs({ speakerId: icOutDev.value });
+          if (v.startsWith('asio:')) {
+            savePrefs({ speakerId: '' });
+            await mixer.setSpeaker('').catch(() => { });
+            await asio?.setOutputFor?.('monitor', v);
+          } else {
+            if (asio?.outputValueFor?.('monitor')) await asio?.setOutputFor?.('monitor', '');
+            await mixer.setSpeaker(v);
+            savePrefs({ speakerId: v });
+          }
           toast('Saída do intercom trocada.', 'ok');
         } catch (e) {
-          icOutDev.value = loadPrefs().speakerId || '';
+          icOutDev.value = asio?.outputValueFor?.('monitor') || loadPrefs().speakerId || '';
           toast('Não foi possível trocar a saída: ' + (e.message || e.name), 'err');
         }
       };
@@ -14809,19 +14891,30 @@ async function openAudioInputDialog() {
   } catch {}
   const opts = '<option value="__default__">Entrada padrão do sistema</option>' +
     (mics || []).map((d) => `<option value="${esc(d.deviceId)}">${esc(d.label || 'Entrada de áudio')}</option>`).join('');
+  const canAsio = S.system.platform === 'win32' || S.system.hw?.soc?.platform === 'win32';
   const choice = await modal(
     `<h3>Entrada de áudio</h3>
      <p class="sub">Escolha a placa, mesa, microfone ou cabo virtual que entra no mixer.</p>
      <label class="field"><span>Entrada</span><select class="input" id="ai-dev">${opts}</select></label>
      <p class="hint">Depois ela aparece como um canal próprio no Mixer, com fader, mute, solo e PGM.</p>
+     ${canAsio ? `<div class="st-more">
+       <div class="st-more-txt"><strong>Driver ASIO</strong><span class="hint">Interface, mesa ou driver virtual por ASIO (x64).</span></div>
+       <button type="button" class="btn sm" id="ai-asio">Escolher fonte ASIO…</button>
+     </div>` : ''}
      <div class="modal-actions"><button class="btn" data-close>Cancelar</button><button class="btn primary" id="ai-add">Adicionar entrada</button></div>`,
     {
       onMount(m, close) {
         m.querySelector('#ai-add').onclick = () => close(m.querySelector('#ai-dev').value || '__default__');
+        const asioBtn = m.querySelector('#ai-asio');
+        if (asioBtn) asioBtn.onclick = () => close('__asio__');
       },
     }
   );
   if (!choice) return;
+  if (choice === '__asio__') {
+    await asio?.openSourceDialog?.();
+    return;
+  }
   await addAudioInput(choice === '__default__' ? '' : choice);
 }
 
@@ -14918,6 +15011,7 @@ async function openAddCamera() {
           <div class="addcam-grid">
             <button class="addcam-opt" data-pick="audio-in" data-cat="audio" data-kw="audio microfone placa som mesa externa interface cabo virtual"><span class="addcam-ico">${icons.mic}</span><span class="addcam-info"><strong>Entrada de áudio</strong><small>Microfone, placa de som, mesa externa ou cabo virtual.</small></span><span class="addcam-arrow">${icons.arrowRight}</span></button>
             ${isAndroid ? '' : `<button class="addcam-opt" data-pick="pc-audio" data-cat="audio" data-kw="audio pc loopback saida computador som sistema"><span class="addcam-ico">${icons.volume}</span><span class="addcam-info"><strong>Áudio do PC</strong><small>Captura a saída do computador (loopback).</small></span><span class="addcam-arrow">${icons.arrowRight}</span></button>`}
+            ${isWin ? `<button class="addcam-opt" data-pick="asio" data-cat="audio" data-kw="asio driver placa interface audio profissional baixa latencia mesa mixer fonte"><span class="addcam-ico">${icons.mixer}</span><span class="addcam-info"><strong>Fonte ASIO</strong><small>Entrada de um driver ASIO x64 no mixer (interface, mesa ou driver virtual).</small></span><span class="addcam-badge">ASIO</span></button>` : ''}
           </div>
         </section>
       </div>
@@ -14976,6 +15070,7 @@ async function openAddCamera() {
             const p = b.dataset.pick;
             if (p === 'media') { close(null); setTimeout(() => openMediaAdd(), 60); return; }
             if (p === 'audio-in') { close(null); setTimeout(() => openAudioInputDialog(), 60); return; }
+            if (p === 'asio') { close(null); setTimeout(() => asio?.openSourceDialog?.(), 60); return; }
             if (p === 'pc-audio') { close(null); capturePcAudio(); return; }
             if (p === 'wa-call') { close(null); setTimeout(() => whatsappCalls?.open(), 60); return; }
             if (p === 'mochi') { close(null); setTimeout(() => showRemoteCam({ mochi: true }), 60); return; }

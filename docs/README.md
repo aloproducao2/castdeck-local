@@ -4,6 +4,7 @@
 |---|---|
 | `DOCUMENTACAO.md` | Documentação funcional do CastDeck. |
 | `INTERCOM.md` | Guia EGM do intercom: operação, PTT, IFB, mini painel, mobile e diagnóstico. |
+| `ASIO.md` | ASIO nativo (qualquer driver ASIO x64): tela de configuração do dispositivo, entradas/saídas, API e problemas. |
 | `../intercom-rooms/EGM.md` | Plano EGM do app público de salas de intercom sem login (publicado). |
 | `PLANO-MELHORIAS.md` | Plano geral de melhorias. |
 | `artigo-imprensa.md` | Texto de divulgação. |

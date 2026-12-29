@@ -46,6 +46,27 @@ function buildOmtBridge(vdir) {
   console.log(`  castdeck-omt: ${(fs.statSync(src).size / 1024).toFixed(0)} KB`);
 }
 
+// ASIO nativo: bridge Rust que carrega qualquer driver ASIO x64 por COM, sem linkar o
+// SDK da Steinberg. O binário entra no pacote e ao lado do CastDeck.exe; sem ele o
+// painel ASIO mostra "Indisponível".
+function buildAsioBridge(vdir) {
+  if (process.platform !== 'win32') return;
+  const manifest = path.resolve('native', 'asio-bridge', 'Cargo.toml');
+  if (!fs.existsSync(manifest)) {
+    console.warn('  ⚠ castdeck-asio: native/asio-bridge ausente');
+    return;
+  }
+  const cargo = spawnSync('cargo', ['build', '--release', '--manifest-path', manifest], { stdio: 'inherit', shell: true });
+  const src = path.resolve('native', 'asio-bridge', 'target', 'release', 'castdeck-asio.exe');
+  if (cargo.status !== 0 || !fs.existsSync(src)) {
+    console.warn('  ⚠ castdeck-asio não compilou; ASIO ficará indisponível nesta build.');
+    return;
+  }
+  fs.copyFileSync(src, path.join(vdir, 'castdeck-asio.exe'));
+  fs.copyFileSync(src, path.join('dist', 'castdeck-asio.exe'));
+  console.log(`  castdeck-asio: ${(fs.statSync(src).size / 1024).toFixed(0)} KB`);
+}
+
 function buildLauncher(serverExe, out, version) {
   // Garante que o PATH inclua o diretório ~/.cargo/bin se instalado
   const cargoBinDir = path.join(process.env.USERPROFILE || '', '.cargo', 'bin');
@@ -230,6 +251,7 @@ for (const key of list) {
       console.warn('  ⚠ castdeck-miracast não compilado: compile native/miracast-bridge antes do build.');
     }
     buildOmtBridge(vdir);
+    buildAsioBridge(vdir);
   }
   // helper CEF (BrowserSource nativo no Windows): mantém dist/browser-host-cef atualizado junto do executável
   if (key === 'win-x64' && key === host) {

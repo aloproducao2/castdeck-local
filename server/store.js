@@ -179,6 +179,15 @@ export class Store {
         credential: String(patch.turn.credential || '').trim().slice(0, 300),
       };
     }
+    // Configurações do dispositivo ASIO por CLSID (faixas de canais, taxa/bloco solicitados).
+    // A validação/normalização fica em server/asio.js; aqui só guarda o mapa saneado.
+    if (patch.asio && typeof patch.asio === 'object' && patch.asio.devices && typeof patch.asio.devices === 'object') {
+      const devices = {};
+      for (const [k, v] of Object.entries(patch.asio.devices).slice(0, 128)) {
+        if (/^\{[0-9A-F-]{36}\}$/i.test(k) && v && typeof v === 'object') devices[k.toUpperCase()] = v;
+      }
+      s.asio = { devices };
+    }
     this.save();
     return s;
   }

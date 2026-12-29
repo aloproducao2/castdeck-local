@@ -46,6 +46,7 @@ import { CefBrowserHost } from './cef.js';
 import { CaptureServer } from './capture.js';
 import { NdiOutputServer, NdiSourceServer, NdiTestSender } from './ndi.js';
 import { OmtSourceServer, OmtTestSender } from './omt.js';
+import { AsioService, normalizeClsid } from './asio.js';
 import { AirPlayManager } from './airplay.js';
 import { MiracastManager } from './miracast.js';
 import { onvifProbe, onvifCommand, onvifDiscover } from './onvif.js';
@@ -214,6 +215,8 @@ async function main() {
   const ndiTest = new NdiTestSender({ root: ROOT, binDir: BIN });
   const omtSource = new OmtSourceServer({ root: ROOT, ffmpegPath: ffmpegInfo.path, ingest, binDir: BIN });
   const omtTest = new OmtTestSender({ root: ROOT, binDir: BIN });
+  // ASIO nativo (drivers ASIO x64 do Windows): bridge Rust castdeck-asio + WebSockets locais
+  const asio = new AsioService({ root: ROOT, binDir: BIN, logger: console, store });
   const airplay = new AirPlayManager({ ingest, store, ffmpegInfo, root: ROOT, binDir: BIN });
   const miracast = new MiracastManager({ ingest, store, ffmpegInfo, root: ROOT, binDir: BIN, dataDir: DATA });
   const whatsapp = new WhatsAppService({ dataDir: DATA });
@@ -1004,6 +1007,78 @@ async function main() {
     catch (e) { res.status(500).json({ error: e.message }); }
   });
   api.delete('/omt/test-source', omtLocalOnly, (req, res) => res.json(omtTest.stop()));
+
+  // ---------- ASIO (drivers ASIO x64 instalados no Windows) ----------
+  const asioLocalOnly = (req, res, next) => (isLocalReq(req) ? next() : res.status(403).json({ error: 'ASIO é exclusivo deste PC.' }));
+  api.get('/asio/status', asioLocalOnly, (req, res) => res.set('Cache-Control', 'no-store').json(asio.status()));
+  api.get('/asio/drivers', asioLocalOnly, (req, res) => {
+    res.set('Cache-Control', 'no-store').json({ ...asio.listDrivers({ refresh: req.query.refresh === '1' }), configs: asio.allDeviceConfigs() });
+  });
+  api.get('/asio/driver', asioLocalOnly, async (req, res) => {
+    try {
+      const driver = String(req.query.driver || '') || asio.defaultDriverKey();
+      const data = await asio.probeDriver(driver, { refresh: req.query.refresh === '1' });
+      const clsid = data?.clsid ? String(data.clsid).toUpperCase() : '';
+      const withCfg = clsid ? { ...data, config: asio.getDeviceConfig(clsid) } : data;
+      res.set('Cache-Control', 'no-store').json(withCfg);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+  // Configuração do dispositivo ASIO (tela estilo REAPER): faixas de entrada/saída, taxa e bloco.
+  api.get('/asio/config', asioLocalOnly, async (req, res) => {
+    try {
+      const driver = String(req.query.driver || '');
+      if (!driver) return res.json({ ok: true, configs: asio.allDeviceConfigs() });
+      const key = normalizeClsid(driver) || (await asio.resolveKey(driver));
+      if (!key) return res.status(404).json({ error: 'Driver ASIO não encontrado.' });
+      res.set('Cache-Control', 'no-store').json({ ok: true, driver: key, config: asio.getDeviceConfig(key) });
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+  api.put('/asio/config', asioLocalOnly, async (req, res) => {
+    try {
+      const b = req.body || {};
+      const key = normalizeClsid(b.driver) || (await asio.resolveKey(b.driver));
+      if (!key) return res.status(404).json({ error: 'Driver ASIO não encontrado.' });
+      const config = asio.setDeviceConfig(key, b.config && typeof b.config === 'object' ? b.config : {});
+      const rec = await asio.reconfigure(key);
+      res.json({ ok: true, driver: key, config, restarted: !!rec.restarted });
+    } catch (e) {
+      res.status(400).json({ error: e.message });
+    }
+  });
+  api.post('/asio/control-panel', asioLocalOnly, async (req, res) => {
+    try {
+      const driver = String(req.body?.driver || '') || asio.defaultDriverKey();
+      res.json(await asio.openControlPanel(driver));
+    } catch (e) {
+      res.status(400).json({ error: e.message });
+    }
+  });
+  api.post('/asio/test-tone', asioLocalOnly, async (req, res) => {
+    try {
+      const b = req.body || {};
+      const driver = String(b.driver || '') || asio.defaultDriverKey();
+      const out = await asio.testTone({ driver, channels: b.channels, hz: b.hz, seconds: b.seconds, level: b.level });
+      res.json(out);
+    } catch (e) {
+      res.status(400).json({ error: e.message });
+    }
+  });
+  api.post('/asio/engine/stop', asioLocalOnly, async (req, res) => {
+    try {
+      const driver = String(req.body?.driver || '');
+      if (driver) return res.json({ ok: await asio.stopEngine(driver) });
+      const keys = [...asio.engines.keys()];
+      const results = [];
+      for (const k of keys) results.push(await asio.stopEngine(k));
+      res.json({ ok: true, stopped: results.filter(Boolean).length });
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
 
   // ---------- Entradas sem fio (AirPlay & Android Miracast) ----------
   api.get('/airplay', localOnly, (req, res) => res.set('Cache-Control', 'no-store').json(airplay.info()));
@@ -2885,6 +2960,8 @@ async function main() {
   const wssNdi = new WebSocketServer({ noServer: true, maxPayload: 32 * 1024 * 1024, perMessageDeflate: false });
   const wssCapture = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 * 1024, perMessageDeflate: false });
   const wssMultiRec = new WebSocketServer({ noServer: true, maxPayload: 32 * 1024 * 1024, perMessageDeflate: false });
+  // ASIO: PCM f32le 48 kHz por WebSocket local, sem compressão (perda de tempo em áudio cru)
+  const wssAsio = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024, perMessageDeflate: false });
 
   function isWsOriginAllowed(req) {
     const site = String(req.headers['sec-fetch-site'] || '').toLowerCase();
@@ -2972,6 +3049,16 @@ async function main() {
           return;
         }
         wssNdi.handleUpgrade(req, socket, head, (ws) => ndiOutput.attach(ws));
+      } else if ((pathname === '/asio/capture' || pathname === '/asio/playback') && local) {
+        wssAsio.handleUpgrade(req, socket, head, (ws) => {
+          const query = {
+            driver: u.searchParams.get('driver') || '',
+            channels: u.searchParams.get('channels') || '',
+            label: u.searchParams.get('label') || '',
+          };
+          if (pathname === '/asio/capture') asio.attachCapture(ws, query);
+          else asio.attachPlayback(ws, query);
+        });
       } else {
         socket.destroy();
       }
@@ -3108,6 +3195,7 @@ async function main() {
     try { ndiTest.stop(); } catch { }
     try { omtSource.stopAll(); } catch { }
     try { omtTest.stop(); } catch { }
+    try { asio.stopAll().catch(() => { }); } catch { }
     try { airplay.stopAll(); } catch { }
     try { miracast.stop(); } catch { }
     try { capture.stopAll(); } catch { }

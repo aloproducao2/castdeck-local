@@ -46276,5 +46276,611 @@
     "320 kbps (máxima)",
     "320 kbps (maximale)",
     "320 kbps (maximal)"
+  ],
+  "Dante / ASIO": [
+    "Dante / ASIO",
+    "Dante / ASIO",
+    "Dante / ASIO",
+    "Dante / ASIO"
+  ],
+  "Indisponível": [
+    "Unavailable",
+    "No disponible",
+    "Indisponible",
+    "Nicht verfügbar"
+  ],
+  "Dante Virtual Soundcard": [
+    "Dante Virtual Soundcard",
+    "Dante Virtual Soundcard",
+    "Dante Virtual Soundcard",
+    "Dante Virtual Soundcard"
+  ],
+  "Detectado": [
+    "Detected",
+    "Detectado",
+    "Détecté",
+    "Erkannt"
+  ],
+  "Sondando…": [
+    "Probing…",
+    "Sondeando…",
+    "Détection…",
+    "Wird abgefragt…"
+  ],
+  "Atualizar drivers e status ASIO": [
+    "Refresh ASIO drivers and status",
+    "Actualizar controladores y estado ASIO",
+    "Actualiser les pilotes et l’état ASIO",
+    "ASIO-Treiber und -Status aktualisieren"
+  ],
+  "Consultando drivers ASIO…": [
+    "Checking ASIO drivers…",
+    "Consultando controladores ASIO…",
+    "Vérification des pilotes ASIO…",
+    "ASIO-Treiber werden abgefragt…"
+  ],
+  "Sondando o driver selecionado…": [
+    "Probing the selected driver…",
+    "Sondeando el controlador seleccionado…",
+    "Détection du pilote sélectionné…",
+    "Ausgewählter Treiber wird abgefragt…"
+  ],
+  "No Dante Controller, o DVS aparece como": [
+    "In Dante Controller, DVS appears as",
+    "En Dante Controller, DVS aparece como",
+    "Dans Dante Controller, DVS apparaît comme",
+    "In Dante Controller erscheint DVS als"
+  ],
+  "Entradas (Dante → CastDeck)": [
+    "Inputs (Dante → CastDeck)",
+    "Entradas (Dante → CastDeck)",
+    "Entrées (Dante → CastDeck)",
+    "Eingänge (Dante → CastDeck)"
+  ],
+  "Saídas (CastDeck → Dante)": [
+    "Outputs (CastDeck → Dante)",
+    "Salidas (CastDeck → Dante)",
+    "Sorties (CastDeck → Dante)",
+    "Ausgänge (CastDeck → Dante)"
+  ],
+  "viram canais do mixer": [
+    "become mixer channels",
+    "se convierten en canales del mixer",
+    "deviennent des canaux du mixer",
+    "werden zu Mixer-Kanälen"
+  ],
+  "Programa e buses A–G": [
+    "Program and buses A–G",
+    "Programa y buses A–G",
+    "Programme et bus A–G",
+    "Programm und Busse A–G"
+  ],
+  "Canais de entrada": [
+    "Input channels",
+    "Canales de entrada",
+    "Canaux d’entrée",
+    "Eingangskanäle"
+  ],
+  "Canais de saída": [
+    "Output channels",
+    "Canales de salida",
+    "Canaux de sortie",
+    "Ausgangskanäle"
+  ],
+  "Barramento": [
+    "Bus",
+    "Bus",
+    "Bus",
+    "Bus"
+  ],
+  "+ Adicionar entrada": [
+    "+ Add input",
+    "+ Añadir entrada",
+    "+ Ajouter une entrée",
+    "+ Eingang hinzufügen"
+  ],
+  "+ Adicionar saída": [
+    "+ Add output",
+    "+ Añadir salida",
+    "+ Ajouter une sortie",
+    "+ Ausgang hinzufügen"
+  ],
+  "Sem entradas": [
+    "No inputs",
+    "Sin entradas",
+    "Aucune entrée",
+    "Keine Eingänge"
+  ],
+  "Sem saídas": [
+    "No outputs",
+    "Sin salidas",
+    "Aucune sortie",
+    "Keine Ausgänge"
+  ],
+  "Driver indisponível": [
+    "Driver unavailable",
+    "Controlador no disponible",
+    "Pilote indisponible",
+    "Treiber nicht verfügbar"
+  ],
+  "Tom 440 Hz": [
+    "440 Hz tone",
+    "Tono 440 Hz",
+    "Tonalité 440 Hz",
+    "440-Hz-Ton"
+  ],
+  "Aguardando motor…": [
+    "Waiting for engine…",
+    "Esperando al motor…",
+    "En attente du moteur…",
+    "Warten auf Engine…"
+  ],
+  "Recebendo": [
+    "Receiving",
+    "Recibiendo",
+    "Réception",
+    "Empfängt"
+  ],
+  "Motor ASIO parado — ele inicia sozinho ao adicionar uma entrada ou saída, e para após 15 s sem uso.": [
+    "ASIO engine stopped — it starts automatically when you add an input or output, and stops after 15 s idle.",
+    "Motor ASIO detenido — se inicia solo al añadir una entrada o salida y se detiene tras 15 s sin uso.",
+    "Moteur ASIO arrêté — il démarre seul dès que vous ajoutez une entrée ou une sortie, et s’arrête après 15 s sans utilisation.",
+    "ASIO-Engine gestoppt — sie startet automatisch beim Hinzufügen eines Ein- oder Ausgangs und stoppt nach 15 s Leerlauf."
+  ],
+  "Sem áudio tocando no barramento, a saída envia silêncio. Dois destinos não podem usar os mesmos canais ao mesmo tempo.": [
+    "With no audio playing on the bus, the output sends silence. Two destinations cannot use the same channels at the same time.",
+    "Sin audio sonando en el bus, la salida envía silencio. Dos destinos no pueden usar los mismos canales al mismo tiempo.",
+    "Sans audio sur le bus, la sortie envoie du silence. Deux destinations ne peuvent pas utiliser les mêmes canaux en même temps.",
+    "Ohne Audio auf dem Bus sendet der Ausgang Stille. Zwei Ziele können nicht gleichzeitig dieselben Kanäle nutzen."
+  ],
+  "Nenhuma entrada ASIO ativa. Adicione um par de canais para trazê-lo ao mixer como fonte.": [
+    "No active ASIO input. Add a channel pair to bring it into the mixer as a source.",
+    "Ninguna entrada ASIO activa. Añada un par de canales para llevarlo al mixer como fuente.",
+    "Aucune entrée ASIO active. Ajoutez une paire de canaux pour l’amener dans le mixer comme source.",
+    "Kein aktiver ASIO-Eingang. Fügen Sie ein Kanalpaar hinzu, um es als Quelle in den Mixer zu holen."
+  ],
+  "Nenhuma saída ASIO ativa. Envie o Programa ou um bus A–G para um par de canais do DVS.": [
+    "No active ASIO output. Send the Program or a bus A–G to a DVS channel pair.",
+    "Ninguna salida ASIO activa. Envíe el Programa o un bus A–G a un par de canales del DVS.",
+    "Aucune sortie ASIO active. Envoyez le Programme ou un bus A–G vers une paire de canaux du DVS.",
+    "Kein aktiver ASIO-Ausgang. Senden Sie das Programm oder einen Bus A–G an ein DVS-Kanalpaar."
+  ],
+  "Como rotear no Dante Controller": [
+    "How to route in Dante Controller",
+    "Cómo enrutar en Dante Controller",
+    "Comment router dans Dante Controller",
+    "Routing in Dante Controller"
+  ],
+  "Nenhum driver ASIO registrado neste PC.": [
+    "No ASIO driver registered on this PC.",
+    "Ningún controlador ASIO registrado en este PC.",
+    "Aucun pilote ASIO enregistré sur ce PC.",
+    "Kein ASIO-Treiber auf diesem PC registriert."
+  ],
+  "Remover esta entrada ASIO": [
+    "Remove this ASIO input",
+    "Quitar esta entrada ASIO",
+    "Supprimer cette entrée ASIO",
+    "Diesen ASIO-Eingang entfernen"
+  ],
+  "Remover esta saída ASIO": [
+    "Remove this ASIO output",
+    "Quitar esta salida ASIO",
+    "Supprimer cette sortie ASIO",
+    "Diesen ASIO-Ausgang entfernen"
+  ],
+  "Enviar este barramento para os canais escolhidos": [
+    "Send this bus to the selected channels",
+    "Enviar este bus a los canales elegidos",
+    "Envoyer ce bus vers les canaux choisis",
+    "Diesen Bus an die gewählten Kanäle senden"
+  ],
+  "Adicionar estes canais como fonte de áudio no mixer": [
+    "Add these channels as an audio source in the mixer",
+    "Añadir estos canales como fuente de audio en el mixer",
+    "Ajouter ces canaux comme source audio dans le mixer",
+    "Diese Kanäle als Audioquelle in den Mixer aufnehmen"
+  ],
+  "Envia um tom de 440 Hz por 2 s nestes canais (confira no Dante Controller / destino)": [
+    "Sends a 440 Hz tone for 2 s on these channels (check in Dante Controller / destination)",
+    "Envía un tono de 440 Hz durante 2 s en estos canales (compruébelo en Dante Controller / destino)",
+    "Envoie une tonalité de 440 Hz pendant 2 s sur ces canaux (à vérifier dans Dante Controller / destination)",
+    "Sendet 2 s lang einen 440-Hz-Ton auf diesen Kanälen (in Dante Controller / am Ziel prüfen)"
+  ],
+  "Abrir Dante / ASIO (Dante Virtual Soundcard)": [
+    "Open Dante / ASIO (Dante Virtual Soundcard)",
+    "Abrir Dante / ASIO (Dante Virtual Soundcard)",
+    "Ouvrir Dante / ASIO (Dante Virtual Soundcard)",
+    "Dante / ASIO öffnen (Dante Virtual Soundcard)"
+  ],
+  "Entradas e saídas ASIO de baixa latência": [
+    "Low-latency ASIO inputs and outputs",
+    "Entradas y salidas ASIO de baja latencia",
+    "Entrées et sorties ASIO à faible latence",
+    "ASIO-Ein- und -Ausgänge mit geringer Latenz"
+  ],
+  "Canal": [
+    "Channel",
+    "Canal",
+    "Canal",
+    "Kanal"
+  ],
+  "Configurações do dispositivo de áudio": [
+    "Audio device settings",
+    "Configuración del dispositivo de audio",
+    "Paramètres du périphérique audio",
+    "Audio-Geräteeinstellungen"
+  ],
+  "Sistema de áudio:": [
+    "Audio system:",
+    "Sistema de audio:",
+    "Système audio :",
+    "Audiosystem:"
+  ],
+  "Driver ASIO:": [
+    "ASIO Driver:",
+    "Controlador ASIO:",
+    "Pilote ASIO :",
+    "ASIO-Treiber:"
+  ],
+  "Habilitar entradas:": [
+    "Enable inputs:",
+    "Habilitar entradas:",
+    "Activer les entrées :",
+    "Eingänge aktivieren:"
+  ],
+  "Primeiro": [
+    "First",
+    "Primero",
+    "Premier",
+    "Erster"
+  ],
+  "Último": [
+    "Last",
+    "Último",
+    "Dernier",
+    "Letzter"
+  ],
+  "Faixa de saída:": [
+    "Output range:",
+    "Rango de salida:",
+    "Plage de sortie :",
+    "Ausgangsbereich:"
+  ],
+  "Solicitar taxa de amostragem:": [
+    "Request sample rate:",
+    "Solicitar frecuencia de muestreo:",
+    "Demander la fréquence d’échantillonnage :",
+    "Abtastrate anfordern:"
+  ],
+  "Solicitar tamanho de bloco:": [
+    "Request block size:",
+    "Solicitar tamaño de bloque:",
+    "Demander la taille de bloc :",
+    "Blockgröße anfordern:"
+  ],
+  "ASIO Configuration…": [
+    "ASIO Configuration…",
+    "Configuración ASIO…",
+    "Configuration ASIO…",
+    "ASIO-Konfiguration…"
+  ],
+  "Alterações pendentes…": [
+    "Pending changes…",
+    "Cambios pendientes…",
+    "Modifications en attente…",
+    "Ausstehende Änderungen…"
+  ],
+  "Aplicando…": [
+    "Applying…",
+    "Aplicando…",
+    "Application…",
+    "Wird angewendet…"
+  ],
+  "Configurações aplicadas.": [
+    "Settings applied.",
+    "Configuración aplicada.",
+    "Paramètres appliqués.",
+    "Einstellungen übernommen."
+  ],
+  "Falha ao aplicar as configurações.": [
+    "Failed to apply settings.",
+    "Error al aplicar la configuración.",
+    "Échec de l’application des paramètres.",
+    "Einstellungen konnten nicht übernommen werden."
+  ],
+  "Entradas desabilitadas": [
+    "Inputs disabled",
+    "Entradas deshabilitadas",
+    "Entrées désactivées",
+    "Eingänge deaktiviert"
+  ],
+  "Sem entradas na faixa": [
+    "No inputs in range",
+    "Sin entradas en el rango",
+    "Aucune entrée dans la plage",
+    "Keine Eingänge im Bereich"
+  ],
+  "Sem saídas na faixa": [
+    "No outputs in range",
+    "Sin salidas en el rango",
+    "Aucune sortie dans la plage",
+    "Keine Ausgänge im Bereich"
+  ],
+  "Sem canais": [
+    "No channels",
+    "Sin canales",
+    "Aucun canal",
+    "Keine Kanäle"
+  ],
+  "As faixas definem quais canais ficam ativos no motor ASIO (como no REAPER). Sem “Solicitar taxa”, o CastDeck usa o relógio atual do driver e converte para 48 kHz se preciso; sem “Solicitar tamanho de bloco”, usa o buffer preferido do driver.": [
+    "The ranges define which channels are active in the ASIO engine (like in REAPER). Without “Request sample rate”, CastDeck uses the driver’s current clock and converts to 48 kHz if needed; without “Request block size”, it uses the driver’s preferred buffer.",
+    "Los rangos definen qué canales están activos en el motor ASIO (como en REAPER). Sin “Solicitar frecuencia de muestreo”, CastDeck usa el reloj actual del controlador y convierte a 48 kHz si es necesario; sin “Solicitar tamaño de bloque”, usa el búfer preferido del controlador.",
+    "Les plages définissent les canaux actifs dans le moteur ASIO (comme dans REAPER). Sans « Demander la fréquence d’échantillonnage », CastDeck utilise l’horloge actuelle du pilote et convertit en 48 kHz si nécessaire ; sans « Demander la taille de bloc », il utilise le tampon préféré du pilote.",
+    "Die Bereiche legen fest, welche Kanäle in der ASIO-Engine aktiv sind (wie in REAPER). Ohne „Abtastrate anfordern“ nutzt CastDeck den aktuellen Takt des Treibers und konvertiert bei Bedarf auf 48 kHz; ohne „Blockgröße anfordern“ wird der bevorzugte Puffer des Treibers verwendet."
+  ],
+  "Todos os drivers ASIO instalados neste Windows": [
+    "All ASIO drivers installed on this Windows PC",
+    "Todos los controladores ASIO instalados en este Windows",
+    "Tous les pilotes ASIO installés sur ce Windows",
+    "Alle unter Windows installierten ASIO-Treiber"
+  ],
+  "Ativar os canais de entrada do driver selecionado": [
+    "Enable the input channels of the selected driver",
+    "Activar los canales de entrada del controlador seleccionado",
+    "Activer les canaux d’entrée du pilote sélectionné",
+    "Eingangskanäle des ausgewählten Treibers aktivieren"
+  ],
+  "Primeiro canal de entrada habilitado": [
+    "First enabled input channel",
+    "Primer canal de entrada habilitado",
+    "Premier canal d’entrée activé",
+    "Erster aktivierter Eingangskanal"
+  ],
+  "Último canal de entrada habilitado": [
+    "Last enabled input channel",
+    "Último canal de entrada habilitado",
+    "Dernier canal d’entrée activé",
+    "Letzter aktivierter Eingangskanal"
+  ],
+  "Primeiro canal de saída habilitado": [
+    "First enabled output channel",
+    "Primer canal de salida habilitado",
+    "Premier canal de sortie activé",
+    "Erster aktivierter Ausgangskanal"
+  ],
+  "Último canal de saída habilitado": [
+    "Last enabled output channel",
+    "Último canal de salida habilitado",
+    "Dernier canal de sortie activé",
+    "Letzter aktivierter Ausgangskanal"
+  ],
+  "Pede ao driver a taxa de amostragem escolhida ao abrir o dispositivo": [
+    "Asks the driver for the chosen sample rate when opening the device",
+    "Pide al controlador la frecuencia de muestreo elegida al abrir el dispositivo",
+    "Demande au pilote la fréquence d’échantillonnage choisie à l’ouverture du périphérique",
+    "Fordert beim Öffnen des Geräts die gewählte Abtastrate vom Treiber an"
+  ],
+  "Pede ao driver o tamanho de bloco escolhido (se suportado)": [
+    "Asks the driver for the chosen block size (if supported)",
+    "Pide al controlador el tamaño de bloque elegido (si es compatible)",
+    "Demande au pilote la taille de bloc choisie (si prise en charge)",
+    "Fordert die gewählte Blockgröße vom Treiber an (falls unterstützt)"
+  ],
+  "Abrir o painel de configuração do próprio driver (ASIO Configuration)": [
+    "Open the driver’s own configuration panel (ASIO Configuration)",
+    "Abrir el panel de configuración del propio controlador (ASIO Configuration)",
+    "Ouvrir le panneau de configuration du pilote lui-même (ASIO Configuration)",
+    "Konfigurationsfenster des Treibers öffnen (ASIO Configuration)"
+  ],
+  "Painel de configuração do driver aberto.": [
+    "Driver configuration panel opened.",
+    "Panel de configuración del controlador abierto.",
+    "Panneau de configuration du pilote ouvert.",
+    "Konfigurationsfenster des Treibers geöffnet."
+  ],
+  "Abrindo o painel de configuração do driver ASIO…": [
+    "Opening the ASIO driver configuration panel…",
+    "Abriendo el panel de configuración del controlador ASIO…",
+    "Ouverture du panneau de configuration du pilote ASIO…",
+    "Konfigurationsfenster des ASIO-Treibers wird geöffnet…"
+  ],
+  "Entradas (ASIO → CastDeck)": [
+    "Inputs (ASIO → CastDeck)",
+    "Entradas (ASIO → CastDeck)",
+    "Entrées (ASIO → CastDeck)",
+    "Eingänge (ASIO → CastDeck)"
+  ],
+  "Saídas (CastDeck → ASIO)": [
+    "Outputs (CastDeck → ASIO)",
+    "Salidas (CastDeck → ASIO)",
+    "Sorties (CastDeck → ASIO)",
+    "Ausgänge (CastDeck → ASIO)"
+  ],
+  "Dica: entradas, saídas e faixas de canais": [
+    "Tip: inputs, outputs and channel ranges",
+    "Consejo: entradas, salidas y rangos de canales",
+    "Astuce : entrées, sorties et plages de canaux",
+    "Tipp: Ein- und Ausgänge sowie Kanalbereiche"
+  ],
+  "Confira se o dispositivo está conectado e ligado.": [
+    "Check that the device is connected and powered on.",
+    "Compruebe que el dispositivo esté conectado y encendido.",
+    "Vérifiez que l’appareil est connecté et allumé.",
+    "Prüfen Sie, ob das Gerät angeschlossen und eingeschaltet ist."
+  ],
+  "Feche outros programas que possam estar usando o driver (DAWs, players, OBS…): muitos drivers ASIO aceitam um único aplicativo por vez.": [
+    "Close other programs that may be using the driver (DAWs, players, OBS…): many ASIO drivers accept only one application at a time.",
+    "Cierre otros programas que puedan estar usando el controlador (DAWs, reproductores, OBS…): muchos controladores ASIO aceptan una sola aplicación a la vez.",
+    "Fermez les autres programmes susceptibles d’utiliser le pilote (DAW, lecteurs, OBS…) : de nombreux pilotes ASIO n’acceptent qu’une seule application à la fois.",
+    "Schließen Sie andere Programme, die den Treiber verwenden könnten (DAWs, Player, OBS…): Viele ASIO-Treiber akzeptieren nur eine Anwendung gleichzeitig."
+  ],
+  "Nenhum driver ASIO registrado no Windows. Instale o driver ASIO x64 do seu dispositivo e clique em ↻.": [
+    "No ASIO driver registered on Windows. Install the x64 ASIO driver for your device and click ↻.",
+    "Ningún controlador ASIO registrado en Windows. Instale el controlador ASIO x64 de su dispositivo y haga clic en ↻.",
+    "Aucun pilote ASIO enregistré sous Windows. Installez le pilote ASIO x64 de votre appareil et cliquez sur ↻.",
+    "Kein ASIO-Treiber unter Windows registriert. Installieren Sie den x64-ASIO-Treiber Ihres Geräts und klicken Sie auf ↻."
+  ],
+  "Nenhuma saída ASIO ativa. Envie o Programa ou um bus A–G para um par de canais do driver.": [
+    "No active ASIO output. Send the Program or a bus A–G to a channel pair of the driver.",
+    "Ninguna salida ASIO activa. Envíe el Programa o un bus A–G a un par de canales del controlador.",
+    "Aucune sortie ASIO active. Envoyez le Programme ou un bus A–G vers une paire de canaux du pilote.",
+    "Kein aktiver ASIO-Ausgang. Senden Sie das Programm oder einen Bus A–G an ein Kanalpaar des Treibers."
+  ],
+  "Sem “Solicitar taxa de amostragem”, o CastDeck usa o relógio atual do driver e converte para 48 kHz se preciso; sem “Solicitar tamanho de bloco”, usa o buffer preferido do driver.": [
+    "Without “Request sample rate”, CastDeck uses the driver’s current clock and converts to 48 kHz if needed; without “Request block size”, it uses the driver’s preferred buffer.",
+    "Sin “Solicitar frecuencia de muestreo”, CastDeck usa el reloj actual del controlador y convierte a 48 kHz si es necesario; sin “Solicitar tamaño de bloque”, usa el búfer preferido del controlador.",
+    "Sans « Demander la fréquence d’échantillonnage », CastDeck utilise l’horloge actuelle du pilote et convertit en 48 kHz si nécessaire ; sans « Demander la taille de bloc », il utilise le tampon préféré du pilote.",
+    "Ohne „Abtastrate anfordern“ nutzt CastDeck den aktuellen Takt des Treibers und konvertiert bei Bedarf auf 48 kHz; ohne „Blockgröße anfordern“ wird der bevorzugte Puffer des Treibers verwendet."
+  ],
+  "Envia um tom de 440 Hz por 2 s nestes canais (confira no destino)": [
+    "Sends a 440 Hz tone for 2 s on these channels (check at the destination)",
+    "Envía un tono de 440 Hz durante 2 s en estos canales (compruébelo en el destino)",
+    "Envoie une tonalité de 440 Hz pendant 2 s sur ces canaux (à vérifier à destination)",
+    "Sendet 2 s lang einen 440-Hz-Ton auf diesen Kanälen (am Ziel prüfen)"
+  ],
+  "Abrir ASIO (configurações do dispositivo)": [
+    "Open ASIO (device settings)",
+    "Abrir ASIO (configuración del dispositivo)",
+    "Ouvrir ASIO (paramètres du périphérique)",
+    "ASIO öffnen (Geräteeinstellungen)"
+  ],
+  "Drivers ASIO: entradas e saídas de áudio": [
+    "ASIO drivers: audio inputs and outputs",
+    "Controladores ASIO: entradas y salidas de audio",
+    "Pilotes ASIO : entrées et sorties audio",
+    "ASIO-Treiber: Audio-Ein- und -Ausgänge"
+  ],
+  "Adicionar Fonte ASIO": [
+    "Add ASIO Source",
+    "Añadir fuente ASIO",
+    "Ajouter une source ASIO",
+    "ASIO-Quelle hinzufügen"
+  ],
+  "Canais de um driver ASIO x64 no mixer": [
+    "Channels from an x64 ASIO driver into the mixer",
+    "Canales de un controlador ASIO x64 en el mixer",
+    "Canaux d’un pilote ASIO x64 dans le mixer",
+    "Kanäle eines x64-ASIO-Treibers in den Mixer"
+  ],
+  "Fonte ASIO": [
+    "ASIO Source",
+    "Fuente ASIO",
+    "Source ASIO",
+    "ASIO-Quelle"
+  ],
+  "Entrada de um driver ASIO x64 no mixer (interface, mesa ou driver virtual).": [
+    "Input from an x64 ASIO driver into the mixer (interface, console or virtual driver).",
+    "Entrada de un controlador ASIO x64 en el mixer (interfaz, mesa o controlador virtual).",
+    "Entrée d’un pilote ASIO x64 dans le mixer (interface, console ou pilote virtuel).",
+    "Eingang eines x64-ASIO-Treibers in den Mixer (Interface, Pult oder virtueller Treiber)."
+  ],
+  "Adicionar uma fonte ASIO (driver ASIO x64 instalado)": [
+    "Add an ASIO source (installed x64 ASIO driver)",
+    "Añadir una fuente ASIO (controlador ASIO x64 instalado)",
+    "Ajouter une source ASIO (pilote ASIO x64 installé)",
+    "ASIO-Quelle hinzufügen (installierter x64-ASIO-Treiber)"
+  ],
+  "Escolha um driver ASIO instalado e os canais de entrada que entram no mixer como fonte.": [
+    "Choose an installed ASIO driver and the input channels that enter the mixer as a source.",
+    "Elija un controlador ASIO instalado y los canales de entrada que entran en el mixer como fuente.",
+    "Choisissez un pilote ASIO installé et les canaux d’entrée qui entrent dans le mixer comme source.",
+    "Wählen Sie einen installierten ASIO-Treiber und die Eingangskanäle, die als Quelle in den Mixer gelangen."
+  ],
+  "A fonte entra no mixer com fader, mute, solo, PGM e envios para os buses. Para mudar a faixa de canais, taxa ou abrir o painel do driver, use Painel → Áudio → ASIO.": [
+    "The source enters the mixer with fader, mute, solo, PGM and bus sends. To change the channel range, rate or open the driver panel, use Painel → Áudio → ASIO.",
+    "La fuente entra en el mixer con fader, mute, solo, PGM y envíos a los buses. Para cambiar el rango de canales, la frecuencia o abrir el panel del controlador, use Painel → Áudio → ASIO.",
+    "La source entre dans le mixer avec fader, mute, solo, PGM et départs vers les bus. Pour modifier la plage de canaux, la fréquence ou ouvrir le panneau du pilote, utilisez Painel → Áudio → ASIO.",
+    "Die Quelle gelangt mit Fader, Mute, Solo, PGM und Bus-Sends in den Mixer. Um Kanalbereich, Rate zu ändern oder das Treiberfenster zu öffnen, nutzen Sie Painel → Áudio → ASIO."
+  ],
+  "Abrir configurações ASIO": [
+    "Open ASIO settings",
+    "Abrir configuración ASIO",
+    "Ouvrir les paramètres ASIO",
+    "ASIO-Einstellungen öffnen"
+  ],
+  "Adicionar fonte": [
+    "Add source",
+    "Añadir fuente",
+    "Ajouter une source",
+    "Quelle hinzufügen"
+  ],
+  "O driver não respondeu.": [
+    "The driver did not respond.",
+    "El controlador no respondió.",
+    "Le pilote n’a pas répondu.",
+    "Der Treiber hat nicht geantwortet."
+  ],
+  "Sem entradas na faixa habilitada": [
+    "No inputs in the enabled range",
+    "Sin entradas en el rango habilitado",
+    "Aucune entrée dans la plage activée",
+    "Keine Eingänge im aktivierten Bereich"
+  ],
+  "Sondando o driver…": [
+    "Probing the driver…",
+    "Sondeando el controlador…",
+    "Détection du pilote…",
+    "Treiber wird abgefragt…"
+  ],
+  "As entradas deste driver estão desabilitadas em Painel → Áudio → ASIO (Habilitar entradas).": [
+    "This driver’s inputs are disabled in Painel → Áudio → ASIO (Enable inputs).",
+    "Las entradas de este controlador están deshabilitadas en Painel → Áudio → ASIO (Habilitar entradas).",
+    "Les entrées de ce pilote sont désactivées dans Painel → Áudio → ASIO (Activer les entrées).",
+    "Die Eingänge dieses Treibers sind unter Painel → Áudio → ASIO deaktiviert (Eingänge aktivieren)."
+  ],
+  "Nenhum canal de entrada dentro da faixa habilitada. Ajuste em Painel → Áudio → ASIO.": [
+    "No input channel within the enabled range. Adjust it in Painel → Áudio → ASIO.",
+    "Ningún canal de entrada dentro del rango habilitado. Ajústelo en Painel → Áudio → ASIO.",
+    "Aucun canal d’entrée dans la plage activée. Ajustez-le dans Painel → Áudio → ASIO.",
+    "Kein Eingangskanal im aktivierten Bereich. Passen Sie ihn unter Painel → Áudio → ASIO an."
+  ],
+  "Driver ASIO": [
+    "ASIO Driver",
+    "Controlador ASIO",
+    "Pilote ASIO",
+    "ASIO-Treiber"
+  ],
+  "Nenhum driver ASIO x64 instalado neste Windows.": [
+    "No x64 ASIO driver installed on this Windows PC.",
+    "Ningún controlador ASIO x64 instalado en este Windows.",
+    "Aucun pilote ASIO x64 installé sur ce Windows.",
+    "Kein x64-ASIO-Treiber unter Windows installiert."
+  ],
+  "Escolher fonte ASIO…": [
+    "Choose ASIO source…",
+    "Elegir fuente ASIO…",
+    "Choisir une source ASIO…",
+    "ASIO-Quelle wählen…"
+  ],
+  "Interface, mesa ou driver virtual por ASIO (x64).": [
+    "Interface, console or virtual driver via ASIO (x64).",
+    "Interfaz, mesa o controlador virtual por ASIO (x64).",
+    "Interface, console ou pilote virtuel via ASIO (x64).",
+    "Interface, Pult oder virtueller Treiber über ASIO (x64)."
+  ],
+  "Retorno / Fone (monitor)": [
+    "Monitor / Headphones (monitor)",
+    "Retorno / Auriculares (monitor)",
+    "Retour / Casque (monitor)",
+    "Monitoring / Kopfhörer (Monitor)"
+  ],
+  "Saída ASIO selecionada para o retorno/fone (a saída padrão do sistema fica muda enquanto ela estiver ativa).": [
+    "ASIO output selected for monitor/headphones (the system default output is muted while it is active).",
+    "Salida ASIO seleccionada para el retorno/auriculares (la salida predeterminada del sistema queda silenciada mientras está activa).",
+    "Sortie ASIO sélectionnée pour le retour/casque (la sortie par défaut du système est coupée tant qu’elle est active).",
+    "ASIO-Ausgang für Monitoring/Kopfhörer ausgewählt (die Standardausgabe des Systems ist stumm, solange er aktiv ist)."
+  ],
+  "Barramento inválido.": [
+    "Invalid bus.",
+    "Bus no válido.",
+    "Bus non valide.",
+    "Ungültiger Bus."
+  ],
+  "Escolha um driver ASIO e canais válidos.": [
+    "Choose an ASIO driver and valid channels.",
+    "Elija un controlador ASIO y canales válidos.",
+    "Choisissez un pilote ASIO et des canaux valides.",
+    "Wählen Sie einen ASIO-Treiber und gültige Kanäle."
   ]
 }

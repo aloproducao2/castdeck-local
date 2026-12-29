@@ -101,7 +101,7 @@ async function warmImages(data){
 function tabTo(id){
  setActive('#sideTabs button',b=>b.dataset.tab===id);
  all('.tabpanel').forEach(el=>el.hidden=el.id!==id);
- $('swatches').parentElement.hidden=id==='match'
+ $('swatches').parentElement.hidden=false
 }
 function initButtons(){
  let group;
@@ -116,7 +116,7 @@ function initButtons(){
  };
  all('#sideTabs button').forEach(b=>b.onclick=()=>tabTo(b.dataset.tab));
  $('eventEdit').onclick=editEvent;$('project').onclick=projectManager;
- $('png').onclick=()=>{const snap=makeCanvas(),ctx=snap.getContext('2d'),attached=attachPlane();drawScene(attached?baseInk:ctx,artKind,artCache,t,{...view,x:view.x+offset[0],y:view.y+offset[1]},2,1,0);if(attached){drawWarp(ctx,warpMatrix());applyGrass(ctx)}snap.toBlob(blob=>{if(blob)download(blob,'Flue-'+project.sport+'-'+artKind+'.png')})};
+ $('png').onclick=()=>{const snap=makeCanvas(),ctx=snap.getContext('2d'),is2d=view.renderMode==='2d',attached=!is2d&&attachPlane();drawScene(attached?baseInk:ctx,artKind,artCache,t,{...view,x:view.x+(is2d?0:offset[0]),y:view.y+(is2d?0:offset[1])},2,1,0);if(attached){drawWarp(ctx,warpMatrix());applyGrass(ctx)}snap.toBlob(blob=>{if(blob)download(blob,'Flue-'+project.sport+'-'+artKind+'.png')})};
  $('showLogo').onclick=()=>{if(!powered)$('air').click();change(vers().findIndex(a=>a[0]==='logo'))};
  for(const [key,label,min,max,suffix] of [['depth','Espessura',0,80,''],['angle','Ângulo',-65,65,'°'],['logoSize','Tamanho',45,130,'%']]){
   $('logoRanges').insertAdjacentHTML('beforeend',`<div class="range"><label for="${key}">${label}</label><input id="${key}" type="range" min="${min}" max="${max}"><output></output></div>`);
@@ -127,7 +127,11 @@ function initButtons(){
  $('bgpick').addEventListener('change',()=>setTimeout(thumbs,700));
 }
 function showTiles(){
- $('scenes').innerHTML=vers().map(([id,title],j)=>`<button class="tile" data-key="${id}" aria-label="${html(title)}"><canvas width="352" height="198"></canvas><span class="caption"><span class="num">${(j+1)%10}</span>${html(title)}</span></button>`).join('');
+ const liveIds=new Set(['live','board','versus','faceoff','round','pitchCrest','logo','lower']);
+ $('scenes').innerHTML=vers().map(([id,title],j)=>{
+  const grp=id.startsWith('custom:')?'custom':liveIds.has(id)?'live':'card';
+  return `<button class="tile" data-key="${id}" data-group="${grp}" title="${html(title)}" aria-label="${html(title)}"><canvas width="352" height="198"></canvas><span class="caption"><span class="num">${(j+1)%10}</span><span class="cap-txt">${html(title)}</span></span></button>`;
+ }).join('');
  all('.tile').forEach((el,j)=>el.onclick=()=>change(j));uiText('total',vers().length)
 }
 async function activate(p){
@@ -136,6 +140,7 @@ async function activate(p){
  for(let key of ['depth','angle','logoSize']){$(key).value=p[key];$(key).oninput()}
  for(let key of ['motion','bug'])$(key).checked=p[key];
  $('sport').value=p.sport;
+ uiText('sportSummary',catalog[p.sport]?.label||p.sport);
  if(source==='demo'){
   back=isFight()?'cage':['futebol','rugby','fut7','nfl'].includes(p.sport)?'stadium':'studio';$('back').value=back;sourceUI();setMode(mode)
  }
@@ -339,32 +344,34 @@ window.__castArCardOps=cardOps;
 function showCast(){
  const p=project,fight=isFight(),rank=isRank();
  let h='<div class="cast-top"><h2>'+(fight?'Lutadores':rank?'Competidores':'Elencos')+'</h2><button class="quiet" id="manage">'+icon('pen')+'Atletas</button></div>';
+ h+='<div class="starter-grid'+(rank?' single':'')+'">';
  for(let k of rank?[0]:[0,1]){
   const s=team(k),a=athlete(k);
-  h+=`<div class="starter"><button id="focus${k}" title="Definir destaque" aria-label="Destacar ${html(a.name)}" aria-pressed="${p.side===k}" class="avatar ${p.side===k?'chosen':''}" style="--corner:${s.color}"><canvas width="88" height="100"></canvas></button><label><span style="color:${s.color}">${html(fight?k?'CANTO AZUL':'CANTO VERMELHO':rank?'ATLETA':s.name.toUpperCase())}</span><select aria-label="Selecionar atleta ${k+1}" id="active${k}">${choice(s.list.map((a,j)=>[j,(fight?'':a.n+'  ')+a.name]),s.active)}</select></label></div>`
+  h+=`<div class="starter"><button id="focus${k}" title="Clique na foto para definir destaque" aria-label="Destacar ${html(a.name)}" aria-pressed="${p.side===k}" class="avatar ${p.side===k?'chosen':''}" style="--corner:${s.color}"><canvas width="88" height="100"></canvas></button><label><span style="color:${s.color}">${html(fight?k?'AZUL':'VERMELHO':rank?'ATLETA':s.short||s.name.toUpperCase())}</span><select aria-label="Selecionar atleta ${k+1}" id="active${k}">${choice(s.list.map((a,j)=>[j,(fight?'':a.n+' ')+a.name]),s.active)}</select></label></div>`
  }
- h+='<div class="muted">Clique na foto para definir o destaque.</div>';
+ h+='</div>';
  if(fight){
   const aligned=team(0).active===team(1).active,pairs=team(0).list.slice(0,team(1).list.length);
   h+='<label class="line">Luta do card<select id="pair">'+choice([['','Personalizada'],...pairs.map((a,j)=>[j,(j+1)+' · '+a.name+' × '+team(1).list[j].name])],aligned?team(0).active:'')+'</select></label>'
  }
- if(p.sport==='futebol')h+='<label class="line">Formação<select id="scheme">'+choice(formations.map(v=>[v,v]),p.formation)+'</select></label>';
  if(isSoccer(p.sport)){
-  const list=team(p.side).list,subs=list.map((a,j)=>[j,a.n+'  '+a.name]).filter(([j])=>j!==team(p.side).active);
+  const list=team(p.side).list,subs=list.map((a,j)=>[j,a.n+' '+a.name]).filter(([j])=>j!==team(p.side).active);
   if(!subs.some(([j])=>j===p.subIn))p.subIn=subs[0]?.[0]??0;
   if(!subs.length&&p.incident===4)p.incident=0;
   h+=`<div class="pitch-box">
-   <div class="pitch-head"><span>Escudo no gramado</span><label class="pitch-chk"><input type="checkbox" id="pitchGoals" ${p.pitchGoals!==false?'checked':''}>Gols</label></div>
    <div class="pitch-seg" role="group" aria-label="Exibir escudo de">
     <button type="button" data-pmode="both" class="${(p.pitchMode||'both')==='both'?'active':''}">Ambos</button>
     <button type="button" data-pmode="home" class="${p.pitchMode==='home'?'active':''}">${html(team(0).short)}</button>
     <button type="button" data-pmode="away" class="${p.pitchMode==='away'?'active':''}">${html(team(1).short)}</button>
    </div>
-   <button type="button" id="showPitchCrest" class="primary">Exibir escudo no gramado</button>
+   <label class="pitch-chk" title="Mostrar gols no gramado"><input type="checkbox" id="pitchGoals" ${p.pitchGoals!==false?'checked':''}>Gols</label>
+   <button type="button" id="showPitchCrest" class="primary" title="Exibir escudo no gramado">Gramado</button>
   </div>`;
-  h+='<label class="line">Lance<select id="incident">'+choice(incidents.map((v,i)=>[i,v]).filter(([i])=>i!==4||subs.length),p.incident)+'</select></label>';
+  h+=`<div class="soccer-row">`;
+  if(p.sport==='futebol')h+=`<select id="scheme" aria-label="Formação" title="Formação">${choice(formations.map(v=>[v,v]),p.formation)}</select>`;
+  h+=`<select id="incident" aria-label="Lance">${choice(incidents.map((v,i)=>[i,v]).filter(([i])=>i!==4||subs.length),p.incident)}</select>`;
+  h+=`<button id="takeLower" title="Exibir ${html(incidents[p.incident])}">▶ ${html(incidents[p.incident])}</button></div>`;
   if(p.incident===4)h+='<label class="line">Entra<select id="subIn">'+choice(subs,p.subIn)+'</select></label>';
-  h+='<button id="takeLower">Exibir '+html(incidents[p.incident])+'</button>'
  }
  $('cast').innerHTML=h;
  if($('pair'))$('pair').onchange=e=>{if(e.target.value===''){showCast();return}team(0).active=team(1).active=Number(e.target.value);showCast();invalidate()};
@@ -385,7 +392,7 @@ function showCast(){
 }
 function stopClock(){if(timerStart)tickClock();timerStart=0;saveSoon()}
 function updateClockUI(){
- uiText('matchTime',clockText(project.clock));if($('runTime')){$('runTime').innerHTML=icon(timerStart?'pause':'play');$('runTime').setAttribute('aria-label',timerStart?'Pausar cronômetro':'Iniciar cronômetro')}
+ uiText('matchTime',clockText(project.clock));if($('runTime')){$('runTime').innerHTML=icon(timerStart?'pause':'play');$('runTime').classList.toggle('is-running',!!timerStart);$('runTime').setAttribute('aria-label',timerStart?'Pausar cronômetro':'Iniciar cronômetro')}
 }
 function tickClock(){
  if(!timerStart)return;
@@ -416,7 +423,7 @@ function showControls(){
   h+=`<div class="bases">${p.bases.map((b,i)=>`<label>Base ${i+1}<input type="checkbox" class="base" ${b?'checked':''}></label>`).join('')}</div>`
  }
  for(let key of d.type==='baseball'?['balls','strikes','outs']:d.type==='gridiron'?['down','yards']:[])h+=`<div class="line">${({down:'Descida',yards:'Jardas'})[key]||cap(key)}${stepper(key,p[key],key,true)}</div>`;
- h+='<div class="endCtrl"><button id="winButton">Resultado</button><button id="resetScore" class="quiet">Zerar placar</button></div>';
+ h+='<div class="endCtrl"><button id="winButton">Resultado</button><button id="resetScore" class="quiet danger-subtle">Zerar placar</button></div>';
  $('controls').innerHTML=h;updateClockUI();
  $('runTime').onclick=()=>{if(timerStart)stopClock();else{if(p.clock===0&&p.countDown){p.clock=p.roundTime||d.seconds||60;rebuild()}timerStart=performance.now();timerBase=p.clock}updateClockUI()};
  $('rewind').onclick=()=>{stopClock();p.clock=p.countDown?p.roundTime:0;updateClockUI();invalidate()};

@@ -54,6 +54,7 @@ import { MultiRecorder } from './multirec.js';
 import { SocialScraper } from './social-scraper.js';
 import { ReplayStore } from './replay.js';
 import { CaptionService } from './caption.js';
+import { LibrasService, registerLibrasRoutes } from './libras.js';
 import { Secrets } from './secrets.js';
 import { Connections } from './connections.js';
 import { PluginManager } from './plugins.js';
@@ -863,6 +864,9 @@ async function main() {
     const pub = tunnel.url ? [{ label: 'Internet', url: `${tunnel.url}${path_}` }] : [];
     res.set('Cache-Control', 'no-store').json({ key: k, path: path_, local: `http://localhost:${HTTP_PORT}${path_}`, links: [...pub, ...lan], viewers: caption.info(id).viewers });
   });
+
+  const libras = new LibrasService({ dataDir: DATA });
+  registerLibrasRoutes({ app, api, localOnly, libras, publicDir: PUBLIC });
 
   // DSK por endereço web: páginas renderizadas num navegador sem janela, quadros PNG pelo WS /dsk
   const dsk = new DskHost({ dataDir: DATA });

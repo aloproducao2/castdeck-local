@@ -72,6 +72,7 @@ import { qrSvg } from './qr.js';
 import { toggleFull, exitFull, isFull, onFullChange } from '../fullscreen.js';
 import { createReplayEngine } from './replay-engine.js';
 import { createCaptions } from './captions.js';
+import { createLibras } from './libras.js';
 import { createIfb } from './ifb.js';
 import { createWhatsAppCalls } from './wa-call.js';
 import { createMultiRecorder } from './multirec.js';
@@ -1114,8 +1115,17 @@ async function buildStudio() {
     remote?.sync?.();
   };
   // legenda ao vivo: precisa do mixer (captionBus) e do compositor (camada no PGM); desktop apenas
+  let libras = null;
   if (S.system.platform !== 'android') {
-    captions = createCaptions({ S, comp, getMixer: () => mixer, $, esc, toast, icons, api, studioId, copyText, saveStudio, qrSvg, onAudioUi: () => tabOpen('audio') && renderAudioPanel() });
+    libras = createLibras({ S, comp, $, esc, toast, api, saveStudio });
+    libras.init();
+    captions = createCaptions({
+      S, comp, getMixer: () => mixer, $, esc, toast, icons, api, studioId, copyText, saveStudio, qrSvg,
+      onAudioUi: () => tabOpen('audio') && renderAudioPanel(),
+      onPartial: (text, meta) => libras?.feedPartial?.(text, meta),
+      onSentence: (text, meta) => libras?.feed?.(text, meta),
+      libras,
+    });
     captions.init().catch((e) => console.warn('[legenda]', e));
   }
   ifb = createIfb({ S, studioId, api, getMixer: () => mixer, toast });
@@ -2085,6 +2095,12 @@ async function buildStudio() {
       add('overlay.cc', 'gcs', 'Legenda na tela', 'mostrar/esconder legenda no PGM', () => { captions.toggleShow?.(); productionScenes?.refreshGfx?.(); }, {
         active: !!captions.isShow?.(),
         aliases: 'legenda caption cc overlay',
+      });
+    }
+    if (libras) {
+      add('overlay.libras', 'gcs', 'Libras Automática', 'ligar/desligar intérprete de Libras na tela', () => { libras.toggle?.(); productionScenes?.refreshGfx?.(); }, {
+        active: !!libras.isOn?.(),
+        aliases: 'libras acessibilidade interprete vlibras handtalk',
       });
     }
     if (castAr) {
@@ -7294,8 +7310,10 @@ function addMediaFile(file, opts = {}) {
   el.onplay = el.onpause = () => {
     if (!s.isPlaylist && !el.paused) {
       const mk = mediaMarkOf(id);
-      if (mk?.inSec > 0 && el.currentTime < mk.inSec - 0.1) safeSeek(el, mk.inSec);
-      else if (mk?.outSec > mk.inSec && el.currentTime >= mk.outSec - 0.05) safeSeek(el, mk.inSec || 0);
+      if (mk) {
+        if (mk.inSec > 0 && el.currentTime < mk.inSec - 0.1) safeSeek(el, mk.inSec);
+        else if (mk.outSec > mk.inSec && el.currentTime >= mk.outSec - 0.05) safeSeek(el, mk.inSec || 0);
+      }
     }
     renderTiles();
     if (tabOpen('media')) updateMediaRows();

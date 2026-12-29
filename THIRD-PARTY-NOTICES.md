@@ -37,6 +37,8 @@ destacados abaixo.
 | **Android** | NanoHTTPD WebSocket, JSch; JUnit/JSON (teste) | BSD-3-Clause / EPL-1.0 / Public Domain | Avisos no app/instalador |
 | **Web vendor** | MediaPipe Tasks Vision + modelos, RNNoise WASM, Longpipe SDK + pesos | Apache-2.0/BSD-3/MIT | `licenses/components/` |
 | **Modelos de fala** | Whisper ggml, Parakeet pt-BR | MIT / CC-BY-4.0 | Atribuição; ver componentes |
+| **MediaPipe / RNNoise** | MediaPipe Tasks Vision, RNNoise | Apache-2.0 / BSD-3-Clause | `licenses/components/` |
+| **VLibras (acessibilidade)** | Dicionário de sinais e player WebGL (`spbgovbr-vlibras` · MGI / LAViD-UFPB) | LGPL-3.0 | Baixado sob demanda pelo usuário para `data/libras-cache/`; [`licenses/components/VLibras.txt`](licenses/components/VLibras.txt) |
 | **Fontes** | Inter | SIL OFL 1.1 | `licenses/OFL-1.1.txt` |
 | **Marca/conteúdo** | CastDeck, logo, splash | Direitos reservados, fora da AGPL | `TRADEMARK.md` |
 

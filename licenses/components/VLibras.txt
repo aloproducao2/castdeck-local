@@ -1,0 +1,14 @@
+VLibras — Tradução Automática Português → Libras (Código Aberto)
+Licença: GNU Lesser General Public License v3.0 (LGPL-3.0)
+
+Desenvolvimento e autoria:
+- Ministério da Gestão e da Inovação em Serviços Públicos (MGI) — Secretaria de Governo Digital (SGD)
+- LAViD — Laboratório de Aplicações de Vídeo Digital, Universidade Federal da Paraíba (UFPB)
+- Em parceria com o Ministério dos Direitos Humanos e da Cidadania (MDHC) e a RNP
+
+Portal oficial: https://vlibras.gov.br
+Repositórios oficiais (Software Público Brasileiro no GitHub):
+https://github.com/spbgovbr-vlibras
+
+Integração no CastDeck Local:
+O usuário baixa os ativos do player 3D WebGL e o dicionário diretamente dos endpoints oficiais do VLibras para cache local em data/libras-cache/ (sem redistribuição de ativos proprietários no código-fonte) e utiliza o algoritmo oficial de glosa/dicionário respeitando a LGPL-3.0.

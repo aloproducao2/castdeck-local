@@ -337,6 +337,9 @@ export class Compositor {
     };
     this.activeStingers = { scene: null, replay: null, preview: null };
     this._lumaMasks = new Map();
+    this.libras = null; // intérprete virtual de Libras Automática { active, ready, sourceCanvas, pos, size, bgMode }
+    this._librasKeyCvs = null;
+    this._librasKeyAt = 0;
     this.varOverlay = null; // { on, lines, stamp } linhas/carimbo do VAR no PGM
     this.cc = null; // legenda ao vivo { show, text, partial, t, style } (objeto compartilhado com o estÃºdio)
     this.pip = null; // picture-in-picture (ex.: intÃ©rprete de Libras) { id, pos, size, aspect, border }
@@ -2026,6 +2029,7 @@ export class Compositor {
 
     // PIP (intÃ©rprete de Libras): acima de cena/GC/DSK/widgets/replay, abaixo de Cena Segura/FTB
     if (this.pip) this.drawPip();
+    if (this.libras?.active) this.drawLibras(now, tickerH);
 
     // Cena segura por cima de tudo, inclusive DSK, GC e replay; o FTB continua por cima.
     if (this.safe) this.drawSafe();
@@ -2222,7 +2226,22 @@ export class Compositor {
     const top = pos.y === 't';
     // tamanho pela faixa de interface (no 9:16 Ã© a faixa 16:9 ampliada, igual ao GC), mesmo quando fica no meio
     const fs = Math.round(this.uh() * ({ s: 0.042, m: 0.052, l: 0.066 }[st.size] || 0.052));
-    const maxW = W * (pos.x === 'c' ? 0.84 : 0.62);
+    const mx = W * 0.04;
+    let maxW = W * (pos.x === 'c' ? 0.84 : 0.62);
+    let customAnchorX = null;
+    const lbBox = this._librasBox(tickerH);
+    if (lbBox && pos.y !== 'm' && ((top && lbBox.y < H * 0.45) || (!top && lbBox.y + lbBox.h > H * 0.55))) {
+      const gap = Math.round(W * 0.02);
+      if (lbBox.x + lbBox.w / 2 >= W / 2) {
+        const rightLimit = lbBox.x - gap;
+        maxW = Math.min(maxW, Math.max(W * 0.34, rightLimit - mx));
+        customAnchorX = pos.x === 'r' ? Math.max(mx, rightLimit - maxW) : mx;
+      } else {
+        const leftLimit = lbBox.x + lbBox.w + gap;
+        maxW = Math.min(maxW, Math.max(W * 0.34, (W - mx) - leftLimit));
+        customAnchorX = pos.x === 'r' ? W - mx - maxW : leftLimit;
+      }
+    }
     const maxLines = Math.max(1, Math.min(3, st.lines || 2));
     const upper = !!st.upper;
     const anim = st.anim || 'none';
@@ -2284,10 +2303,9 @@ export class Compositor {
       if (bz && !bz.top) bottom = Math.min(bottom, bz.y0 - ty - m * 0.4);
       y = bottom - blockH;
     }
-    const mx = W * 0.04;
     // Caixa de legenda com âncora fixa: o texto cresce sempre para a direita, sem recentralizar
     // cada linha. No estilo fechado (closed caption), a primeira palavra não pode "andar" a cada parcial.
-    const anchorX = pos.x === 'l' ? mx : pos.x === 'r' ? W - mx - maxW : (W - maxW) / 2;
+    const anchorX = customAnchorX !== null ? customAnchorX : (pos.x === 'l' ? mx : pos.x === 'r' ? W - mx - maxW : (W - maxW) / 2);
     const bgc = hexToRgb(/^#[0-9a-f]{6}$/i.test(st.bgColor || '') ? st.bgColor : '#000000');
     const bgA = st.bg ?? 0.72;
     const r = Math.round(fs * 0.18);
@@ -3100,6 +3118,157 @@ export class Compositor {
     ctx.restore();
   }
 
+  _librasBox(tickerH = 0) {
+    const lb = this.libras;
+    const src = lb?.sourceCanvas;
+    if (!lb?.active || !lb.ready || !src || !(src.width > 0) || !(src.height > 0)) return null;
+    if (this.vertical && lb.showVertical === false) return null;
+    const { W, H } = this;
+    const clampPct = (v, min, max, d) => {
+      const n = Number(v);
+      return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : d;
+    };
+    const pct = this.vertical ? clampPct(lb.sizeV, 14, 60, 32) : clampPct(lb.size, 12, 48, 24);
+    const px = this.vertical ? clampPct(lb.posVX, -25, 125, 100) : clampPct(lb.posX, -25, 125, lb.pos?.endsWith('l') ? 0 : 100);
+    const py = this.vertical ? clampPct(lb.posVY, -25, 125, 92) : clampPct(lb.posY, -25, 125, lb.pos?.startsWith('t') ? 0 : 100);
+    let w = Math.round(W * (pct / 100));
+    let h = Math.round(w * (4 / 3));
+    const safeBot = py >= 65 && py <= 100 ? tickerH : 0;
+    const maxH = Math.max(90, H - safeBot);
+    if (h > maxH) {
+      h = maxH;
+      w = Math.round(h * 0.75);
+    }
+    // Permite ir de -25% a 125% para encostar ou passar levemente da borda (útil no recorte sem fundo)
+    const x = Math.round((W - w) * (px / 100));
+    const y = Math.round((H - safeBot - h) * (py / 100));
+    const r = Math.round(Math.min(w, h) * 0.075);
+    return { lb, src, x, y, w, h, r, m: 0 };
+  }
+
+  drawLibras(now, tickerH = 0) {
+    const box = this._librasBox(tickerH);
+    if (!box) return;
+    const { lb, src, x, y, w, h, r } = box;
+    const { ctx, W, H } = this;
+
+    ctx.save();
+    // Compartilha o mesmo canvas recortado entre PGM, Vertical 9:16 e Prévia para não duplicar CPU.
+    if (!lb._keyCvs) {
+      lb._keyCvs = document.createElement('canvas');
+      lb._keyCvs.width = 210;
+      lb._keyCvs.height = 280;
+    }
+    const kc = (this._librasKeyCvs = lb._keyCvs);
+    if (!lb._keyAt || now - lb._keyAt >= 40) {
+      lb._keyAt = now;
+      try {
+        const kw = kc.width, kh = kc.height;
+        const kctx = kc.getContext('2d', { willReadFrequently: true });
+        kctx.clearRect(0, 0, kw, kh);
+        kctx.drawImage(src, 0, 0, kw, kh);
+        const img = kctx.getImageData(0, 0, kw, kh);
+        const d = img.data;
+        // Amostra inset de 4px (evita eventual 1px escuro de borda WebGL) nos cantos superiores
+        const sample = (sx, sy) => { const p = (sy * kw + sx) * 4; return [d[p], d[p + 1], d[p + 2], d[p + 3]]; };
+        const sL = sample(4, 4), sR = sample(kw - 5, 4);
+        const bg = (sL[0] + sL[1] + sL[2]) >= (sR[0] + sR[1] + sR[2]) ? sL : sR;
+        const [r0, g0, b0, a0] = bg;
+        if (a0 > 20) {
+          const total = kw * kh;
+          if (!this._librasVis || this._librasVis.length !== total) {
+            this._librasVis = new Uint8Array(total);
+            this._librasQ = new Int32Array(total);
+          }
+          const vis = this._librasVis;
+          const q = this._librasQ;
+          vis.fill(0);
+          let head = 0, tail = 0;
+          const push = (idx) => {
+            if (vis[idx]) return;
+            const p = idx * 4;
+            const dist = Math.abs(d[p] - r0) + Math.abs(d[p + 1] - g0) + Math.abs(d[p + 2] - b0);
+            if (dist <= 115) {
+              vis[idx] = 1;
+              q[tail++] = idx;
+            }
+          };
+          for (let gx = 0; gx < kw; gx++) { push(gx); push(4 * kw + gx); push((kh - 1) * kw + gx); push((kh - 5) * kw + gx); }
+          for (let gy = 1; gy < kh - 1; gy++) { push(gy * kw); push(gy * kw + 4); push(gy * kw + (kw - 1)); push(gy * kw + (kw - 5)); }
+          while (head < tail) {
+            const cur = q[head++];
+            const p = cur * 4;
+            const dist = Math.abs(d[p] - r0) + Math.abs(d[p + 1] - g0) + Math.abs(d[p + 2] - b0);
+            if (dist < 76) {
+              d[p] = 0;
+              d[p + 1] = 0;
+              d[p + 2] = 0;
+              d[p + 3] = 0;
+            } else {
+              d[p + 3] = Math.round(((dist - 76) / 39) * d[p + 3]);
+            }
+            const cx = cur % kw, cy = (cur - cx) / kw;
+            if (cx > 0) push(cur - 1);
+            if (cx + 1 < kw) push(cur + 1);
+            if (cy > 0) push(cur - kw);
+            if (cy + 1 < kh) push(cur + kw);
+          }
+          kctx.putImageData(img, 0, 0);
+        } else {
+          // Unity WebGL limpa com alpha=0, mas pode deixar RGB branco residual: limpa RGB onde A~0
+          for (let p = 0; p < d.length; p += 4) {
+            if (d[p + 3] < 8) {
+              d[p] = 0;
+              d[p + 1] = 0;
+              d[p + 2] = 0;
+              d[p + 3] = 0;
+            }
+          }
+          kctx.putImageData(img, 0, 0);
+        }
+      } catch { }
+    }
+
+    if (lb.bgMode === 'chroma') {
+      ctx.shadowColor = 'rgba(0,0,0,0.45)';
+      ctx.shadowBlur = Math.max(6, Math.round(W * 0.008));
+      ctx.drawImage(kc, x, y, w, h);
+    } else {
+      // Janela Acessível (moldura ABNT com fundo sólido sutil e etiqueta LIBRAS)
+      ctx.shadowColor = 'rgba(0,0,0,0.48)';
+      ctx.shadowBlur = Math.max(8, Math.round(W * 0.01));
+      ctx.shadowOffsetY = Math.round(H * 0.006);
+      roundRectPath(ctx, x, y, w, h, r);
+      ctx.fillStyle = lb.bgColor || '#0e172b';
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.shadowOffsetY = 0;
+      ctx.save();
+      roundRectPath(ctx, x, y, w, h, r);
+      ctx.clip();
+      const grad = ctx.createRadialGradient(x + w * 0.5, y + h * 0.38, w * 0.08, x + w * 0.5, y + h * 0.45, h * 0.72);
+      grad.addColorStop(0, 'rgba(56,189,248,0.16)');
+      grad.addColorStop(1, 'rgba(9,13,24,0.0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(x, y, w, h);
+      ctx.drawImage(kc, x, y, w, h);
+      const tagH = Math.max(18, Math.round(h * 0.085));
+      ctx.fillStyle = 'rgba(9,13,24,0.86)';
+      ctx.fillRect(x, y + h - tagH, w, tagH);
+      ctx.fillStyle = '#7dd3fc';
+      ctx.font = `800 ${Math.max(10, Math.round(tagH * 0.56))}px Inter, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('LIBRAS', x + w / 2, y + h - tagH / 2);
+      ctx.restore();
+      roundRectPath(ctx, x + 1, y + 1, w - 2, h - 2, Math.max(2, r - 1));
+      ctx.strokeStyle = 'rgba(56,189,248,0.65)';
+      ctx.lineWidth = Math.max(1.5, Math.round(H * 0.003));
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   drawBanner(color, now, tickerH, lift = 0) {
     drawBannerFx(this, color, now, tickerH, lift);
   }
@@ -3281,6 +3450,7 @@ export class VerticalView {
     v.dsk = m.dsk; // DSKs marcados "tambÃ©m no vertical" (com posiÃ§Ã£o/corte prÃ³prios, ver dsk.js)
     v.cc = m.cc; // legenda ao vivo: mesma camada no retorno, no vertical e na prÃ©via
     v.pip = m.pip; // PIP (Libras) tambÃ©m na saÃ­da vertical, com o mesmo canto/config
+    v.libras = m.libras; // Libras Automática (3D) também no 9:16 com posição/tamanho próprios
     v.stage = m.stage;
     // vÃ­deos disparados no Pad tambÃ©m vÃ£o para o vertical (salvo itens marcados para nÃ£o ir)
     if (this._padMain !== m.getPadOverlays) {
@@ -3382,6 +3552,7 @@ export class PreviewView {
     v.stage = scene.stage || m.stage;
     v.dsk = m.dsk; // como no ATEM: DSK no ar aparece tambÃ©m na prÃ©via
     v.cc = m.cc; // legenda ao vivo: mesma camada no retorno, no vertical e na prÃ©via
+    v.libras = m.libras; // Libras Automática visível também no monitor de prévia
     if (m.ticker) {
       if (!this._tickerObj) this._tickerObj = {};
       Object.assign(this._tickerObj, m.ticker);

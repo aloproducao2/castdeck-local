@@ -5,15 +5,55 @@ const sampler=makeCanvas(TRACK_W,TRACK_H).getContext('2d',{willReadFrequently:tr
 const frustum=[0,0,1280,720],bounds=Motion.boxCorners(frustum);
 const baseArt=makeCanvas(),baseInk=baseArt.getContext('2d');
 let tracker=null,planeData=null,region=[0,0,TRACK_W,TRACK_H],task='',dragFrom=null,dragTo=null,points4=[],mount=Motion.I(),mounted=false;
-let relock=false,holdPose=false,lossSince=0,lastHUD=0,pose2D=Motion.I(),planePhase=0;
+let relock=false,holdPose=false,lossSince=0,lastHUD=0,pose2D=Motion.I(),targetPose2D=Motion.I(),lastPoseLerpAt=0,planePhase=0;
+// Reuso de buffer e controle adaptativo de CPU: impede o tracking de derrubar o FPS do Cast AR para 13-22 fps!
+const grayBuf=new Uint8Array(TRACK_W*TRACK_H);
+let lastTrackAt=0,lastTrackMs=0,lastTrackSrc=null,lastTrackVidTime=-1,guidesCleared=false;
+// Interpolação contínua 60fps+ em espaço de cantos: acompanha suavemente a pose já filtrada pelo One-Euro
+// sem distorcer m[6]/m[7] nem provocar duplo overshoot entre frames do tracker.
+const _lerpCorners=Motion.boxCorners([0,0,1280,720]);
+function stepPoseSmooth(now){
+ if(mode!=='plane'||holdPose||!tracker?.key){lastPoseLerpAt=now;return}
+ const dt=lastPoseLerpAt?Math.min(48,Math.max(4,now-lastPoseLerpAt)):16;
+ lastPoseLerpAt=now;
+ const sm=Math.max(0,Math.min(0.95,(+$('damping').value||58)/100));
+ const tau=sm<=0.02?6:(10+sm*26);
+ const k=1-Math.exp(-dt/tau);
+ let moved=false;
+ const nextC=_lerpCorners.map(([x,y])=>{
+  const a=Motion.map(pose2D,x,y),b=Motion.map(targetPose2D,x,y);
+  const dx=b[0]-a[0],dy=b[1]-a[1];
+  if(Math.hypot(dx,dy)>0.04)moved=true;
+  return [a[0]+dx*k,a[1]+dy*k];
+ });
+ if(moved){
+  const h=Motion.homography(_lerpCorners.map((q,i)=>[q[0],q[1],nextC[i][0],nextC[i][1]]));
+  if(h&&h.every(Number.isFinite)){pose2D=h;paintGuides()}
+ }
+}
 const fov=(m,x,y)=>Motion.map(m,x,y);
 const pins=()=>bounds.map(q=>Motion.map(Motion.mul(pose2D,mount),...q));
+function syncTurfVisibility(){
+ const lbl=$('turfLabel')||$('turf')?.closest('label');
+ if(lbl)lbl.hidden=typeof artKind==='undefined'||artKind!=='logo';
+ if($('turfCtl'))$('turfCtl').hidden=!$('turf')?.checked||typeof artKind==='undefined'||artKind!=='logo';
+}
 function clearPlane(){
- tracker=null;planeData=null;region=[0,0,TRACK_W,TRACK_H];task='';dragFrom=dragTo=null;points4=[];relock=false;holdPose=false;lossSince=0;pose2D=Motion.I();mount=Motion.I();mounted=false;lastHUD=0;
- pen.clearRect(0,0,1280,720);$('planeTools').hidden=false;
+ tracker=null;planeData=null;region=[0,0,TRACK_W,TRACK_H];task='';dragFrom=dragTo=null;points4=[];relock=false;holdPose=false;lossSince=0;pose2D=Motion.I();targetPose2D=Motion.I();lastPoseLerpAt=0;mount=Motion.I();mounted=false;lastHUD=0;
+ pen.clearRect(0,0,1280,720);$('planeTools').hidden=mode!=='plane';syncTurfVisibility();
  $('freezePose').textContent='Congelar';$('freezePose').disabled=mode!=='plane';
- $('planeReadout').textContent=mode==='plane'?'Aguardando referência':'Clique em Fixar quadro para ativar';$('confidence').style.width='0%';
+ const ro=$('planeReadout');if(ro){ro.textContent=mode==='plane'?'Aguardando referência':'Pronto';ro.title=mode==='plane'?'Aguardando referência':'Clique em Fixar quadro para ativar'}
+ $('confidence').style.width='0%';
  if(mode==='plane'){relock=true;pointFade=0;planePhase=t;status('Analisando');$('hint').hidden=true}
+}
+if($('cd-td-more')){
+ $('cd-td-more').onclick=()=>{
+  const dock=document.querySelector('.tracking-dock');
+  if(!dock)return;
+  const open=dock.classList.toggle('is-collapsed')===false;
+  $('cd-td-more').setAttribute('aria-expanded',String(open));
+  $('cd-td-more').textContent=open?'Ajustes ▴':'Ajustes ▾';
+ };
 }
 function promptTrack(message=''){
  $('hint').textContent=message;$('hint').hidden=!message
@@ -29,7 +69,7 @@ function selection(action){
  if(action&&out.getBoundingClientRect().top<0)$('stage').scrollIntoView({block:'center',behavior:'instant'})
 }
 function lockRegion(box){
- selection('');region=box;mount=Motion.I();mounted=false;pose2D=Motion.I();
+ selection('');region=box;mount=Motion.I();mounted=false;pose2D=Motion.I();targetPose2D=Motion.I();lastPoseLerpAt=0;
  relock=true;holdPose=false;lossSince=0;pointFade=0;lastHUD=0;$('freezePose').textContent='Congelar';status('Analisando')
 }
 function pointer(e){
@@ -68,14 +108,19 @@ $('stopPick').onclick=()=>selection('');
 $('allPlane').onclick=()=>{if(mode!=='plane')setMode('plane');lockRegion([0,0,TRACK_W,TRACK_H])};
 $('unpin').onclick=()=>{mount=Motion.I();mounted=false;selection('')};
 $('freezePose').onclick=()=>{
- holdPose=!holdPose;$('freezePose').textContent=holdPose?'Retomar':'Congelar';
+ holdPose=!holdPose;$('freezePose').textContent=holdPose?'Retomar':'Congelar';$('freezePose').classList.toggle('frozen',holdPose);
  if(holdPose){status('Congelado');promptTrack();paintGuides()}else{lossSince=0;lastHUD=0;status('Analisando')}
 };
 $('viz').onchange=paintGuides;
 $('damping').oninput=e=>{updateSlider(e.target);$('dampingValue').textContent=e.target.value+'%'};
 $('damping').oninput({target:$('damping')});
 function paintGuides(){
- pen.clearRect(0,0,1280,720);if(mode!=='plane')return;
+ if(mode!=='plane'||(!attachPlane()&&!task&&!dragFrom)){
+  if(!guidesCleared){pen.clearRect(0,0,1280,720);guidesCleared=true}
+  return;
+ }
+ guidesCleared=false;
+ pen.clearRect(0,0,1280,720);
  const lime=tracker?.lost?'#ff6b76':'#00d1ff';
  const stroke=(points,color,closed=true)=>{
   pen.beginPath();for(const pt of points)pen.lineTo(...pt);if(closed)pen.closePath();
@@ -96,7 +141,7 @@ function paintGuides(){
 }
 const turfCanvas=makeCanvas(TRACK_W,TRACK_H),turfCtx=turfCanvas.getContext('2d');
 const grassCut=turfCtx.createImageData(TRACK_W,TRACK_H);
-const grassMode=()=>mode==='plane'&&artKind==='logo'&&$('turf').checked;
+const grassMode=()=>view?.renderMode!=='2d'&&mode==='plane'&&artKind==='logo'&&$('turf').checked;
 $('turf').onchange=e=>{$('turfCtl').hidden=!e.target.checked;if(e.target.checked&&artKind!=='logo')toast('Escolha Logo 3D para visualizar o recorte do gramado.')};
 $('grassLevel').oninput=e=>{updateSlider(e.target);$('grassValue').textContent=e.target.value};
 $('grassLevel').oninput({target:$('grassLevel')});
@@ -114,10 +159,30 @@ function applyGrass(c){
 }
 function planeTick(now,base){
  if((holdPose&&!grassMode())||(!relock&&!tracker?.key))return;
+ // Se o grafismo atual está em modo HUD fixo (não usa a matriz de perspectiva) e o usuário
+ // não está desenhando área/4 cantos, não queima 30-70ms de CPU por quadro à toa!
+ if(!relock&&!attachPlane()&&!grassMode()&&!task){
+  paintGuides();
+  if(!lastHUD||now-lastHUD>500){
+   lastHUD=now;
+   $('planeReadout').textContent='HUD fixo · tracking em espera (0 ms)';
+  }
+  return;
+ }
+ // Throttling adaptativo: no máx. ~30 Hz; se a CPU estiver pesada, espaça para manter a saída fluida em 50-60 fps.
+ if(!relock&&!grassMode()){
+  const minGap=Math.min(120,Math.max(33,lastTrackMs*1.6));
+  if(now-lastTrackAt<minGap)return;
+  const vt=(base instanceof HTMLVideoElement)?base.currentTime:-1;
+  if(vt>=0&&base===lastTrackSrc&&Math.abs(vt-lastTrackVidTime)<0.004)return;
+  lastTrackSrc=base;lastTrackVidTime=vt;
+ }
+ lastTrackAt=now;
  const start=performance.now();
  sampler.drawImage(base,0,0,TRACK_W,TRACK_H);
- const rgba=sampler.getImageData(0,0,TRACK_W,TRACK_H).data,gray=new Uint8Array(TRACK_W*TRACK_H);
+ const rgba=sampler.getImageData(0,0,TRACK_W,TRACK_H).data;
  if(grassMode())grassKey(rgba);if(holdPose)return;
+ const gray=grayBuf;
  for(let i=0,j=0;i<gray.length;i++,j+=4)gray[i]=(rgba[j]*77+rgba[j+1]*150+rgba[j+2]*29)>>8;
 
  let match;
@@ -130,8 +195,12 @@ function planeTick(now,base){
   match=tracker.update(gray)
  }else return;
  const ms=performance.now()-start;
+ lastTrackMs=lastTrackMs?lastTrackMs*0.65+ms*0.35:ms;
  if(match){
-  planeData=match;pose2D=Motion.resized(match.m,TRACK_SCALE);
+  planeData=match;
+  const nextM=Motion.resized(match.m,TRACK_SCALE);
+  if(match.recovered||match.method==='lock'){pose2D=nextM;targetPose2D=[...nextM]}
+  else{targetPose2D=nextM}
   if(lossSince&&!task)promptTrack();lossSince=0;pointFade=Math.min(1,pointFade+.28);
   if(!task)promptTrack();
   status(match.confidence<.55?'Instável':'Rastreando',match.confidence<.55);
@@ -144,13 +213,19 @@ function planeTick(now,base){
  if(!lastHUD||now-lastHUD>130){
   lastHUD=now;const pc=match?Math.round(match.confidence*100):0;
   $('confidence').style.width=pc+'%';$('confidence').style.background=pc<55?'#ffb66e':'var(--lime)';
-  $('planeReadout').textContent=match?
-   pc+'% · '+match.pts.length+'/'+match.total+' pts · '+(match.method||'v3')+' · '+ms.toFixed(1)+' ms · '+(match.zoom*100).toFixed(0)+'% · '+match.angle.toFixed(1)+'° · RMS '+(match.rms*TRACK_SCALE).toFixed(1)+' px':
-   'Sem consenso · '+ms.toFixed(1)+' ms · '+(pointFade===0?'Arte ocultada':'Última posição válida')
+  const ro=$('planeReadout');
+  if(ro){
+   ro.textContent=match?pc+'% · '+(match.confidence<.55?'Instável':'Estável'):'Sem consenso';
+   ro.title=match?
+    pc+'% · '+match.pts.length+'/'+match.total+' pts · '+(match.method||'v3')+' · '+ms.toFixed(1)+' ms · '+(match.zoom*100).toFixed(0)+'% · '+match.angle.toFixed(1)+'° · RMS '+(match.rms*TRACK_SCALE).toFixed(1)+' px':
+    'Sem consenso · '+ms.toFixed(1)+' ms · '+(pointFade===0?'Arte ocultada':'Última posição válida');
+  }
  }
  paintGuides()
 }
 function attachPlane(){
+ // No modo 2D o grafismo não segue o tracking (fica reto, sem inclinação/perspectiva)
+ if(view?.renderMode==='2d')return false;
  return mode==='plane'&&(!$('keepHUD').checked||!['live','lower'].includes(artKind))
 }
 // Project the exact RGBA plane with a GPU inverse warp. Affine poses go directly through Canvas 2D.

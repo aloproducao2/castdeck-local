@@ -17,59 +17,75 @@
   <button type="button" id="cd-nav-sponsors">Patrocínio</button>
 </nav>
 <div class="spacer"></div>
-<button id="project" aria-label="Projeto"><i data-i="folder"></i><span class="wide">Projeto</span></button><button id="guide" class="quiet" title="Guia rápido" aria-label="Guia rápido"><i data-i="help"></i></button>
-<button id="clean" aria-label="Saída limpa"><i data-i="monitor"></i><span>Saída limpa</span></button>
-<button class="primary" id="rtc"><i data-i="radio"></i>WebRTC Alpha</button>
+<details class="cd-hdr-menu" id="cd-menu-outputs">
+  <summary aria-label="Saídas de vídeo"><span>Saídas</span><span class="cd-caret">▾</span></summary>
+  <div class="cd-hdr-pop" id="cd-menu-outputs-body">
+    <button id="clean" aria-label="Saída limpa"><i data-i="monitor"></i><span>Saída limpa</span></button>
+    <button id="rtc"><i data-i="radio"></i><span>WebRTC Alpha</span></button>
+  </div>
+</details>
+<details class="cd-hdr-menu" id="cd-menu-more">
+  <summary aria-label="Mais opções"><span>Mais</span><span class="cd-caret">▾</span></summary>
+  <div class="cd-hdr-pop" id="cd-menu-more-body">
+    <button id="project" aria-label="Projeto"><i data-i="folder"></i><span>Projeto</span></button>
+    <button id="guide" title="Guia rápido" aria-label="Guia rápido"><i data-i="help"></i><span>Guia rápido</span></button>
+  </div>
+</details>
 </div></header>
 <main class="wrap">
 <div class="left">
 <section class="panel monitor">
 <div class="toolbar"><span class="pgm"><i></i>PROGRAMA</span><span class="separator"></span><span id="sourceLabel">Arena virtual</span><span id="sceneLabel"></span>
-<div class="spacer"></div><span class="spec" id="resolution">1280 × 720</span><span class="spec" id="fps">— FPS</span><button id="fullscreen" class="icon" title="Tela cheia" aria-label="Tela cheia"><i data-i="full"></i></button></div>
+<div class="spacer"></div><span class="spec" id="resolution">1280 × 720</span><span class="spec" id="fps">— FPS</span><button id="png" class="icon" title="Salvar captura PNG" aria-label="Salvar captura PNG"><i data-i="download"></i></button><button id="fullscreen" class="icon" title="Tela cheia" aria-label="Tela cheia"><i data-i="full"></i></button></div>
 <div class="stage" id="stage"><canvas width="1280" height="720" id="out" aria-label="Composição 3D ao vivo"></canvas><canvas width="1280" height="720" id="scope" aria-hidden="true"></canvas><span id="marker" hidden></span><span id="hint" hidden></span><div id="loading">Preparando o estúdio…</div></div>
-<div class="transport"><button class="icon" id="pause" title="Pausar animação" aria-label="Pausar animação"><i data-i="pause"></i></button><span id="clock">00:00:00</span><span class="separator"></span><button id="replay" class="quiet"><i data-i="repeat"></i><span class="wide">Repetir entrada</span></button><div class="spacer"></div>
+<div class="transport"><button class="icon" id="pause" title="Pausar animação" aria-label="Pausar animação"><i data-i="pause"></i></button><span id="clock">00:00:00</span><span class="separator"></span><button id="replay" class="quiet"><i data-i="repeat"></i><span class="wide">Repetir entrada</span></button><button id="editCanvas" class="quiet" title="Arraste na tela para posicionar · Shift+arrastar inclina/gira · Roda escala">Editar na tela</button><div class="spacer"></div>
 <button type="button" id="vs-snap" class="quiet vs-quick-btn vs-only" title="Salvar captura PNG do programa"><i data-i="cam"></i></button>
 <button type="button" id="vs-quick-cam" class="primary vs-quick-btn vs-only" title="Ligar webcam no cenário virtual"><i data-i="video"></i><span>Usar câmera</span></button>
 <button id="air"><i data-i="eye"></i><span>Ocultar grafismo</span><kbd>Espaço</kbd></button></div>
 </section>
-<section class="panel tracking-dock" aria-label="Controles de tracking">
+<section class="panel tracking-dock is-collapsed" aria-label="Controles de tracking">
 <div class="td-top">
-<h2 class="td-title"><i data-i="track"></i>Tracking <span id="status" class="chip">Simulado</span></h2>
+<h2 class="td-title"><i data-i="track"></i>Tracking <span id="status" class="chip">Fixo</span></h2>
 <div id="modes" class="tabs td-modes"><button data-mode="fixed" class="active">Fixo</button><button data-mode="plane">Área</button><button data-mode="point">Ponto</button><button data-mode="auto">Órbita</button></div>
 <div class="td-acts">
-<button id="editCanvas" class="quiet" title="Arraste na tela para posicionar · Shift+arrastar inclina/gira · Roda escala">Editar na tela</button>
 <button id="allPlane" class="primary">Fixar quadro</button>
-<button id="box">Marcar área</button>
-<button id="quad">4 cantos</button>
-<button id="unpin" class="quiet">Desfazer</button>
 <button id="freezePose" class="quiet" disabled>Congelar</button>
 <button id="stopPick" class="quiet" hidden>Cancelar</button>
+<div class="td-conf-mini" title="Confiança do tracking"><div class="meter"><div id="confidence"></div></div><span id="planeReadout">Pronto</span></div>
+<button type="button" id="cd-td-more" class="quiet" aria-expanded="false" aria-controls="td-drawer">Ajustes ▾</button>
 </div>
 </div>
-<div id="planeTools">
+<div id="td-drawer" class="td-drawer">
+<div class="td-subacts">
+<button id="box">Marcar área</button>
+<button id="quad">4 cantos</button>
+<button id="unpin" class="quiet">Limpar cantos</button>
+</div>
+<div id="planeTools" hidden>
 <div class="td-grid">
-<div class="planeMeter"><div class="line"><strong>Confiança</strong><span id="planeReadout">Clique em Fixar quadro para ativar</span></div><div class="meter"><div id="confidence"></div></div></div>
-<div class="td-ctl"><div class="range"><label for="damping">Suavização</label><input id="damping" type="range" min="0" max="92" value="32"><output id="dampingValue">32%</output></div></div>
+<div class="td-ctl"><div class="range"><label for="damping">Suavização</label><input id="damping" type="range" min="0" max="92" value="58"><output id="dampingValue">58%</output></div></div>
 <div class="td-checks">
 <label class="line"><input id="persp" type="checkbox" checked>Perspectiva</label>
 <label class="line"><input id="viz" type="checkbox" checked>Pontos</label>
 <label class="line"><input id="keepHUD" type="checkbox" checked>HUD fixo</label>
-<label class="line"><input id="turf" type="checkbox">Só gramado</label>
+<label class="line" id="turfLabel"><input id="turf" type="checkbox">Só gramado</label>
 <label class="line"><input id="safeHide" type="checkbox" checked>Ocultar perda</label>
 </div>
 </div>
 <div id="turfCtl" hidden><div class="range"><label for="grassLevel">Verde</label><input id="grassLevel" type="range" min="1" max="80" value="14"><output id="grassValue">14</output></div>
 <p class="small">Use Logo 3D e marque 4 cantos no piso. A máscara por cor preserva objetos de outras cores. Camisas verdes também recebem a arte.</p></div>
 </div>
-<p class="small td-help" id="trackhelp">A câmera virtual se move em torno do grafismo.</p>
+<p class="small td-help" id="trackhelp">O grafismo fica na posição definida pelos controles.</p>
+<div id="cd-keys-slot"></div>
+</div>
 </section>
-<div class="scene-head"><h2><i data-i="layers"></i>Templates</h2><span id="total"></span><div class="spacer"></div><button id="png" class="quiet"><i data-i="download"></i>Salvar PNG</button></div>
-<nav id="scenes" aria-label="Cenas"></nav>
+<div class="scene-head"><h2><i data-i="layers"></i>Cenas AR</h2><span id="total"></span><div class="spacer"></div></div>
+<nav id="scenes" aria-label="Cenas AR"></nav>
 </div>
 <aside class="panel">
-<div class="sportsTop"><div class="line"><label for="sport">Modalidade</label><span id="saved">Local</span></div><select id="sport"></select></div>
 <div id="sideTabs" class="tabs"><button class="active" data-tab="match">Operação</button><button data-tab="brands">Marcas</button><button data-tab="video">Vídeo e 3D</button></div>
 <div class="tabpanel" id="match">
+<details class="setup-top"><summary><span class="st-label">Modalidade:</span> <b id="sportSummary">Futebol</b><span class="spacer"></span><span id="saved">Local</span></summary><div class="sportsTop"><select id="sport" aria-label="Modalidade"></select></div></details>
 <section id="cardsBar" class="cards-bar"></section>
 <section id="controls"></section>
 <section id="cast"></section>
@@ -100,5 +116,5 @@
 </aside></main>
 <dialog id="modal"><div class="dialogtop"><h2 id="dialogtitle"></h2><span class="spacer"></span><button id="close" class="icon" aria-label="Fechar"><i data-i="close"></i></button></div><div id="body"></div></dialog>
 <div id="toast" role="status" hidden></div>
-<script src="sports.js"></script><script src="tracking.js"></script><script src="graphics.js"></script><script src="alpha.js"></script><script src="templates.js"></script><script src="planar.js"></script><script src="app.js"></script><script src="plane-ui.js"></script><script src="operator.js"></script><script src="context-menu.js"></script><script src="sponsor-wheel.js"></script><script src="designer.js"></script><script src="templates-lib.js"></script><script src="virtual-set.js"></script><script src="castdeck-bridge.js"></script>
+<script src="sports.js"></script><script src="tracking.js"></script><script src="graphics.js"></script><script src="alpha.js"></script><script src="templates.js"></script><script src="planar.js"></script><script src="app.js"></script><script src="plane-ui.js"></script><script src="operator.js"></script><script src="context-menu.js"></script><script src="sponsor-wheel.js"></script><script src="designer.js"></script><script src="templates-lib.js"></script><script src="smart-panel.js"></script><script src="sports-fx.js"></script><script src="virtual-set.js"></script><script src="castdeck-bridge.js"></script>
 </body></html>

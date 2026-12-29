@@ -85,7 +85,7 @@ Sin login, sin tarjeta y sin mensualidad. FFmpeg y cloudflared vienen incluidos 
 | GC de telediario y banners | Buses A–G y monitorización | 16:9 y 9:16 al mismo tiempo |
 | Replay & VAR con IN/OUT | Música, medios y jingles | Replay, stinger y cámara lenta |
 | Overlays y galería de imágenes | Talkback e invitados | Control remoto desde el móvil |
-| Subtítulos en vivo (Whisper/Parakeet) | Audio inteligente (personas primero) | Android como cámara/control |
+| Subtítulos en vivo y Libras 3D (Whisper/Parakeet + VLibras) | Audio inteligente (personas primero) | Android como cámara/control |
 
 ## Comparación honesta
 
@@ -146,6 +146,23 @@ actualizaciones; no envía el contenido del directo a CastDeck. Lee [`SECURITY.m
 CastDeck es gratuito e independiente. Si te ayuda en tu producción, puedes apoyar el proyecto en
 [Apoia.se](https://apoia.se/casdecklocal) — ayuda a cubrir servidores, dispositivos y tiempo de desarrollo.
 
+## Accesibilidad y Libras (VLibras)
+
+CastDeck incluye **Libras Automática** — traducción en tiempo real de voz y subtítulos en portugués a Lengua de Señas Brasileña (Libras) mediante intérpretes 3D (**Ícaro, Hosana y Guga**) en Programa 16:9 y Vertical 9:16 con recorte transparente.
+
+Esta función se apoya en el proyecto abierto [**VLibras**](https://vlibras.gov.br) (**LGPL-3.0**):
+- Repositorios oficiales en GitHub: [**github.com/spbgovbr-vlibras**](https://github.com/spbgovbr-vlibras)
+- Agradecimiento especial a los creadores y mantenedores de VLibras: **LAViD (UFPB)**, **Secretaria de Governo Digital / MGI**, **MDHC** y **RNP** por hacer accesible la lengua de señas en software libre.
+
+## Agradecimientos y tecnologías utilizadas
+
+CastDeck Local es posible gracias a una gran comunidad open-source. Gracias a todos los creadores y mantenedores de las herramientas, bibliotecas y modelos utilizados en el estudio:
+
+- **Accesibilidad:** [**VLibras**](https://github.com/spbgovbr-vlibras) (MGI / LAViD-UFPB, LGPL-3.0)
+- **Multimedia, streaming e ingesta:** [**FFmpeg**](https://ffmpeg.org) (GPLv3), [**ffmpeg-rockchip**](https://github.com/nyanmisaka/ffmpeg-rockchip) / Rockchip MPP & RGA, [**MediaMTX**](https://github.com/bluenviron/mediamtx) (MIT), [**cloudflared**](https://github.com/cloudflare/cloudflared) (Apache-2.0), [**yt-dlp**](https://github.com/yt-dlp/yt-dlp) (Unlicense), [**Open Media Transport / libomt**](https://github.com/openmediatransport) (MIT), [**rust-airplay**](https://github.com/h2337/rust-airplay) (GPL-3.0-or-later) y [**NDI Tools / Runtime**](https://ndi.video) (runtime externo)
+- **Voz, visión por IA y audio:** [**whisper.cpp / ggml**](https://github.com/ggerganov/whisper.cpp) (MIT), **Nvidia Nemotron & Parakeet pt-BR** (CC-BY-4.0), [**ONNX Runtime**](https://onnxruntime.ai) (MIT), [**MediaPipe Tasks Vision**](https://developers.google.com/mediapipe) (Apache-2.0), [**RNNoise / Jitsi WASM**](https://gitlab.xiph.org/xiph/rnnoise) (BSD-3-Clause) y [**Longpipe SDK**](https://longpipe.dev) (MIT)
+- **Runtime, escritorio y móvil:** [**Node.js**](https://nodejs.org) (MIT), **Express** y **ws**, [**Baileys**](https://github.com/WhiskeySockets/Baileys) y **libsignal** (MIT), [**CefSharp / Chromium / CEF**](https://cefsharp.github.io) (BSD-3-Clause), **.NET 8** (MIT), **Tauri / Rust**, **NanoHTTPD / JSch** (Android), fuente **Inter** (SIL OFL 1.1) y firma de código gratuita de [**SignPath.io / SignPath Foundation**](https://signpath.io)
+
 ## Licencia y comunidad
 
 CastDeck es **software libre bajo AGPL-3.0-or-later**, con una **licencia comercial opcional** para incorporar
@@ -160,4 +177,4 @@ el código en productos propietarios. Los componentes de terceros mantienen sus 
 
 ## Estado
 
-**Versión 2.2.1** — transmisión local-first con invitados en el navegador, layout de noticias en cuatro columnas, atajos personalizables OBS/vMix, API/Companion, subtítulos en vivo y NDI. El enrutamiento avanzado de audio por bus permite que cada destino y grabación use su propio bus de audio (transmisiones multiidioma). Ya está disponible un DMG universal para macOS con CastDeck.app como opción adicional a los binarios actuales; la app del DMG se actualiza desde GitHub. Las grabaciones ISO Multi-Rec ahora dan audio confiable a cada fuente —incluido Programa (Master)— y comienzan juntas, sin competir con Grabar/Transmitir. Binarios en la página de [releases](https://github.com/aloproducao2/castdeck-local/releases).
+**Versión 2.2.2** — transmisión local-first con invitados en el navegador, escenas configurables, API/Companion, subtítulos en vivo, **Libras Automática en 3D (basada en [VLibras](https://github.com/spbgovbr-vlibras))**, **Cast AR (Estudio Virtual 3D a 60 fps con modo deportivo unificado y edición libre en 2D/3D)**, RTMP avanzado por destino y Vertical 9:16 simultáneo. Incluye fallback automático de subtítulos en Windows, audio por bus multiidioma y DMG universal para macOS. Binarios en la página de [releases](https://github.com/aloproducao2/castdeck-local/releases).

@@ -193,11 +193,11 @@
   position: relative;
 }
 
-#scenes .tile.has-custom::after {
+#scenes .tile.has-custom::before {
   content: '';
   position: absolute;
   top: 7px;
-  right: 7px;
+  left: 7px;
   width: 8px;
   height: 8px;
   border-radius: 50%;
@@ -205,4 +205,5 @@
   border: 1.5px solid #0e1018;
   box-shadow: 0 0 8px rgba(124, 92, 255, 0.85);
   pointer-events: none;
+  z-index: 2;
 }

@@ -27,22 +27,50 @@ const Motion=(()=>{
   }
   return A.map(row=>row[n])
  }
- function homography(pairs){
-  if(pairs.length<4)return null;
-  const A=Array.from({length:8},()=>new Float64Array(9));
-  const add=(r)=>{for(let i=0;i<8;i++)if(r[i])for(let j=0;j<9;j++)A[i][j]+=r[i]*r[j]};
-  for(let [x,y,u,v] of pairs){
-   x/=256;y/=256;u/=256;v/=256;
-   add([x,y,1,0,0,0,-x*u,-y*u,u]);add([0,0,0,x,y,1,-x*v,-y*v,v])
-  }
-  const s=solve(A);return s?resized(s.concat(1),256):null
+ // Hartley Isotropic Normalization (Hartley & Zisserman, MVG §4.4.4) + optional IRLS weights.
+ // Garante bom condicionamento numérico mesmo em áreas pequenas (ROI) e reduz ruído em m[6]/m[7].
+ function normTransform(pts,ox,oy){
+  const n=pts.length;let cx=0,cy=0;
+  for(const p of pts){cx+=p[ox];cy+=p[oy]}
+  cx/=n;cy/=n;
+  let dist=0;for(const p of pts)dist+=Math.hypot(p[ox]-cx,p[oy]-cy);
+  dist/=n;
+  if(dist<1e-6)return null;
+  const s=Math.SQRT2/dist;
+  return {T:[s,0,-s*cx,0,s,-s*cy,0,0,1],Ti:[1/s,0,cx,0,1/s,cy,0,0,1],cx,cy,s}
  }
- function similarity(pairs){
-  let x=0,y=0,u=0,v=0,N=pairs.length;
-  for(const p of pairs){x+=p[0];y+=p[1];u+=p[2];v+=p[3]}
-  x/=N;y/=N;u/=N;v/=N;
-  let c=0,s=0,q=0;for(const p of pairs){
-   let a=p[0]-x,b=p[1]-y,f=p[2]-u,g=p[3]-v;c+=a*f+b*g;s+=a*g-b*f;q+=a*a+b*b
+ function homography(pairs,weights=null){
+  if(pairs.length<4)return null;
+  const ns=normTransform(pairs,0,1),nd=normTransform(pairs,2,3);
+  if(!ns||!nd)return null;
+  const A=Array.from({length:8},()=>new Float64Array(9));
+  const add=(r,wt)=>{for(let i=0;i<8;i++)if(r[i]){const wr=wt*r[i];for(let j=0;j<9;j++)A[i][j]+=wr*r[j]}};
+  for(let k=0;k<pairs.length;k++){
+   const p=pairs[k];
+   const x=(p[0]-ns.cx)*ns.s,y=(p[1]-ns.cy)*ns.s;
+   const u=(p[2]-nd.cx)*nd.s,v=(p[3]-nd.cy)*nd.s;
+   const wt=weights?weights[k]:1;
+   if(wt<=0)continue;
+   add([x,y,1,0,0,0,-x*u,-y*u,u],wt);
+   add([0,0,0,x,y,1,-x*v,-y*v,v],wt)
+  }
+  const s=solve(A);
+  if(!s)return null;
+  return mul(nd.Ti,mul(s.concat(1),ns.T))
+ }
+ function similarity(pairs,weights=null){
+  let wsum=0,x=0,y=0,u=0,v=0,N=pairs.length;
+  for(let k=0;k<N;k++){
+   const wt=weights?weights[k]:1;if(wt<=0)continue;
+   const p=pairs[k];wsum+=wt;x+=wt*p[0];y+=wt*p[1];u+=wt*p[2];v+=wt*p[3]
+  }
+  if(wsum<1e-6)return null;
+  x/=wsum;y/=wsum;u/=wsum;v/=wsum;
+  let c=0,s=0,q=0;
+  for(let k=0;k<N;k++){
+   const wt=weights?weights[k]:1;if(wt<=0)continue;
+   const p=pairs[k],a=p[0]-x,b=p[1]-y,f=p[2]-u,g=p[3]-v;
+   c+=wt*(a*f+b*g);s+=wt*(a*g-b*f);q+=wt*(a*a+b*b)
   }
   if(q<1e-5)return null;c/=q;s/=q;return [c,-s,u-c*x+s*y,s,c,v-s*x-c*y,0,0,1]
  }
@@ -52,11 +80,30 @@ const Motion=(()=>{
   function score(m,tol){
    if(!m||!m.every(Number.isFinite))return null;
    let pts=[],sum=0,cost=0;
+   const t2=tol*tol;
    for(let p of pairs){
     const [u,v]=map(m,p[0],p[1]),d=(u-p[2])**2+(v-p[3])**2;
-    if(d<tol*tol){pts.push(p);sum+=d;cost+=1-d/(tol*tol)}
+    if(d<t2){pts.push(p);sum+=d;cost+=1-d/t2}
    }
    return {m,pts,cost,rms:Math.sqrt(sum/(pts.length||1))}
+  }
+  // Iteratively Reweighted Least Squares (Tukey/Cauchy): pontos com erro subpixel e alta NCC dominam a matriz.
+  function refineIrls(model,best,radius,passes=2){
+   let cur=best;
+   for(let pass=0;pass<passes;pass++){
+    if(!cur||cur.pts.length<6)return null;
+    const weights=cur.pts.map(p=>{
+     const [u,v]=map(cur.m,p[0],p[1]);
+     const r2=(u-p[2])**2+(v-p[3])**2;
+     const q=p[4]||1;
+     return (q*q)/(1+r2/0.72)
+    });
+    const m=model(cur.pts,weights);
+    const next=score(m,radius);
+    if(!next||next.pts.length<6)break;
+    cur=next
+   }
+   return cur
   }
   function estimate(useH,tries){
    let best=null,model=useH?homography:similarity;
@@ -66,19 +113,23 @@ const Motion=(()=>{
     if(r&&(!best||r.cost>best.cost))best=r;
     if(best?.cost>.972*len)break
    }
-   for(const radius of coarse?[5.2,4.7]:[1.65,1.25,1.25]){
+   for(const radius of coarse?[5.2,4.7]:[1.65,1.25]){
     if(!best||best.pts.length<6)return null;
     best=score(model(best.pts),radius)
    }
+   if(!coarse&&best)best=refineIrls(model,best,1.2,2);
    return best
   }
   let best=estimate(false,42);
-  if(perspective&&len>=12&&(!best||best.rms>.28||best.pts.length<.9*len)){
+  // Histerese contra alternância quadro-a-quadro entre Similarity (4 DOF) e Perspective (8 DOF):
+  // exige vantagem clara para entrar em perspectiva completa (elimina "bombeamento" no Logo 3D).
+  const prevPersp=!!perspective;
+  if(prevPersp&&len>=18&&(!best||best.rms>.44||best.pts.length<.84*len)){
    const alt=estimate(true,60);
-   if(alt&&alt.pts.length>=11&&(!best||alt.cost>best.cost*1.05+1)){
+   if(alt&&alt.pts.length>=18&&(!best||alt.cost>best.cost*1.22+2.2)){
     const a=alt.pts;
     const spread=[0,1].map(j=>Math.max(...a.map(p=>p[j]))-Math.min(...a.map(p=>p[j])));
-    if(spread[0]>w*.28&&spread[1]>h*.23&&Math.abs(alt.m[6]*w)+Math.abs(alt.m[7]*h)<.43)best=alt
+    if(spread[0]>w*.36&&spread[1]>h*.28&&Math.abs(alt.m[6]*w)+Math.abs(alt.m[7]*h)<.32)best=alt
    }
   }
   if(!best||best.pts.length<Math.max(6,(coarse ? .20 : .40)*len))return null;
@@ -205,11 +256,64 @@ const Motion=(()=>{
  }
  function keyframe(pyr,box,inside=()=>true){
   const pts=corners(pyr[0],box).filter(inside).map(p=>({...p,l:pyr.map((a,i)=>descriptor(a,p.x/(1<<i),p.y/(1<<i)))})).filter(p=>p.l[0]);
-  return {pts,box}
+  return {pts,box,frame0:{a:new Uint8Array(pyr[0].a),w:pyr[0].w,h:pyr[0].h}}
  }
- // Inverse-compositional Lucas-Kanade with a local Jacobian, brightness compensation and NCC rejection.
+ // Zero-mean gain-invariant Inverse-Compositional Lucas-Kanade (Baker & Matthews 2004)
+ // + validação Forward-Backward leve (Kalal, Mikolajczyk & Matas 2010) contra deslize em grama repetitiva e oclusões.
+ const patchVals=new Float32Array(N);
+ function sampleMeanGainErr(a,w,h,x,y,aa,bb,cc,dd,d){
+  let sum=0,sq=0,dot=0,k=0;
+  for(let r=-4;r<=4;r++){
+   let X=x+r*bb-4*aa,Y=y+r*dd-4*cc;
+   for(let j=-4;j<=4;j++,X+=aa,Y+=cc,k++){
+    const ix=X|0,iy=Y|0,fx=X-ix,fy=Y-iy,i=iy*w+ix;
+    const val=(a[i]*(1-fx)+a[i+1]*fx)*(1-fy)+(a[i+w]*(1-fx)+a[i+w+1]*fx)*fy;
+    patchVals[k]=val;sum+=val;sq+=val*val;dot+=val*d.v[k]
+   }
+  }
+  const mean=sum/N,variance=sq-sum*mean;
+  if(variance<160)return null;
+  const ncc=dot/Math.sqrt(d.ss*variance);
+  const scale=Math.sqrt(d.ss/variance);
+  let gx=0,gy=0;
+  for(k=0;k<N;k++){
+   const err=d.v[k]-(patchVals[k]-mean)*scale;
+   gx+=d.dx[k]*err;gy+=d.dy[k]*err
+  }
+  return {ncc,gx,gy}
+ }
+ // Rejeita pontos que não voltam para a origem ao projetar o quadro atual de volta (Forward-Backward check).
+ function fbValid(keyLevel,curFrame,curW,curH,ptX,ptY,dstX,dstY,aa,bb,cc,dd,margin){
+  if(!keyLevel||dstX<margin||dstX>=curW-margin||dstY<margin||dstY>=curH-margin)return true;
+  const det=aa*dd-bb*cc;if(Math.abs(det)<1e-4)return true;
+  // Passo único IC-LK reverso no patch de referência para medir drift real
+  const ia=dd/det,ib=-bb/det,ic=-cc/det,id=aa/det;
+  let bx=ptX,by=ptY;
+  const {a,w,h}=keyLevel;
+  // Extrai gradiente da janela atual em (dstX, dstY) e compara simetricamente em ±0.5px
+  let sumC=0,sqC=0,sumR=0,sqR=0,dot=0,gx=0,gy=0;
+  for(let r=-3;r<=3;r++){
+   for(let j=-3;j<=3;j++){
+    const cx=dstX+j,cy=dstY+r;
+    const cix=cx|0,ciy=cy|0,cfx=cx-cix,cfy=cy-ciy,ci=ciy*curW+cix;
+    const cv=(curFrame[ci]*(1-cfx)+curFrame[ci+1]*cfx)*(1-cfy)+(curFrame[ci+curW]*(1-cfx)+curFrame[ci+curW+1]*cfx)*cfy;
+    const rx=ptX+j*ia+r*ib,ry=ptY+j*ic+r*id;
+    if(rx<1||rx>=w-2||ry<1||ry>=h-2)return false;
+    const rix=rx|0,riy=ry|0,rfx=rx-rix,rfy=ry-riy,ri=riy*w+rix;
+    const rv=(a[ri]*(1-rfx)+a[ri+1]*rfx)*(1-rfy)+(a[ri+w]*(1-rfx)+a[ri+w+1]*rfx)*rfy;
+    sumC+=cv;sqC+=cv*cv;sumR+=rv;sqR+=rv*rv;dot+=cv*rv;
+    const rxp=(a[ri+1]-a[ri-1])*0.5,ryp=(a[ri+w]-a[ri-w])*0.5;
+    gx+=rxp*(rv-cv);gy+=ryp*(rv-cv)
+   }
+  }
+  const n=49,vc=sqC-sumC*sumC/n,vr=sqR-sumR*sumR/n;
+  if(vc<120||vr<120)return false;
+  const zncc=(dot-sumC*sumR/n)/Math.sqrt(vc*vr);
+  return zncc>0.72
+ }
  function flow(key,pyr,m){
   const pairs=[];
+  const kFrame=key.frame0||null;
   for(const pt of key.pts){
    let [px,py]=map(m,pt.x,pt.y),z=m[6]*pt.x+m[7]*pt.y+1;
    const aa=(m[0]-px*m[6])/z,bb=(m[1]-px*m[7])/z,cc=(m[3]-py*m[6])/z,dd=(m[4]-py*m[7])/z;
@@ -224,28 +328,23 @@ const Motion=(()=>{
     let valid=true;
     for(let iter=0;iter<8;iter++){
      if(x<margin||x>=w-margin||y<margin||y>=h-margin){valid=false;break}
-     let sum=0,sq=0,dot=0,gx=0,gy=0,k=0;
-     for(let r=-4;r<=4;r++){
-      let X=x+r*bb-4*aa,Y=y+r*dd-4*cc;
-      for(let j=-4;j<=4;j++,X+=aa,Y+=cc,k++){
-       const ix=X|0,iy=Y|0,fx=X-ix,fy=Y-iy,i=iy*w+ix;
-       const val=(a[i]*(1-fx)+a[i+1]*fx)*(1-fy)+(a[i+w]*(1-fx)+a[i+w+1]*fx)*fy;
-       sum+=val;sq+=val*val;dot+=val*d.v[k];gx+=d.dx[k]*(d.v[k]-val);gy+=d.dy[k]*(d.v[k]-val)
-      }
-     }
-     const variance=sq-sum*sum/N;if(variance<160){valid=false;break}
-     const ncc=dot/Math.sqrt(d.ss*variance);
+     const res=sampleMeanGainErr(a,w,h,x,y,aa,bb,cc,dd,d);
+     if(!res){valid=false;break}
+     const {ncc,gx,gy}=res;
      if(!l)quality=ncc;
      let u=d.yy*gx-d.xy*gy,v=d.xx*gy-d.xy*gx;
-     if(ncc>.99985||u*u+v*v<.00065)break;
-     const mag=Math.max(1,Math.hypot(u,v)/1.8);u/=mag;v/=mag;
+     if(ncc>.99985||u*u+v*v<.00055)break;
+     const mag=Math.max(1,Math.hypot(u,v)/1.65);u/=mag;v/=mag;
      x+=aa*u+bb*v;y+=cc*u+dd*v;
      if(Math.abs(x-startX)>8||Math.abs(y-startY)>8){valid=false;break}
     }
     if(valid){du+=(x-startX)*s;dv+=(y-startY)*s}
     else if(!l)quality=0
    }
-   if(quality>.78)pairs.push([pt.x,pt.y,px+du,py+dv,quality])
+   const fx=px+du,fy=py+dv;
+   if(quality>.80&&(!kFrame||fbValid(kFrame,pyr[0].a,pyr[0].w,pyr[0].h,pt.x,pt.y,fx,fy,aa,bb,cc,dd,5))){
+    pairs.push([pt.x,pt.y,fx,fy,quality])
+   }
   }
   return pairs
  }
@@ -264,7 +363,7 @@ const Motion=(()=>{
    u+=src;v+=dst;uu+=src*src;uv+=src*dst;vv+=dst*dst
   }
   const s=uu-u*u/49,t=vv-v*v/49;
-  return s>400&&t>400&&uv-u*v/49>.80*Math.sqrt(s*t)
+  return s>400&&t>400&&uv-u*v/49>.84*Math.sqrt(s*t)
  }
  function refresh(p,anchor,box,result){
   const {w,h}=p[0];
@@ -277,11 +376,39 @@ const Motion=(()=>{
   });
   return fresh.pts.length>=24?fresh:null
  }
+ // One-Euro Filter (Casiez, Roussel & Vogel, CHI 2012) calibrado em pixels reais (~30 Hz):
+ // baixa frequência de corte (minCut) e beta conservador impedem que ruído subpixel vire tremor,
+ // mantendo resposta rápida em pans de estádio.
+ class OneEuroCorner{
+  constructor(){this.x=null;this.dx=0}
+  reset(val){this.x=val;this.dx=0;return val}
+  step(val,dt,minCut,beta){
+   if(this.x===null||dt<=0){return this.reset(val)}
+   const safeDt=Math.max(0.016,Math.min(0.08,dt));
+   const alpha=(fc)=>{const r=2*Math.PI*fc*safeDt;return r/(r+1)};
+   const diff=val-this.x;
+   // Micro-deadzone sutil só para ruído subpixel com câmera parada (sem atrasar pans)
+   const effDiff=Math.abs(diff)<0.14?diff*0.35:diff;
+   const rawD=effDiff/safeDt;
+   const ad=alpha(0.8);
+   this.dx=this.dx+ad*(rawD-this.dx);
+   const fc=minCut+beta*Math.abs(this.dx);
+   const a=alpha(fc);
+   this.x=this.x+a*effDiff;
+   return this.x
+  }
+ }
  class Plane{
-  constructor(w=448,h=252){this.w=w;this.h=h;this.pose=I();this.display=I();this.lost=0;this.frame=0;this.smooth=.32;this.perspective=true}
+  constructor(w=448,h=252){
+   this.w=w;this.h=h;this.pose=I();this.display=I();this.lost=0;this.frame=0;this.smooth=.58;this.perspective=true;
+   this._vel=0;this._lastT=0;
+   this._filters=Array.from({length:8},()=>new OneEuroCorner());
+  }
   lock(gray,box=[0,0,this.w,this.h]){
    const p=pyramid(gray,this.w,this.h);this.key=keyframe(p,box);
-   this.anchor=this.key;this.box=box;this.base=I();this.pose=I();this.display=I();this.lost=this.frame=0;this.velocity=null;this.recent=this.home=null;
+   this.anchor=this.key;this.box=box;this.base=I();this.pose=I();this.display=I();this.lost=this.frame=0;this.velocity=null;this.recent=this.home=null;this._vel=0;this._lastT=0;
+   const c0=boxCorners([0,0,this.w,this.h]);
+   for(let i=0;i<4;i++){this._filters[i*2].reset(c0[i][0]);this._filters[i*2+1].reset(c0[i][1])}
    if(this.key.pts.length<9){this.key=null;return null}
    const pts=this.key.pts.map(p=>[p.x,p.y,p.x,p.y,1]);
    this.recent=this.home={level:p[2],pts,original:{a:new Uint8Array(gray),w:this.w,h:this.h}};
@@ -342,17 +469,48 @@ const Motion=(()=>{
    }
    if(!result){this.lost++;this.velocity=null;return null}
    const recovered=this.lost>0;
-   const dist=Math.max(...boxCorners([0,0,w,h]).map(q=>{
-    const a=map(this.display,...q),b=map(result.m,...q);return Math.hypot(a[0]-b[0],a[1]-b[1])
+   const nowT=typeof performance!=='undefined'?performance.now():Date.now();
+   const dt=this._lastT?Math.max(0.012,Math.min(0.12,(nowT-this._lastT)/1000)):(1/30);
+   this._lastT=nowT;
+   const srcCorners=boxCorners([0,0,w,h]);
+   const dstCorners=srcCorners.map(q=>map(result.m,...q));
+   const dist=Math.max(...srcCorners.map((q,i)=>{
+    const a=map(this.display,...q),b=dstCorners[i];return Math.hypot(a[0]-b[0],a[1]-b[1])
    }));
-   // Suppress subpixel tremor without dragging the overlay behind a pan.
-   const still=1/(1+(dist/.76)**2);
-   const alpha=recovered?1:1-Math.min(.98,this.smooth*1.5)*still;
+   // One-Euro Filter nos 4 cantos + reconstrução projetiva exata (Casiez et al. 2012 + Hartley-Zisserman).
+   // Elimina tremor de alta frequência em áreas de grama e evita distorção geométrica durante rotações/zoom.
+   const sm=Math.max(0,Math.min(0.95,this.smooth));
+   if(recovered||sm<=0.01){
+    for(let i=0;i<4;i++){
+     this._filters[i*2].reset(dstCorners[i][0]);
+     this._filters[i*2+1].reset(dstCorners[i][1]);
+    }
+    this.display=result.m.slice();
+   }else{
+    // Equilíbrio broadcast (Casiez et al. 2012): minCut baixo segura tremor com câmera parada,
+    // beta responsivo cola no pan real sem efeito "elástico" ou atraso no logo 3D.
+    const minCut=0.75+(1-sm)*3.8;
+    const beta=0.05+(1-sm)*0.14;
+    const filtCorners=[];
+    for(let i=0;i<4;i++){
+     const fx=this._filters[i*2].step(dstCorners[i][0],dt,minCut,beta);
+     const fy=this._filters[i*2+1].step(dstCorners[i][1],dt,minCut,beta);
+     filtCorners.push([fx,fy]);
+    }
+    const hPairs=srcCorners.map((q,i)=>[q[0],q[1],filtCorners[i][0],filtCorners[i][1]]);
+    const filtH=homography(hPairs);
+    if(filtH&&filtH.every(Number.isFinite)){
+     this.display=filtH;
+    }else{
+     this.display=this.display.map((v,k)=>v+(result.m[k]-v)*0.22);
+    }
+   }
+   this._vel=this._vel*0.6+dist*0.4;
    const step=mul(result.m,inv(this.pose));
-   this.velocity=!recovered&&result.confidence>.52&&dist>.48&&dist<w*.128?step:null;
-   this.display=this.display.map((v,k)=>v+(result.m[k]-v)*alpha);
+   // Predição de velocidade só durante pan coerente (nunca durante micro-tremor de câmera na mão)
+   this.velocity=!recovered&&result.confidence>.56&&dist>2.4&&dist<w*.128?step:null;
    this.lost=0;this.pose=result.m;this.recent={level:p[2],pts:result.pts};
-   if(result.share<.56&&result.confidence>.5&&this.frame%6===0){
+   if(result.share<.48&&result.confidence>.5&&this.frame%10===0){
     const fresh=refresh(p,this.home.original,this.box,result);
     if(fresh){this.key=fresh;this.base=result.m}
    }

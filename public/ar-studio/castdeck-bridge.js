@@ -35,24 +35,26 @@
   let cdAr = hostWin?.__castdeck?.castAr || null;
   let cdInputId = 'pgm';
   let bridgeAttached = false;
+  let modeChosen = false;
+  let bridgeInitialized = false;
+  let dockSrcInjected = false;
 
   const styles = document.createElement('style');
   styles.textContent = `
-    .cd-bridge-bar{display:inline-flex;align-items:center;gap:5px;padding:3px 6px;border-radius:9px;border:1px solid #3c4460;background:#141722;margin-right:4px}
-    .cd-bridge-bar button{height:31px;padding:0 10px;font-size:.78rem;font-weight:700;border-radius:6px;letter-spacing:.03em}
+    .cd-bridge-bar{display:inline-flex;align-items:center;gap:4px;padding:3px 5px;border-radius:9px;border:1px solid #2f354a;background:#111420;margin-right:2px;flex-shrink:0}
+    .cd-bridge-bar button{height:30px;padding:0 9px;font-size:.76rem;font-weight:700;border-radius:6px;letter-spacing:.025em}
     .cd-bridge-cut{background:#ef3946!important;border-color:#ff6b76!important;color:#fff!important}
     .cd-bridge-cut:hover{background:#ff4b58!important}
     .cd-bridge-auto{background:#12382a!important;border-color:#17be80!important;color:#a7f3d0!important}
     .cd-bridge-auto:hover{background:#16523d!important}
     .cd-bridge-pvw{background:#171d2c!important;border-color:#00d1ff!important;color:#b8f3ff!important}
-    .cd-bridge-ov{background:#1b1f2d!important;border-color:#3c4460!important;color:#c7cbd6!important}
+    .cd-bridge-ov{background:#1b1f2d!important;border-color:#3c4460!important;color:#c7cbd6!important;min-width:84px;justify-content:center}
     .cd-bridge-ov.on{background:#0e5c78!important;border-color:#00d1ff!important;color:#ecfeff!important}
     .cd-bridge-exit{background:#1b1f2d!important;border-color:#3c4460!important;color:#c7cbd6!important}
     .cd-bridge-exit:not(:disabled){background:#3a1218!important;border-color:#ef3946!important;color:#ffd5d9!important}
-    .cd-bridge-bar kbd{font-size:.62rem;padding:0 4px;margin-left:5px;opacity:.75;background:transparent;border-color:currentColor;color:inherit}
-    .cd-tally{display:inline-flex;align-items:center;gap:6px;height:31px;padding:0 9px;border-radius:6px;font-size:.73rem;font-weight:800;letter-spacing:.06em;background:#1b1f2d;border:1px solid #3c4460;color:#959cae;white-space:nowrap;flex-shrink:0;justify-content:center}
-    @media(max-width:1520px){.cd-bridge-bar button{padding:0 7px;font-size:.74rem}.cd-bridge-bar kbd{display:none}#clean span{display:none}#rtc{padding:0 10px;font-size:.78rem}#project .wide{display:none}}
-    .cd-tally i{width:8px;height:8px;border-radius:50%;background:currentColor}
+    .cd-bridge-bar kbd{font-size:.6rem;padding:0 3px;margin-left:4px;opacity:.72;background:transparent;border-color:currentColor;color:inherit}
+    .cd-tally{display:inline-flex;align-items:center;gap:5px;height:30px;width:116px;flex:0 0 116px;padding:0 8px;border-radius:6px;font-size:.7rem;font-weight:800;letter-spacing:.05em;background:#1b1f2d;border:1px solid #3c4460;color:#959cae;white-space:nowrap;justify-content:center;overflow:hidden;text-overflow:ellipsis}
+    .cd-tally i{width:7px;height:7px;border-radius:50%;background:currentColor}
     .cd-tally.air{background:#ef3946;border-color:#ff6b76;color:#fff;animation:cdPulse 1.4s ease-in-out infinite}
     .cd-tally.pvw{background:#0f3a2a;border-color:#17be80;color:#a7f3d0}
     .cd-tally.off{color:#f8a51b;border-color:#5a4316}
@@ -61,29 +63,30 @@
     .monitor.cd-onpvw{border-color:#17be80;box-shadow:0 0 0 2px rgba(23,190,128,.45)}
     .monitor.cd-onair .pgm{color:#fff}.monitor.cd-onpvw .pgm{color:#a7f3d0}.monitor.cd-onpvw .pgm i{background:#17be80;box-shadow:0 0 9px rgba(23,190,128,.6)}
     .monitor.cd-idle .pgm{color:#959cae}.monitor.cd-idle .pgm i{background:#5c6580;box-shadow:none}
-    .td-src{display:flex;align-items:center;gap:8px;min-width:0}
-    .td-src label{font-size:.78rem;color:#c7cbd6;white-space:nowrap}
-    .td-src select{height:34px;font-size:.82rem;font-weight:600}
-    .cd-keys{font-size:.72rem;color:#7d859c;margin-top:6px}
-    .cd-keys kbd{font-size:.68rem;padding:1px 5px;margin:0 2px}
+    .td-src{display:inline-flex;align-items:center;gap:5px;flex:0 0 136px;width:136px;min-width:136px;max-width:136px}
+    .td-src label{font-size:.74rem;color:#98a2bd;white-space:nowrap;flex:none}
+    .td-src select{height:28px;font-size:.76rem;font-weight:600;padding:0 22px 0 8px;width:100%;min-width:0;overflow:hidden;text-overflow:ellipsis}
+    .cd-keys{font-size:.72rem;color:#7d859c;margin-top:6px;line-height:1.5}
+    .cd-keys kbd{font-size:.66rem;padding:1px 4px;margin:0 2px}
     header .brand{white-space:nowrap;flex-shrink:0}
-    @media(max-width:1560px){header .sub,header .brandline{display:none}#guide{margin-right:0}}
-    @media(max-width:1320px){.cd-bridge-bar kbd{display:none}#clean span{display:none}}
     .cd-src-wrap{margin-top:10px;display:flex;gap:6px;align-items:center}
     .cd-src-wrap[hidden]{display:none!important}
     .cd-src-wrap select{flex:1}
-    .cd-examples-box{padding:10px 20px;border-bottom:1px solid var(--line)}
-    .cd-examples-box details>summary{font-size:.82rem;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between;gap:8px;user-select:none;padding:2px 0}
+    .cd-examples-box{padding:12px 16px;border-top:1px solid var(--line)}
+    .cd-examples-box details>summary{font-size:.78rem;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between;gap:8px;user-select:none;padding:2px 0}
     .cd-examples-box details>summary::-webkit-details-marker{display:none}
     .cd-examples-box details>summary::after{content:'▸';font-size:.78rem;transition:transform .16s ease;opacity:.8}
     .cd-examples-box details[open]>summary::after{transform:rotate(90deg)}
     .cd-examples-box details[open]>summary{color:#e6e8f0;margin-bottom:8px}
     .cd-examples-row{display:flex;gap:6px;align-items:center}
-    .cd-examples-row button{height:36px;padding:0 12px;font-size:.8rem;flex:none}
-    #toast{top:82px!important;right:20px!important;left:auto!important;bottom:auto!important;transform:none!important;max-width:min(420px,calc(100vw - 40px))}
-    .cd-lang-wrap{display:inline-flex;align-items:center;margin-right:4px}
-    .cd-lang-wrap select{height:34px;padding:0 8px;font-size:.78rem;font-weight:600;border-radius:7px}
-    @media(max-width:920px){.cd-bridge-bar .cd-hide-sm{display:none}}
+    .cd-examples-row button{height:34px;padding:0 12px;font-size:.78rem;flex:none}
+    #toast{top:68px!important;right:18px!important;left:auto!important;bottom:auto!important;transform:none!important;max-width:min(420px,calc(100vw - 36px))}
+    .cd-lang-wrap{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;border-top:1px solid #282e44;margin-top:4px}
+    .cd-lang-wrap select{height:30px;padding:0 24px 0 8px;font-size:.76rem;font-weight:600;border-radius:6px;flex:1}
+    .cd-menu-item-on{background:rgba(0,209,255,.16)!important;color:#b8f3ff!important;border-color:rgba(0,209,255,.4)!important}
+    @media(max-width:1380px){.cd-bridge-bar kbd{display:none}.cd-bridge-bar button{padding:0 7px}}
+    @media(max-width:1160px){.cd-bridge-bar{gap:3px;padding:2px 4px}.cd-bridge-bar button{padding:0 6px;font-size:.71rem}.cd-bridge-ov{min-width:68px}.cd-tally{width:92px;flex:0 0 92px;font-size:.66rem;padding:0 5px}}
+    @media(max-width:960px){.cd-bridge-bar .cd-hide-sm{display:none}.cd-tally span{display:none}.cd-tally{width:28px;flex:0 0 28px;padding:0 6px}}
   `;
   document.head.appendChild(styles);
 
@@ -95,18 +98,42 @@
     return ar.getDrawableForId(cdInputId);
   };
 
+  function closeHeaderMenus() {
+    document.querySelectorAll('details.cd-hdr-menu[open]').forEach((d) => { d.open = false; });
+  }
+
   function injectHeaderControls() {
     const bar = document.querySelector('header .bar');
     if (!bar) return;
+    const outputsBody = document.getElementById('cd-menu-outputs-body');
+    const moreBody = document.getElementById('cd-menu-more-body');
+    if (!window.__cdHdrMenuBound) {
+      window.__cdHdrMenuBound = true;
+      document.addEventListener('click', (e) => {
+        if (!e.target.closest('details.cd-hdr-menu')) closeHeaderMenus();
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') closeHeaderMenus();
+      });
+      document.querySelectorAll('details.cd-hdr-menu').forEach((d) => {
+        d.addEventListener('toggle', () => {
+          if (!d.open) return;
+          document.querySelectorAll('details.cd-hdr-menu[open]').forEach((o) => { if (o !== d) o.open = false; });
+        });
+      });
+      document.querySelectorAll('.cd-hdr-pop button').forEach((b) => {
+        b.addEventListener('click', () => closeHeaderMenus());
+      });
+    }
     if (!document.getElementById('cd-lang-wrap') && typeof window.CDi18n?.selectHTML === 'function') {
       const langHtml = window.CDi18n.selectHTML({ short: true });
       if (langHtml) {
         const langWrap = document.createElement('div');
         langWrap.id = 'cd-lang-wrap';
         langWrap.className = 'cd-lang-wrap';
-        langWrap.innerHTML = langHtml;
-        const projBtn = document.getElementById('project');
-        bar.insertBefore(langWrap, projBtn || bar.firstChild);
+        langWrap.innerHTML = `<span style="font-size:.76rem;color:#98a2bd">Idioma</span>${langHtml}`;
+        if (moreBody) moreBody.appendChild(langWrap);
+        else bar.appendChild(langWrap);
         const langSel = langWrap.querySelector('select');
         if (langSel && typeof window.CDi18n.setLocale === 'function') {
           langSel.onchange = (e) => {
@@ -116,7 +143,7 @@
       }
     }
     if (document.getElementById('cd-bridge-bar')) return;
-    const anchor = document.getElementById('clean') || document.getElementById('rtc');
+    const anchor = document.getElementById('cd-menu-outputs') || document.getElementById('clean') || document.getElementById('rtc');
     const wrap = document.createElement('div');
     wrap.id = 'cd-bridge-bar';
     wrap.className = 'cd-bridge-bar';
@@ -127,11 +154,28 @@
       <button type="button" class="cd-bridge-cut" id="cd-btn-cut" title="Cortar PGM do CastDeck direto para Cast AR (Enter)">CORTE<kbd>↵</kbd></button>
       <button type="button" class="cd-bridge-auto cd-hide-sm" id="cd-btn-auto" title="Transição suave (AUTO) para Cast AR no CastDeck (T)">AUTO<kbd>T</kbd></button>
       <button type="button" class="cd-bridge-exit" id="cd-btn-exit" title="Tirar o Cast AR do ar e voltar o PGM para a fonte anterior (Backspace)" disabled>SAIR<kbd>⌫</kbd></button>
-      <button type="button" class="cd-bridge-ov cd-hide-sm" id="cd-btn-ov" title="Sobrepor gráficos transparentes direto no PGM do CastDeck">PGM α</button>
-      <button type="button" class="cd-bridge-pvw" id="cd-btn-qr" title="Abrir QR Code do controle remoto no celular (com retorno da tela)">QR</button>
-      <button type="button" class="cd-bridge-pvw" id="cd-btn-outlink" title="Link da saída de vídeo do Cast AR (rede local e online / OBS / vMix)">Link</button>
+      <button type="button" class="cd-bridge-ov" id="cd-btn-ov" title="Sobrepor gráficos transparentes direto no PGM do CastDeck">PGM α OFF</button>
     `;
     bar.insertBefore(wrap, anchor || null);
+
+    // Utilitários de saída (link externo e controle remoto) ficam organizados dentro do menu "Saídas ▾"
+    if (outputsBody && !document.getElementById('cd-btn-outlink')) {
+      const outLink = document.createElement('button');
+      outLink.type = 'button';
+      outLink.id = 'cd-btn-outlink';
+      outLink.className = 'cd-hdr-item';
+      outLink.title = 'Link da saída de vídeo do Cast AR (rede local e online / OBS / vMix)';
+      outLink.textContent = 'Link de saída (OBS / vMix)';
+      const qr = document.createElement('button');
+      qr.type = 'button';
+      qr.id = 'cd-btn-qr';
+      qr.className = 'cd-hdr-item';
+      qr.title = 'Abrir QR Code do controle remoto no celular (com retorno da tela)';
+      qr.textContent = 'QR Controle remoto';
+      outputsBody.insertBefore(qr, outputsBody.firstChild);
+      outputsBody.insertBefore(outLink, outputsBody.firstChild);
+      for (const b of [outLink, qr]) b.addEventListener('click', () => closeHeaderMenus());
+    }
 
     const syncOvBtn = () => {
       const btn = document.getElementById('cd-btn-ov');
@@ -171,8 +215,13 @@
         mon.classList.toggle('cd-idle', key === 'idle' || key === 'off');
       }
       const pgm = document.querySelector('.monitor .pgm');
-      if (pgm) pgm.innerHTML = `<i></i>${key === 'air' ? 'NO AR' : key === 'pvw' ? 'NA PRÉVIA' : 'MONITOR'}`;
-      document.title = key === 'air' ? `● NO AR · ${BASE_TITLE}` : key === 'pvw' ? `PRÉVIA · ${BASE_TITLE}` : BASE_TITLE;
+      const nextPgmTxt = key === 'air' ? 'NO AR' : key === 'pvw' ? 'NA PRÉVIA' : 'MONITOR';
+      if (pgm && pgm.dataset.state !== key) {
+        pgm.dataset.state = key;
+        pgm.innerHTML = `<i></i>${nextPgmTxt}`;
+      }
+      const nextTitle = key === 'air' ? `● NO AR · ${BASE_TITLE}` : key === 'pvw' ? `PRÉVIA · ${BASE_TITLE}` : BASE_TITLE;
+      if (document.title !== nextTitle) document.title = nextTitle;
     };
 
     const need = () => {
@@ -216,16 +265,16 @@
     document.getElementById('cd-btn-cut').onclick = actions.cut;
     document.getElementById('cd-btn-auto').onclick = actions.auto;
     document.getElementById('cd-btn-exit').onclick = actions.exit;
-    document.getElementById('cd-btn-ov').onclick = () => {
+    document.getElementById('cd-btn-ov')?.addEventListener('click', () => {
       if (!need()) return;
       const next = !cdAr.state?.config?.directPgm;
       cdAr.setConfig?.({ directPgm: next });
       syncOvBtn();
       syncTally();
       toast?.(next ? 'Overlay transparente enviado direto ao PGM.' : 'Overlay direto no PGM desligado.');
-    };
-    document.getElementById('cd-btn-qr').onclick = openRemoteQrModal;
-    document.getElementById('cd-btn-outlink').onclick = openOutputLinkModal;
+    });
+    document.getElementById('cd-btn-qr')?.addEventListener('click', openRemoteQrModal);
+    document.getElementById('cd-btn-outlink')?.addEventListener('click', openOutputLinkModal);
     const navSp = document.getElementById('cd-nav-sports');
     const navVs = document.getElementById('cd-nav-virtual');
     const navTpl = document.getElementById('cd-nav-templates');
@@ -612,18 +661,19 @@
     if (window.__cdKeysBound) return;
     window.__cdKeysBound = true;
     window.addEventListener('keydown', (e) => {
-      if (document.getElementById('modal')?.open) return;
+      if (document.getElementById('modal')?.open || document.getElementById('cd-tpl-dlg')?.open || document.getElementById('cd-wheel-dlg')?.open || document.getElementById('flueDesigner')?.open) return;
       if (['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName) || e.target.isContentEditable) return;
       if (e.ctrlKey || e.altKey || e.metaKey || e.repeat) return;
       const a = window.__castArActions;
       const k = e.key.toLowerCase();
+      const inVirtual = !!window.CastArVirtualSet?.isActive?.();
       let hit = true;
       if (e.key === 'Enter') { if (e.target.tagName === 'BUTTON') return; a?.cut(); }
       else if (k === 't') a?.auto();
       else if (k === 'p') a?.pvw();
       else if (e.key === 'Backspace') a?.exit();
-      else if (k === 'f') document.getElementById('allPlane')?.click();
-      else if (k === 'c') { const b = document.getElementById('freezePose'); if (b && !b.disabled) b.click(); }
+      else if (k === 'f' && !inVirtual) document.getElementById('allPlane')?.click();
+      else if (k === 'c' && !inVirtual) { const b = document.getElementById('freezePose'); if (b && !b.disabled) b.click(); }
       else hit = false;
       if (hit) e.preventDefault();
     });
@@ -632,16 +682,21 @@
   // Seletor de sinal sempre visível no dock de tracking: Demo ou qualquer câmera/cena/PGM do CastDeck em 1 clique.
   const LAST_INPUT_KEY = 'castar.lastInput';
   function injectDockSource() {
-    const grid = document.querySelector('.tracking-dock .td-grid');
-    if (!grid || document.getElementById('cd-dock-src')) return;
+    if (dockSrcInjected) return;
+    const tdTop = document.querySelector('.tracking-dock .td-top');
+    const tdActs = document.querySelector('.tracking-dock .td-acts');
+    if (!tdTop || document.getElementById('cd-dock-src')) return;
+    dockSrcInjected = true;
     const box = document.createElement('div');
     box.className = 'td-src';
     box.innerHTML = `<label for="cd-dock-src">Sinal</label><select id="cd-dock-src" aria-label="Sinal de vídeo do Cast AR"></select>`;
-    grid.insertBefore(box, grid.firstChild);
+    tdTop.insertBefore(box, tdActs || null);
+    const keysSlot = document.getElementById('cd-keys-slot');
     const keys = document.createElement('p');
     keys.className = 'cd-keys';
-    keys.innerHTML = 'Atalhos: <kbd>F</kbd> fixar quadro · <kbd>C</kbd> congelar · <kbd>Espaço</kbd> mostrar/ocultar · <kbd>1</kbd>–<kbd>0</kbd> templates · <kbd>P</kbd> prévia · <kbd>↵</kbd> corte · <kbd>T</kbd> auto · <kbd>⌫</kbd> sair do ar';
-    document.querySelector('.tracking-dock')?.appendChild(keys);
+    keys.innerHTML = 'Atalhos: <kbd>F</kbd> fixar quadro · <kbd>C</kbd> congelar · <kbd>Espaço</kbd> mostrar/ocultar · <kbd>1</kbd>–<kbd>0</kbd> cenas AR · <kbd>P</kbd> prévia · <kbd>↵</kbd> corte · <kbd>T</kbd> auto · <kbd>⌫</kbd> sair do ar';
+    if (keysSlot) keysSlot.appendChild(keys);
+    else document.querySelector('.tracking-dock')?.appendChild(keys);
 
     const sel = document.getElementById('cd-dock-src');
     const fill = () => {
@@ -661,8 +716,13 @@
         sel.innerHTML = [...groups.entries()].map(([g, items]) => `<optgroup label="${esc(g)}">${items.map((o) => `<option value="${esc(o.id)}">${esc(o.label)}</option>`).join('')}</optgroup>`).join('');
         sel.value = [...sel.options].some((o) => o.value === cur) ? cur : (list[0]?.id || 'pgm');
       } else {
-        sel.innerHTML = `<option value="demo">Sem sinais ao vivo (use Teste em Projeto)</option>`;
+        sel.innerHTML = `<option value="demo">Demo offline (sem CastDeck)</option>`;
       }
+      // Quando conectado ao CastDeck, oculta Órbita (simulação) e evita seletor duplicado na aba Vídeo.
+      const orbitBtn = document.querySelector('#modes [data-mode="auto"]');
+      if (orbitBtn) orbitBtn.hidden = !!cdAr;
+      const dupWrap = document.getElementById('cd-src-wrap');
+      if (dupWrap && cdAr) dupWrap.hidden = true;
     };
     const apply = (id, { save = true } = {}) => {
       const studio = window.__castArStudio;
@@ -746,7 +806,7 @@
       toast?.('Sinais do CastDeck atualizados.');
     };
     window.__castArOnSourceUI = (cur) => {
-      wrap.hidden = cur !== 'castdeck';
+      wrap.hidden = cur !== 'castdeck' || !!(cdAr && document.getElementById('cd-dock-src'));
       if (cur === 'castdeck') fillList();
       window.__castArDockSrcFill?.();
     };
@@ -770,8 +830,8 @@
         </div>
       </details>
     `;
-    const matchPanel = document.getElementById('match');
-    if (matchPanel) matchPanel.appendChild(box);
+    const videoPanel = document.getElementById('video');
+    if (videoPanel) videoPanel.appendChild(box);
     else aside.appendChild(box);
 
     document.getElementById('cd-ex-load').onclick = async () => {
@@ -864,15 +924,15 @@
   // Seletor visual inicial: ao abrir o Cast AR, nada pesado é carregado até o usuário escolher o modo.
   try {
     const _savedMode = localStorage.getItem('castar.startMode') || '';
-    if (!_savedMode) window.__cdModePending = true;
+    if (_savedMode !== 'sports') window.__cdModePending = true;
   } catch { window.__cdModePending = true; }
 
   function showModePickerOnce() {
-    if (document.getElementById('cd-mode-picker')) return;
+    if (modeChosen || document.getElementById('cd-mode-picker')) return;
     let pref = '';
     try { pref = localStorage.getItem('castar.startMode') || ''; } catch {}
-    if (pref === 'virtual') { window.__cdModePending = false; window.CastArVirtualSet?.toggle?.(true); return; }
-    if (pref === 'sports') { window.__cdModePending = false; return; }
+    if (pref === 'virtual') { modeChosen = true; window.__cdModePending = false; window.CastArVirtualSet?.toggle?.(true); return; }
+    if (pref === 'sports') { modeChosen = true; window.__cdModePending = false; return; }
     window.__cdModePending = true;
 
     const ov = document.createElement('div');
@@ -893,17 +953,18 @@
           <button type="button" id="cd-pick-virtual" style="height:auto;padding:20px;display:grid;gap:10px;text-align:left;border-radius:14px;border:1px solid rgba(124,92,255,.5);background:linear-gradient(155deg,#1b1730,#0e0d18)">
             <img src="/ar-studio/virtual/sport-set.png" alt="" style="width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:9px">
             <b style="font-size:1.05rem;color:#fff">Cenário Virtual 3D</b>
-            <span style="font-size:.82rem;color:#b8b2d4;line-height:1.4;white-space:normal">4 estúdios prontos, recorte IA Longpipe sem tela verde, telão em tela cheia e fonte dedicada no PGM.</span>
+            <span style="font-size:.82rem;color:#b8b2d4;line-height:1.4;white-space:normal">8 estúdios prontos, recorte IA Longpipe sem tela verde, telão em tela cheia e fonte dedicada no PGM.</span>
           </button>
         </div>
         <div style="display:flex;align-items:center;justify-content:space-between;font-size:.82rem;color:#959cae">
           <label style="display:inline-flex;align-items:center;gap:7px;cursor:pointer"><input type="checkbox" id="cd-pick-rem" style="width:16px;height:16px;accent-color:#7c5cff">Lembrar minha escolha</label>
-          <span style="color:#6b7494">Dica: use o botão <b style="color:#c7cbd6">Cenário / AR Esportes</b> no topo para trocar.</span>
+          <span style="color:#6b7494">Dica: use as abas <b style="color:#c7cbd6">Esportes / Cenário Virtual</b> no topo para trocar.</span>
         </div>
       </div>
     `;
     document.body.appendChild(ov);
     const done = (mode) => {
+      modeChosen = true;
       if (ov.querySelector('#cd-pick-rem')?.checked) {
         try { localStorage.setItem('castar.startMode', mode); } catch {}
       }
@@ -917,13 +978,20 @@
   }
 
   window.__castArStudioReady = function () {
-    injectHeaderControls();
-    injectCastDeckSource();
-    injectExamplesLoader();
-    attachToHost();
-    injectDockSource();
-    bindShortcuts();
-    showModePickerOnce();
+    if (!bridgeInitialized) {
+      bridgeInitialized = true;
+      injectHeaderControls();
+      injectCastDeckSource();
+      injectExamplesLoader();
+      attachToHost();
+      bindShortcuts();
+      showModePickerOnce();
+    } else {
+      attachToHost();
+    }
+    if (!window.__cdModePending && !window.CastArVirtualSet?.isActive?.()) {
+      injectDockSource();
+    }
   };
   // Se o evento Ready já rodou ou falhar algum decode externo, injeta mesmo assim ao carregar o DOM.
   if (document.readyState === 'loading') {

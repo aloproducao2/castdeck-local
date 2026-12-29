@@ -1,10 +1,10 @@
 /* Isolated full-screen editor. Composition coordinates stay in 1280 x 720. */
 body:has(#flueDesigner[open]){overflow:hidden}
 #flueDesigner{
- --fd-line:#2b2e34;--fd-panel:#15171b;--fd-fg:#aeb5c2;--fd-lime:#00d1ff;
+ --fd-line:#282e44;--fd-panel:#131622;--fd-fg:#98a2bd;--fd-lime:#00d1ff;
  position:fixed;inset:0;margin:0;padding:0;border:0;border-radius:0;overflow:hidden;
  width:100vw;height:100vh;height:100dvh;max-height:none;max-width:none;
- background:#0c0d10;color:#f2f4f8;isolation:isolate;font:14px Inter,Arial,sans-serif
+ background:#0a0c13;color:#f5f6fa;isolation:isolate;font:14px Inter,Arial,sans-serif
 }
 #flueDesigner::backdrop{background:#090a0c}
 #flueDesigner :is(button,input,textarea,select){font-family:inherit;font-size:13px;box-sizing:border-box;min-width:0}
@@ -83,7 +83,7 @@ body:has(#flueDesigner[open]){overflow:hidden}
 #flueDesigner .fd-fields label{min-width:0;font-size:12px;color:#b5bbc6;display:flex;flex-direction:column;gap:6px}
 #flueDesigner .fd-fields label.fd-check{flex-direction:row;align-items:center}
 #flueDesigner .fd-check input{margin:0;flex:none;width:15px;height:15px}
-#flueDesigner .fd-fields .fd-bind,#flueDesigner button[data-cmd=replace]{background-color:#212a1a;color:var(--fd-lime);border:1px solid #1b2b3d}
+#flueDesigner .fd-fields .fd-bind,#flueDesigner button[data-cmd=replace]{background-color:#152236;color:var(--fd-lime);border:1px solid #24405c}
 #flueDesigner .fd-fields .fd-bind{margin-top:-4px}
 #flueDesigner .fd-alert{position:absolute;bottom:38px;left:50%;transform:translateX(-50%);max-width:min(93vw,540px);width:max-content;padding:12px 18px;background:#292e37;border:1px solid #454b55;color:white;box-shadow:0 10px 40px #0009;line-height:1.5;border-radius:10px;pointer-events:none}
 #flueDesigner .fd-confirm{position:absolute;inset:0;display:grid;place-items:center;background:#07080abf}

@@ -87,7 +87,7 @@ const CC_STYLES = {
   karaoke: { label: 'Karaokê', hint: 'Destaque', font: 'inter', anim: 'karaoke', size: 'm', color: '#ffffff', bgColor: '#000000', bg: 0.72, upper: false, accent: '#ffe14d' },
 };
 
-export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, studioId, copyText, saveStudio, qrSvg, onAudioUi }) {
+export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, studioId, copyText, saveStudio, qrSvg, onAudioUi, onPartial, onSentence, libras }) {
   let translationStartedOff = false; // por sessão: tradução sempre começa desligada
   const cfg = () => {
     const saved = S.brand.cc || {};
@@ -310,6 +310,10 @@ export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, s
     const isExtra = c.mode === 'both' && (m.translated || m.lang === 'en');
     if (m.type === 'partial' && !isExtra) {
       if (c.appear === 'live') feedPartial(m.text, whoFor(m, 'partial'));
+      // Envia parciais imediatamente ao intérprete de Libras (sem esperar o fim da frase)
+      if (m.text) {
+        try { onPartial?.(m.text, { id: m.id, who: whoFor(m, 'partial') }); } catch {}
+      }
       return;
     }
     if (m.type === 'final') {
@@ -321,6 +325,8 @@ export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, s
       }
       if (!m.text) return;
       const who = whoFor(m, 'final');
+      // Dispara a Libras assim que a frase final chega, mesmo antes da animação palavra-a-palavra da legenda
+      try { onSentence?.(m.text, { id: m.id, who, immediate: true }); } catch {}
       // Mesmo comportamento da legenda sem tradução: "ao vivo" entra direto;
       // palavra/frase inteira usa a revelação normal.
       if (c.appear === 'word' || c.appear === 'line') {
@@ -337,11 +343,12 @@ export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, s
           id: m.id,
           text: m.text,
           who,
+          librasSent: true,
         };
         view.partial = '';
         return;
       }
-      commitFinal(m.id, m.text, who);
+      commitFinal(m.id, m.text, who, true);
     }
   }
 
@@ -368,7 +375,7 @@ export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, s
     }
   }
 
-  function commitFinal(id, text, who = '') {
+  function commitFinal(id, text, who = '', skipLibras = false) {
     reveal = null;
     partialWords = [];
     partialShown = 0;
@@ -385,6 +392,9 @@ export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, s
     view.t = performance.now();
     lastSpeechAt = Date.now();
     paintLast();
+    if (!skipLibras) {
+      try { onSentence?.(text, { id, who }); } catch {}
+    }
   }
 
   function tickReveal() {
@@ -399,7 +409,7 @@ export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, s
       view.t = now;
       paintLast();
     }
-    if (n >= reveal.words.length) commitFinal(reveal.id, reveal.text, reveal.who);
+    if (n >= reveal.words.length) commitFinal(reveal.id, reveal.text, reveal.who, !!reveal.librasSent);
   }
 
   // ---------- áudio ----------
@@ -453,7 +463,11 @@ export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, s
       return false;
     }
     try {
-      status = await api('/caption/start', { method: 'POST', body: { studioId, model: c.model, lang: c.lang, mode: c.mode, target: c.target, translationDelay: c.translationDelay, prompt: c.prompt } });
+      const nextSt = await api('/caption/start', { method: 'POST', body: { studioId, model: c.model, lang: c.lang, mode: c.mode, target: c.target, translationDelay: c.translationDelay, prompt: c.prompt } });
+      // Não sobrescreve status mais novo ('running'/'error') já recebido via WebSocket durante a requisição
+      if (!['running', 'error'].includes(status.status) || ['running', 'error'].includes(nextSt?.status)) {
+        status = nextSt;
+      }
     } catch (e) {
       stopAudio();
       toast(e.message, 'err');
@@ -539,8 +553,10 @@ export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, s
     if (sw && sw.checked !== cfg().engine) sw.checked = cfg().engine;
     const retry = $('#cc-retry');
     if (retry) retry.hidden = !(cfg().engine && (status.status === 'error' || status.status === 'off'));
+    const fb = $('#cc-fallback-whisper');
+    if (fb) fb.hidden = !(cfg().engine && status.status === 'error' && cfg().model === 'nemotron');
     clearInterval(pollT);
-    if (cfg().engine && ['downloading', 'starting'].includes(status.status)) {
+    if (cfg().engine && ['off', 'downloading', 'starting'].includes(status.status)) {
       pollT = setInterval(async () => {
         try {
           status = await api(`/caption?studio=${encodeURIComponent(studioId)}`);
@@ -670,7 +686,10 @@ export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, s
         <section class="cc-card cc-main">
           <label class="check cc-master"><span><strong>Legenda ao vivo</strong><small>Reconhece a fala no próprio PC (sem internet)</small></span><span class="switch"><input type="checkbox" id="cc-engine" ${c.engine ? 'checked' : ''}><span></span></span></label>
           <div class="cc-status" id="cc-status"><i id="cc-vad" title="Acende quando alguém está falando"></i><span></span></div>
-          <button class="btn sm ghost" id="cc-retry" hidden>Reiniciar legenda</button>
+          <div class="row">
+            <button class="btn sm ghost" id="cc-retry" hidden>Reiniciar legenda</button>
+            <button class="btn sm primary" id="cc-fallback-whisper" hidden>Usar Equilibrado (mais leve)</button>
+          </div>
           <div class="cc-last" id="cc-last"></div>
         </section>
 
@@ -679,6 +698,8 @@ export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, s
           <label class="check"><span>② Link ao vivo (página só com a legenda)</span><span class="switch"><input type="checkbox" id="cc-link" ${c.link ? 'checked' : ''}><span></span></span></label>
           <div id="cc-links" class="cc-links"></div>
           ${c.link ? `<div class="row cc-link-actions"><span class="hint">Vendo agora: <b id="cc-viewers">0</b></span><button class="btn sm ghost" id="cc-regen" title="Troca a chave: quem estava com o link antigo perde o acesso">Gerar novo link</button></div>` : ''}`)}
+
+        <div id="cc-libras-mount"></div>
 
         ${sec('look', 'Aparência', `
           <div class="cc-grid">
@@ -724,6 +745,7 @@ export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, s
           <p class="hint">Quem vai para a legenda: botão <b class="cc-chip">CC</b> em cada canal do painel <b>Áudio</b>. Por padrão, só as pessoas (microfones e convidados); mídias e tela ficam de fora para música não virar texto.</p>`)}
       </div>`;
     bind(p);
+    libras?.mount?.(p.querySelector('#cc-libras-mount'));
     paintStatus();
     paintLast();
     paintLink();
@@ -759,6 +781,12 @@ export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, s
       });
     });
     on('#cc-retry', 'onclick', () => enqueueEngine(async () => { if (!cfg().engine) await setCfg({ engine: true }); await startEngine(); }).finally(paintStatus));
+    on('#cc-fallback-whisper', 'onclick', () => enqueueEngine(async () => {
+      await setCfg({ engine: true, model: 'equilibrado', modelPinned: true });
+      const sel = $('#cc-model');
+      if (sel) sel.value = 'equilibrado';
+      await startEngine();
+    }).finally(paintStatus));
     on('#cc-show', 'onchange', (e) => setCfg({ show: e.target.checked }));
     on('#cc-link', 'onchange', async (e) => {
       if (e.target.checked) linkRetryN = 0;
@@ -891,7 +919,13 @@ export function createCaptions({ S, comp, getMixer, $, esc, toast, icons, api, s
       saveStudio?.();
     }
     clearInterval(statusTick);
-    statusTick = setInterval(() => { if (cfg().engine) paintStatus(); }, 3000);
+    statusTick = setInterval(async () => {
+      if (!cfg().engine) return;
+      if (status.status !== 'running') {
+        try { status = await api(`/caption?studio=${encodeURIComponent(studioId)}`); } catch {}
+      }
+      paintStatus();
+    }, 3000);
   }
 
   // atalho: mostrar/esconder a legenda na tela durante a live

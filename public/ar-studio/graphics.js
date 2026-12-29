@@ -40,13 +40,16 @@ function grad(c,y,h,colors){
 function cardTexture(i){
  let ca=makeCanvas(448,696),c=ca.getContext('2d',{willReadFrequently:true}),p=players[i];
  const cut=[[0,33],[33,0],[445,0],[445,663],[412,696],[0,696]];
- poly(c,cut,ink);c.save();c.clip();face(c,i,0,0,448,643);
- c.fillStyle=grad(c,0,696,[[0,'#14275120'],[.45,'#00000000'],[.65,'#05193247'],[.81,'#061224f8'],[1,'#020b19']]);c.fillRect(0,0,448,696);
- for(let k=0;k<3;k++)poly(c,[[396+k*15,16],[405+k*15,16],[394+k*15,39],[385+k*15,39]],accent);
- poly(c,[[0,0],[125,0],[102,98],[0,98]],accent);text2(c,p.n,55,46,65,ink,'center',85);
- text2(c,p.name.toUpperCase(),224,543,91,snow,'center',402);
- c.letterSpacing='4px';text2(c,p.role.toUpperCase(),224,620,26,accent,'center',388,'Inter');c.letterSpacing='0px';
- poly(c,[[0,675],[449,675],[449,700],[0,700]],accent);c.restore();poly(c,cut,null,'#dcefff99',4);
+ poly(c,cut,grad(c,0,696,[[0,'#17233f'],[1,'#060b18']]));c.save();c.clip();face(c,i,0,0,448,643);
+ c.fillStyle=grad(c,0,696,[[0,'rgba(12,24,54,.18)'],[.42,'rgba(0,0,0,0)'],[.66,'rgba(6,16,36,.52)'],[.82,'rgba(6,12,26,.96)'],[1,'#040814']]);c.fillRect(0,0,448,696);
+ // Reflexo diagonal de vidro no canto superior
+ const gl=c.createLinearGradient(0,0,340,260);gl.addColorStop(0,'rgba(255,255,255,.16)');gl.addColorStop(1,'rgba(255,255,255,0)');
+ c.fillStyle=gl;c.fillRect(0,0,448,260);
+ for(let k=0;k<3;k++)poly(c,[[392+k*16,16],[403+k*16,16],[391+k*16,42],[380+k*16,42]],accent);
+ poly(c,[[0,0],[126,0],[102,96],[0,96]],grad(c,0,96,[[0,accent],[1,'#4d34b8']]));text2(c,p.n,54,47,64,snow,'center',84);
+ text2(c,p.name.toUpperCase(),224,542,88,snow,'center',400);
+ c.letterSpacing='4px';text2(c,p.role.toUpperCase(),224,620,25,accent,'center',386,'Inter');c.letterSpacing='0px';
+ poly(c,[[0,676],[449,676],[449,700],[0,700]],accent);c.restore();poly(c,cut,null,'rgba(210,232,255,.55)',3.5);
  return ca
 }
 function makeStudio(){
@@ -63,38 +66,76 @@ function makeStudio(){
 function renderGallery(c,s,t,view,entry=2,outFade=1,turn=0){
  c.clearRect(0,0,c.canvas.width,c.canvas.height);if(outFade<=0)return;
  c.save();c.scale(c.canvas.width/1280,c.canvas.height/720);c.globalAlpha=outFade;
- const a=view.yaw*PI/180+turn,k=view.size/100;
+ const is3d=view?.renderMode!=='2d';
+ const a=is3d?(view.yaw*PI/180+turn):0,tilt=is3d?((view.tilt||0)*PI/180):0,k=view.size/100;
+ const ax=view.ax??640,ay=view.ay??360;
+ const ca=cos(a),sa=sin(a),ct=cos(tilt),st=sin(tilt);
  function pt(x,y,z){
-   let X=x*cos(a)+z*sin(a),Z=z*cos(a)-x*sin(a),f=1490/(1490-Z);
-   return [640+view.x+k*X*f,360+view.y+k*((268-y)*f-57)]
+   if(!is3d)return [ax+view.x+k*(x-(ax-640)),ay+view.y+k*((268-(y-(360-ay))+(360-ay))-57)];
+   let px=x-(ax-640),py=y-(360-ay);
+   let X=px*ca+z*sa,Z1=z*ca-px*sa;
+   let Y0=py-170;
+   let Y=Y0*ct-Z1*st+170,Z=Y0*st+Z1*ct;
+   let f=1490/(1490-clamp(Z,-1200,980));
+   return [ax+view.x+k*X*f,ay+view.y+k*((268-Y+(360-ay))*f-57)]
  }
  const surfaces=[];
- function add(tex,x,y,z,w,h,yaw,id=0){
+ // pré-assa textura traseira metálica leve p/ cards girando além de ±90°
+ let cardBack=null;
+ function ensureCardBack(){
+  if(cardBack)return cardBack;
+  const cb=makeCanvas(224,348),bk=cb.getContext('2d');
+  poly(bk,[[0,16],[16,0],[222,0],[222,331],[206,348],[0,348]],grad(bk,0,348,[[0,'#1c2742'],[.5,'#0e1526'],[1,'#070b15']]),'rgba(180,210,255,.35)',2);
+  bk.fillStyle='rgba(255,255,255,.04)';for(let y=12;y<336;y+=10)bk.fillRect(10,y,204,2);
+  poly(bk,[[112,110],[162,174],[112,238],[62,174]],'rgba(124,92,255,.22)','rgba(0,209,255,.45)',2);
+  text2(bk,'AR',112,176,42,'rgba(255,255,255,.55)','center',120,'Esporte');
+  return cardBack=cb;
+ }
+ function add(tex,x,y,z,w,h,yaw,id=0,depthNorm=1){
    let u=clamp((entry-id*.075)/.55,0,1);if(!u)return;
    let ease=1-(1-u)**3,alpha=clamp(u*3,0,1);yaw+=(1-ease)*1.45;y-=120*(1-ease);
    const dx=cos(yaw)*w/2,dz=-sin(yaw)*w/2;
    let p=[pt(x-dx,y+h,z-dz),pt(x+dx,y+h,z+dz),pt(x+dx,y,z+dz),pt(x-dx,y,z-dz)];
-   let q=[pt(x-dx,y+h,z-dz-22),pt(x+dx,y+h,z+dz-22),pt(x+dx,y,z+dz-22),pt(x-dx,y,z-dz-22)];
+   let q=[pt(x-dx,y+h,z-dz-24),pt(x+dx,y+h,z+dz-24),pt(x+dx,y,z+dz-24),pt(x-dx,y,z-dz-24)];
+   const relYaw=a+yaw;
+   const faceFront=cos(relYaw)>=0;
+   const shadeTex=faceFront?tex:ensureCardBack();
+   // Atmospheric depth contrast (cards atrás ficam sutilmente mais suaves que o destaque central)
+   const depthDim=clamp(.78+.22*depthNorm,0.72,1);
    surfaces.push({depth:z*cos(a)-x*sin(a),draw(){
-    c.save();c.globalAlpha*=alpha;
-    for(let j=0;j<4;j++){let n=(j+1)%4;poly(c,[p[j],p[n],q[n],q[j]],['#5b7890','#253851','#10213c','#2a4164'][j],null)}
-    let N=c.canvas.width<500?10:Math.max(16,Math.ceil(Math.abs(p[0][1]-p[1][1])*1.3));
+    c.save();c.globalAlpha*=alpha*depthDim;
+    // Paredes laterais com sombreamento normal (realismo metálico)
+    for(let j=0;j<4;j++){let n=(j+1)%4;poly(c,[p[j],p[n],q[n],q[j]],['#6c88a8','#24354f','#0d1a30','#344f78'][j],'rgba(200,224,255,.15)',.7)}
+    let N=c.canvas.width<500?10:Math.max(14,Math.ceil(Math.abs(p[0][1]-p[1][1])*1.15));
     const edge=r=>pt(x+dx*r,y+h,z+dz*r),foot=r=>pt(x+dx*r,y,z+dz*r);
     for(let i=0;i<N;i++){
      let r=2*i/N-1,A=edge(r),B=edge(r+2/N),D=foot(r);
      let width=(B[0]-A[0]); if(Math.abs(width)<.01)continue;
      c.save();c.transform(width+Math.sign(width)*.78*1280/c.canvas.width,B[1]-A[1],0,D[1]-A[1],A[0],A[1]);
-     c.drawImage(tex,i/N*tex.width,0,tex.width/N,tex.height,0,0,1,1);c.restore()
+     const uSrc=faceFront?(i/N):((N-1-i)/N);
+     c.drawImage(shadeTex,uSrc*shadeTex.width,0,shadeTex.width/N,shadeTex.height,0,0,1,1);c.restore()
     }
-    c.shadowBlur=0;
-    poly(c,[p[3],p[2], [p[2][0],p[2][1]+3*k],[p[3][0],p[3][1]+3*k]],accent);
+    // Specular glaze dinâmico reativo ao ângulo do mouse!
+    const glareAmt=clamp(.06+.22*Math.abs(sin(relYaw*.9-.3)),0,.28);
+    if(glareAmt>.05){
+     c.save();c.globalAlpha*=glareAmt;
+     poly(c,[p[0],p[1],p[2],p[3]],'rgba(210,238,255,1)',null);
+     c.restore();
+    }
+    poly(c,[p[3],p[2],[p[2][0],p[2][1]+3*k],[p[3][0],p[3][1]+3*k]],accent);
     c.strokeStyle=accent;c.lineWidth=2.8*k;c.beginPath();c.moveTo(...p[3]);c.lineTo(...p[2]);c.stroke()
     c.restore()
    }})
  }
  function base(x,z,R,speed){
   const p=pt(x,0,z),radius=Math.abs(pt(x+R,0,z)[0]-p[0]);c.save();c.globalAlpha*=clamp(entry*3,0,1);
-  c.save();c.translate(p[0],p[1]);c.scale(1,.19);let sh=c.createRadialGradient(0,0,0,0,0,Math.max(.01,radius*1.4));sh.addColorStop(0,'#000d');sh.addColorStop(.6,'#031229ad');sh.addColorStop(1,'#01091800');c.fillStyle=sh;c.fillRect(-2*radius,-2*radius,radius*4,radius*4);c.restore();
+  // 1) Feixe volumétrico holográfico leve sob o card (1 degradê único)
+  const topP=pt(x,78,z);
+  const bg=c.createLinearGradient(0,topP[1],0,p[1]);
+  bg.addColorStop(0,'rgba(0,0,0,0)');bg.addColorStop(1,accent+'38');
+  poly(c,[[topP[0]-radius*.76,topP[1]],[topP[0]+radius*.76,topP[1]],[p[0]+radius*.94,p[1]],[p[0]-radius*.94,p[1]]],bg,null);
+  // 2) Sombra de contato + anel luminoso
+  c.save();c.translate(p[0],p[1]);c.scale(1,.19);let sh=c.createRadialGradient(0,0,0,0,0,Math.max(.01,radius*1.45));sh.addColorStop(0,'#000e');sh.addColorStop(.55,'#031229ad');sh.addColorStop(1,'#01091800');c.fillStyle=sh;c.fillRect(-2*radius,-2*radius,radius*4,radius*4);c.restore();
   function arc(r,start,span,color,w,fill){
    c.beginPath();let n=Math.max(3,Math.ceil(span*21));
    for(let i=0;i<=n;i++){let b=start+span*i/n;c.lineTo(...pt(x+R*r*cos(b),2,z+R*r*sin(b)))}
@@ -110,7 +151,8 @@ function renderGallery(c,s,t,view,entry=2,outFade=1,turn=0){
  for(let j=0;j<count;j++){
    let d=j-(count-1)*.5,l=Math.abs(d),z=90-l*128,x=d*(count<=3?334:276),w=count<=3?260:230-l*12;
    if(s==='leaders'){z=l===0?120:-30;x=d*302}
-   base(x,z,w*.55,l===1?-.55:.48);add(cards[j],x,60+(s==='leaders'&&l===0?45:0)+3*sin(t*1.45+j*.72),z,w,w*1.60,-d*.245,l)
+   const depthNorm=clamp(1-l*0.22,0.4,1);
+   base(x,z,w*.55,l===1?-.55:.48);add(cards[j],x,60+(s==='leaders'&&l===0?45:0)+3*sin(t*1.45+j*.72),z,w,w*1.60,is3d?(-d*.245):0,l,depthNorm)
  }
  surfaces.sort((a,b)=>a.depth-b.depth).forEach(s=>s.draw());c.restore()
 }

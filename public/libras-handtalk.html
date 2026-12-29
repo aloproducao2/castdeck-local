@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>CastDeck · HandTalk Libras</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; width: 100%; height: 100%; overflow: hidden;
+      background: #0b101b; color: #e2e8f0;
+      font-family: Inter, system-ui, sans-serif;
+      display: grid; place-items: center;
+    }
+    .ht-box {
+      max-width: 560px; padding: 22px; border-radius: 14px;
+      border: 1px solid #27324a; background: #121a2b;
+      display: grid; gap: 10px; text-align: center;
+    }
+    .ht-caption {
+      font-size: 20px; font-weight: 700; line-height: 1.35; color: #fff;
+      min-height: 54px; display: grid; place-items: center;
+      padding: 10px 14px; border-radius: 10px; background: #090d16;
+    }
+    .ht-note { font-size: 12px; color: #94a3b8; }
+  </style>
+</head>
+<body>
+  <div class="ht-box">
+    <div style="font-size:12px;font-weight:800;letter-spacing:.12em;color:#38bdf8;text-transform:uppercase">HandTalk · Integração por Token</div>
+    <div class="ht-caption" id="ht-caption">Aguardando frase da legenda ao vivo…</div>
+    <div class="ht-note" id="ht-note">Informe seu token comercial HandTalk nas configurações de Libras Automática.</div>
+  </div>
+  <script>
+    (() => {
+      const qp = new URLSearchParams(location.search);
+      const token = (qp.get('token') || '').trim();
+      const capEl = document.getElementById('ht-caption');
+      const noteEl = document.getElementById('ht-note');
+      if (!token) {
+        noteEl.textContent = 'Nenhum token HandTalk informado. Para uso gratuito e offline, selecione VLibras.';
+        return;
+      }
+      noteEl.textContent = 'Carregando plugin HandTalk…';
+      const s = document.createElement('script');
+      s.src = 'https://plugin.handtalk.me/web/latest/handtalk.min.js';
+      s.onload = () => {
+        try {
+          window.__ht = new window.HT({ token });
+          noteEl.textContent = 'HandTalk ativo · clique no ícone azul caso deseje abrir o widget.';
+        } catch (e) {
+          noteEl.textContent = 'Erro ao iniciar HandTalk: ' + (e?.message || e);
+        }
+      };
+      s.onerror = () => { noteEl.textContent = 'Não foi possível carregar plugin.handtalk.me.'; };
+      document.head.appendChild(s);
+
+      window.addEventListener('message', (ev) => {
+        if (ev.origin === location.origin && ev.data?.type === 'castdeck_handtalk_text') {
+          capEl.textContent = ev.data.text || '…';
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

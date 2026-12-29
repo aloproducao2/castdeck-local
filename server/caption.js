@@ -385,7 +385,7 @@ export class CaptionService {
     this.cfg = next;
     this.speaker = null;
     this.nemoText = '';
-    this.kill();
+    this.kill(true);
     if (next.model !== 'parakeet' && !this.hasModel(next.model)) {
       this.state.status = 'downloading';
       this.push({ type: 'status', ...this.info() });
@@ -694,43 +694,71 @@ export class CaptionService {
         return;
       }
       this.restarts++;
+      const isOom = /mem_buffer|out of memory|GGML_ASSERT/i.test(errTail || '') || code === 3221226505;
+      if (isOom) {
+        const fb = ['equilibrado', 'leve'].find((id) => this.hasModel(id));
+        if (fb && this.available()) {
+          this.restarts = 0;
+          this.cfg = { ...this.cfg, model: fb };
+          this.state.error = null;
+          this.state.status = 'starting';
+          this.push({ type: 'status', ...this.info() });
+          this.spawnWorker().catch(() => {});
+          return;
+        }
+        // Em falta de memória no Nemotron, falha logo com orientação clara em vez de
+        // reiniciar 5× preso em "Iniciando o reconhecedor…".
+        this.restarts = 99;
+        this.state.status = 'error';
+        this.state.error = 'O Nemotron precisa de mais memória livre neste PC. Feche abas/apps pesados e ligue a legenda de novo, ou use o modelo Equilibrado.';
+        this.push({ type: 'status', ...this.info() });
+        return;
+      }
+      if (this.state.status === 'error' && this.restarts >= 99) {
+        this.push({ type: 'status', ...this.info() });
+        return;
+      }
       this.state.status = this.restarts > 5 ? 'error' : 'starting';
       if (!this.state.error) this.state.error = `o motor Nemotron parou (código ${code})${errTail ? ': ' + errTail.trim().split('\n').pop() : ''}`;
       this.push({ type: 'status', ...this.info() });
       if (this.restarts <= 5) setTimeout(() => this.wanted && !this.proc && this.spawnWorker().catch(() => {}), Math.min(10000, 1000 * this.restarts));
     });
 
-    // espera o servidor HTTP carregar o modelo
-    const deadline = Date.now() + 120000;
-    let ready = false;
-    while (Date.now() < deadline && this.proc === p && this.wanted) {
-      try {
-        const r = await fetch(`http://127.0.0.1:${port}/ready`, { signal: AbortSignal.timeout(2000) });
-        if (r.ok) {
-          const body = await r.json().catch(() => ({}));
-          if (body.ready !== false) { ready = true; break; }
-        }
-      } catch {}
-      await new Promise((r) => setTimeout(r, 400));
-    }
-    if (!ready) {
-      const tail = errTail ? errTail.trim().split('\n').pop() : '';
-      this.state.status = 'error';
-      this.state.error = /mem_buffer|out of memory|GGML_ASSERT/i.test(errTail || '')
-        ? 'O Nemotron precisa de mais memória livre neste PC. Feche navegadores/apps pesados e ligue a legenda de novo, ou use o modelo Equilibrado.'
-        : ('O motor Nemotron não ficou pronto a tempo.' + (tail ? ' ' + tail : ''));
-      this.push({ type: 'status', ...this.info() });
-      try { p.kill(); } catch {}
-      return;
-    }
-    this.openNemoSocket(port, gen);
+    // Não bloqueia POST /caption/start esperando o modelo carregar (10-40 s):
+    // acompanha /ready em segundo plano e notifica 'running' ou 'error' por WS/GET.
+    (async () => {
+      const deadline = Date.now() + 90000;
+      let ready = false;
+      while (Date.now() < deadline && this.proc === p && gen === this.gen && this.wanted) {
+        try {
+          const r = await fetch(`http://127.0.0.1:${port}/ready`, { signal: AbortSignal.timeout(2000) });
+          if (r.ok) {
+            const body = await r.json().catch(() => ({}));
+            if (body.ready !== false) { ready = true; break; }
+          }
+        } catch {}
+        await new Promise((r) => setTimeout(r, 400));
+      }
+      if (this.proc !== p || gen !== this.gen || !this.wanted) return;
+      if (!ready) {
+        const tail = errTail ? errTail.trim().split('\n').pop() : '';
+        this.restarts = 99;
+        this.state.status = 'error';
+        this.state.error = /mem_buffer|out of memory|GGML_ASSERT/i.test(errTail || '')
+          ? 'O Nemotron precisa de mais memória livre neste PC. Feche abas/apps pesados e ligue a legenda de novo, ou use o modelo Equilibrado.'
+          : ('O motor Nemotron não ficou pronto a tempo.' + (tail ? ' ' + tail : ''));
+        this.push({ type: 'status', ...this.info() });
+        try { p.kill(); } catch {}
+        return;
+      }
+      this.openNemoSocket(port, gen);
+    })().catch(() => {});
   }
 
-  openNemoSocket(port, gen = this.gen) {
+  openNemoSocket(port, gen = this.gen, retry = 0) {
     this.closeNemoSocket();
     const ws = new WebSocket(`ws://127.0.0.1:${port}/v1/audio/transcriptions/realtime`, { perMessageDeflate: false });
     this.nemo = { ws, port };
-    let updated = false;
     ws.on('open', () => {
       if (gen !== this.gen) return;
       ws.send(JSON.stringify({
@@ -742,7 +770,6 @@ export class CaptionService {
           word_timestamps: false,
         },
       }));
-      updated = true;
       this.state.status = 'running';
       this.state.ready = true;
       this.state.error = null;
@@ -778,6 +805,14 @@ export class CaptionService {
       if (!this.wanted) return;
       this.state.status = 'starting';
       this.push({ type: 'status', ...this.info() });
+      // Se o processo Nemotron continua vivo, reconecta o WS local em vez de travar em 'starting'.
+      if (this.proc && !this.proc.killed && retry < 5) {
+        setTimeout(() => {
+          if (gen === this.gen && this.wanted && this.proc && !this.proc.killed && !this.nemo) {
+            this.openNemoSocket(port, gen, retry + 1);
+          }
+        }, 400);
+      }
     });
     ws.on('error', (e) => {
       if (gen !== this.gen || this.nemo?.ws !== ws) return;

@@ -27,22 +27,16 @@
   background:linear-gradient(90deg,#7c5cff,#00d1ff);border-radius:2px;
 }
 .cd-nav-modes button.has-live::before{
-  content:'';width:6px;height:6px;border-radius:50%;background:#00d1ff;box-shadow:0 0 8px #00d1ff;
+  content:'';position:absolute;top:9px;right:4px;width:6px;height:6px;border-radius:50%;background:#00d1ff;box-shadow:0 0 8px #00d1ff;pointer-events:none;
 }
-@media(max-width:1520px){
-  header .bar{gap:5px!important;padding-inline:8px!important}
-  .cd-nav-modes{margin-left:4px!important}
-  .cd-nav-modes button{padding:0 7px!important;font-size:.8rem!important}
-  .cd-bridge-bar button{padding:0 6px!important;font-size:.72rem!important}
-  .cd-tally{padding:0 7px!important;font-size:.69rem!important}
-  #rtc{padding:0 8px!important;font-size:.74rem!important;white-space:nowrap}
-  #project{padding:0 7px!important}
-  #project .wide{display:none!important}
-  #clean span{display:none!important}
-}
-@media(max-width:1360px){.cd-nav-modes button{padding:0 7px!important;font-size:.78rem!important}}
+@media(max-width:1360px){.cd-nav-modes{margin-left:4px!important}.cd-nav-modes button{padding:0 8px!important;font-size:.79rem!important}}
 body{overflow-x:hidden}
-@media(max-width:960px){.cd-nav-modes{margin-left:4px}.cd-nav-modes button{padding:0 6px!important;font-size:.76rem!important}}
+@media(max-width:1120px){.cd-nav-modes button{padding:0 6px!important;font-size:.75rem!important}.brand{font-size:1.22rem!important}}
+@media(max-width:960px){.cd-nav-modes{margin-left:4px}.cd-nav-modes button{padding:0 5px!important;font-size:.74rem!important}}
+/* Mantém #editCanvas oculto no modo Cenário Virtual */
+body.cd-virtual-mode #editCanvas{display:none!important}
+body.cd-virtual-mode #sportsFxBar{display:none!important}
+body.cd-virtual-mode #sceneLabel{display:none!important}
 
 /* Alternância limpa de modos */
 body.cd-virtual-mode .tracking-dock,
@@ -109,6 +103,17 @@ body.cd-virtual-mode #replay{display:none!important}
 .vs-row{display:flex;align-items:center;gap:6px}
 .vs-row select,.vs-row input[type=text]{height:34px;font-size:.8rem;flex:1;min-width:0}
 .vs-row .btn,.vs-row button{height:34px;padding:0 11px;font-size:.78rem;flex:none}
+.vs-summary{display:flex;align-items:center;gap:5px;padding:7px 12px 0;flex-wrap:wrap}
+.vs-summary span{font:700 10.5px/1 Consolas,monospace;padding:4px 7px;border-radius:6px;background:#0c101b;border:1px solid #262e46;color:#9eb0d0;white-space:nowrap}
+.vs-swatches{display:flex;align-items:center;gap:8px}
+.vs-sw,.vs-sw-custom{width:26px;height:26px;border-radius:50%;padding:0!important;border:0;cursor:pointer;position:relative;flex:none}
+.vs-sw.active{outline:2px solid #f5f6fa;outline-offset:2px}
+.vs-sw-custom{display:grid;place-items:center;border:1px dashed #6b7494;color:#dce3f5;background:#0c101b;overflow:hidden;font-size:.9rem}
+.vs-sw-custom input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%}
+.vs-drag-btn{width:100%;height:32px;font-size:.78rem;font-weight:700;border-radius:8px;border:1px solid #354161;background:#141a2b;color:#dce3f5;min-width:0}
+.vs-row .vs-drag-btn{width:auto;flex:1 1 0!important}
+.vs-drag-btn:hover{border-color:#00d1ff;color:#fff}
+.vs-drag-btn.active{border-color:#00d1ff;background:rgba(0,209,255,.16);color:#c8f7ff}
 .vs-sl{display:grid;grid-template-columns:72px 1fr 44px;align-items:center;gap:7px;font-size:.77rem;color:#c7cbd6}
 .vs-sl output{font-family:Consolas,monospace;text-align:right;color:#fff}
 .vs-checks{display:flex;gap:12px;flex-wrap:wrap;font-size:.78rem;color:#c7cbd6}
@@ -196,6 +201,7 @@ body.cd-virtual-mode #vs-gc-bar{display:grid}
 .vs-gc-quick{display:flex;align-items:center;gap:5px;flex:1 1 260px;min-width:0}
 .vs-gc-quick input{height:30px;font-size:.79rem;flex:1;min-width:120px}
 .vs-gc-quick button,.vs-gc-acts button{height:30px;padding:0 10px;font-size:.75rem;font-weight:700;white-space:nowrap;flex:none}
+#vs-qgc-go{min-width:96px;justify-content:center}
 .vs-gc-acts{display:flex;align-items:center;gap:5px;flex:none}
 .vs-gc-pills{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
 .vs-gc-pill{
@@ -205,3 +211,22 @@ body.cd-virtual-mode #vs-gc-bar{display:grid}
 .vs-gc-pill:hover{border-color:#586592;color:#fff}
 .vs-gc-pill.on{border-color:#00d1ff;background:rgba(0,209,255,.16);color:#bff5ff;box-shadow:0 0 0 1px rgba(0,209,255,.25)}
 .vs-gc-pill.spon.on{border-color:#7c5cff;background:rgba(124,92,255,.2);color:#e4ddff}
+
+/* Compactação 100vh sem rolagem no Cenário Virtual */
+@media(min-width:961px){
+  body.cd-virtual-mode #cd-vset-dock{margin-top:0!important;gap:6px!important;flex:0 0 auto!important}
+  body.cd-virtual-mode .vs-cam-head h2{font-size:.86rem!important}
+  body.cd-virtual-mode .vs-cam-head-acts button,
+  body.cd-virtual-mode .vs-cam-head-acts select{height:27px!important;font-size:.73rem!important}
+  body.cd-virtual-mode .vs-shot-card canvas{aspect-ratio:2.1/1!important}
+  body.cd-virtual-mode .vs-shot-card .cap{padding:4px 6px!important;font-size:.72rem!important}
+  body.cd-virtual-mode #vs-gc-bar{margin-top:0!important;padding:6px 9px!important;gap:5px!important;flex:0 0 auto!important}
+  body.cd-virtual-mode .vs-gc-quick input,
+  body.cd-virtual-mode .vs-gc-quick button,
+  body.cd-virtual-mode .vs-gc-acts button{height:26px!important;font-size:.72rem!important}
+  body.cd-virtual-mode .vs-gc-pill{height:23px!important;font-size:.7rem!important;padding:0 8px!important}
+  body.cd-virtual-mode .vs-steps{margin:6px 8px 0!important;padding:2px!important}
+  body.cd-virtual-mode .vs-steps button{height:27px!important;font-size:.74rem!important}
+  body.cd-virtual-mode .vs-sec{padding:9px 11px!important;gap:7px!important}
+  body.cd-virtual-mode .vs-thumb span{padding:4px 6px!important;font-size:.72rem!important}
+}

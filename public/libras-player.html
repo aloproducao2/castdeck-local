@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>CastDeck · Libras Automática (VLibras 3D)</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: transparent !important;
+      font-family: Inter, system-ui, sans-serif;
+    }
+    #gameContainer {
+      width: 100vw; height: 100vh;
+      background: transparent !important;
+    }
+    #gameContainer canvas {
+      width: 100% !important;
+      height: 100% !important;
+      display: block;
+      background: transparent !important;
+    }
+  </style>
+  <script>
+    // Garante alpha + preserveDrawingBuffer no WebGL antes da Unity inicializar,
+    // permitindo capturar o personagem 3D diretamente para o compositor do CastDeck.
+    (() => {
+      const origGetContext = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (type, attrs) {
+        if (type === 'webgl' || type === 'webgl2' || type === 'experimental-webgl') {
+          const merged = Object.assign({}, attrs || {}, {
+            alpha: true,
+            premultipliedAlpha: false,
+            preserveDrawingBuffer: true,
+          });
+          return origGetContext.call(this, type, merged);
+        }
+        return origGetContext.call(this, type, attrs);
+      };
+    })();
+  </script>
+</head>
+<body>
+  <div id="gameContainer"></div>
+  <script src="/libras/app/unity/unity-loader.js"></script>
+  <script>
+    (() => {
+      const qp = new URLSearchParams(location.search);
+      let avatar = ['icaro', 'hosana', 'guga'].includes(qp.get('avatar')) ? qp.get('avatar') : 'icaro';
+      let speed = Math.max(0.7, Math.min(2.6, Number(qp.get('speed')) || 1.85));
+
+      let gameInstance = null;
+      let loaded = false;
+      let ready = false;
+      let playing = false;
+      let progress = 0;
+      let currentGloss = '';
+      const queue = [];
+
+      const notify = (event, data = {}) => {
+        try {
+          window.parent?.postMessage({ type: 'castdeck_libras', event, data }, location.origin);
+        } catch {}
+      };
+
+      const sendUnity = (obj, method, param = '') => {
+        if (!gameInstance) return false;
+        try {
+          gameInstance.SendMessage(obj, method, param);
+          return true;
+        } catch (e) {
+          return false;
+        }
+      };
+
+      const applyPrefs = () => {
+        if (!loaded) return;
+        sendUnity('PlayerManager', 'setBaseUrl', `${location.origin}/libras/dic/`);
+        sendUnity('PlayerManager', 'setSubtitlesState', 0);
+        sendUnity('PlayerManager', 'Change', avatar);
+        sendUnity('PlayerManager', 'setSlider', speed);
+      };
+
+      const drainQueue = () => {
+        if (!ready || playing || !queue.length) return;
+        const next = queue.shift();
+        if (!next) return;
+        currentGloss = next;
+        playing = true;
+        sendUnity('PlayerManager', 'setPauseState', 0);
+        sendUnity('PlayerManager', 'playNow', next);
+        notify('playing', { gloss: next, queue: queue.length });
+      };
+
+      // Callbacks esperados pela build Unity WebGL do VLibras
+      window.onLoadPlayer = () => {
+        loaded = true;
+        applyPrefs();
+        // Alguns builds concluem boas-vindas imediatamente após carregar; garantimos prontidão em <= 1.5s
+        setTimeout(() => {
+          if (!ready) {
+            ready = true;
+            notify('ready', { avatar, speed });
+            drainQueue();
+          }
+        }, 500);
+        notify('loaded', { avatar });
+      };
+
+      window.FinishWelcome = (val) => {
+        if (val === 'True' || val === true || !ready) {
+          ready = true;
+          notify('ready', { avatar, speed });
+          drainQueue();
+        }
+      };
+
+      let playWatchdog = null;
+      window.onPlayingStateChange = (isPlaying, isPaused, isInterval, isLoading) => {
+        const nowPlaying = isPlaying === 'True' || isPlaying === true;
+        const nowLoading = isLoading === 'True' || isLoading === true;
+        playing = nowPlaying || nowLoading;
+        if (playWatchdog) {
+          clearTimeout(playWatchdog);
+          playWatchdog = null;
+        }
+        if (playing) {
+          const tokCount = Math.max(1, String(currentGloss || '').trim().split(/\s+/).filter(Boolean).length);
+          playWatchdog = setTimeout(() => {
+            playWatchdog = null;
+            if (playing && ready) {
+              playing = false;
+              notify('idle', { gloss: currentGloss, watchdog: true });
+              setTimeout(drainQueue, 10);
+            }
+          }, Math.max(6000, tokCount * 2200));
+        } else if (ready) {
+          notify('idle', { gloss: currentGloss });
+          setTimeout(drainQueue, 10);
+        }
+      };
+
+      window.CounterGloss = () => {};
+      window.GetAvatar = (a) => {
+        if (a) avatar = String(a).toLowerCase();
+      };
+
+      function initUnity() {
+        if (typeof UnityLoader === 'undefined' || !UnityLoader.SystemInfo?.hasWebGL) {
+          notify('error', { message: 'WebGL indisponível neste navegador.' });
+          return;
+        }
+        try {
+          gameInstance = UnityLoader.instantiate('gameContainer', '/libras/app/unity/playerweb.json?v=7.12.2', {
+            onProgress: (_inst, p) => {
+              progress = Math.round((Number(p) || 0) * 100);
+              notify('progress', { progress });
+            },
+            compatibilityCheck: (_inst, ok, err) => {
+              if (UnityLoader.SystemInfo.hasWebGL) ok();
+              else {
+                notify('error', { message: 'Seu navegador não suporta WebGL para o avatar 3D.' });
+                err();
+              }
+            },
+          });
+        } catch (e) {
+          notify('error', { message: e?.message || 'Falha ao iniciar o player 3D do VLibras.' });
+        }
+      }
+
+      window.__librasPlayer = {
+        getCanvas: () => document.querySelector('#gameContainer canvas'),
+        getState: () => ({ loaded, ready, playing, progress, avatar, speed, currentGloss, queueLength: queue.length }),
+        getQueue: () => queue.slice(),
+        playGloss: (gloss) => {
+          const g = String(gloss || '').trim();
+          if (!g) return false;
+          // Mescla blocos pendentes até 12 tokens para manter reprodução contínua sem perder palavras na fila
+          const addTokens = g.split(/\s+/).filter(Boolean).length;
+          if (queue.length > 0) {
+            const last = queue[queue.length - 1];
+            const lastTokens = last.split(/\s+/).filter(Boolean).length;
+            if (lastTokens + addTokens <= 12) {
+              queue[queue.length - 1] = `${last} ${g}`;
+              drainQueue();
+              return true;
+            }
+          }
+          // Teto alto de segurança (só compacta se acumular >12 blocos sem consumir, evitando descarte silencioso)
+          if (queue.length >= 12) {
+            const head = queue.shift();
+            queue[0] = `${head} ${queue[0]}`;
+          }
+          queue.push(g);
+          drainQueue();
+          return true;
+        },
+        setAvatar: (next) => {
+          if (['icaro', 'hosana', 'guga'].includes(next) && next !== avatar) {
+            avatar = next;
+            if (loaded) sendUnity('PlayerManager', 'Change', avatar);
+          }
+        },
+        setSpeed: (val) => {
+          const v = Math.max(0.7, Math.min(2.6, Number(val) || 1.85));
+          speed = v;
+          if (loaded) sendUnity('PlayerManager', 'setSlider', speed);
+        },
+        stop: () => {
+          queue.length = 0;
+          playing = false;
+          if (loaded) sendUnity('PlayerManager', 'stopAll', '');
+        },
+      };
+
+      window.addEventListener('message', (ev) => {
+        if (ev.origin !== location.origin || !ev.data || ev.data.type !== 'castdeck_libras_cmd') return;
+        const { cmd, payload } = ev.data;
+        if (cmd === 'play') window.__librasPlayer.playGloss(payload?.gloss);
+        else if (cmd === 'avatar') window.__librasPlayer.setAvatar(payload?.avatar);
+        else if (cmd === 'speed') window.__librasPlayer.setSpeed(payload?.speed);
+        else if (cmd === 'stop') window.__librasPlayer.stop();
+      });
+
+      initUnity();
+    })();
+  </script>
+</body>
+</html>

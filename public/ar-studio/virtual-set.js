@@ -44,6 +44,8 @@
     driftOn: true,
     orbit: 0,
     zoomPct: 100,
+    camPanX: 0,
+    camPanY: 0,
     transDur: 900,
     brand: 'CAST',
     line: '',
@@ -85,6 +87,7 @@
   let slateCv = null, slateCtx = null, slateKey = '';
   let screenCv = null, screenCtx = null;
   let winCv = null, winCtx = null;
+  let prevSourceLabel = '';
   let vsCanvas = null, vsCtx = null; // Canvas dedicado 1280×720 opaco da fonte "ar:virtual" (zero tracking!)
   let rafId = 0;
   let lastTimeUiAt = 0;
@@ -579,6 +582,7 @@
     const countEl = panelEl?.querySelector('#vs-pl-count');
     if (clearBtn) clearBtn.hidden = screenPlaylist.length === 0;
     if (countEl) countEl.textContent = screenPlaylist.length ? `${playlistIdx + 1}/${screenPlaylist.length}` : '0/0';
+    syncSummaryUi();
     if (!box) return;
     if (!screenPlaylist.length) {
       box.innerHTML = '<div class="vs-pl-empty">Nenhum arquivo na playlist.</div>';
@@ -840,22 +844,96 @@
     return { zoom: z, cx: Math.max(b, Math.min(1 - b, n.cx)), cy: Math.max(b, Math.min(1 - b, n.cy)), theme: n.theme };
   };
 
-  function computeTargetCamNorm(now = 0) {
+  const CAM_NAMES = ['Geral', 'Aberta', 'Apresentador', 'Telão'];
+  const CUSTOM_SHOTS_KEY = 'castar.vs.customShots.v1';
+  let customShots = {};
+  try { customShots = JSON.parse(localStorage.getItem(CUSTOM_SHOTS_KEY) || '{}') || {}; } catch { customShots = {}; }
+  let dragMode = false;
+  let dragInfo = null;
+
+  function shotKey(theme = state.theme, camIdx = state.camIdx) {
+    return `${theme}:${camIdx}`;
+  }
+  function saveCustomShots() {
+    try { localStorage.setItem(CUSTOM_SHOTS_KEY, JSON.stringify(customShots)); } catch {}
+  }
+  function loadCamOffsets(theme = state.theme, camIdx = state.camIdx) {
+    const saved = customShots[shotKey(theme, camIdx)];
+    if (saved && typeof saved === 'object') {
+      state.zoomPct = Math.max(80, Math.min(180, Number(saved.zoomPct) || 100));
+      state.camPanX = Math.max(-45, Math.min(45, Number(saved.panX) || 0));
+      state.camPanY = Math.max(-35, Math.min(35, Number(saved.panY) || 0));
+    } else {
+      state.zoomPct = 100;
+      state.camPanX = 0;
+      state.camPanY = 0;
+    }
+  }
+  function syncCamSlidersUi() {
+    if (!panelEl) return;
+    const z = panelEl.querySelector('#vs-zoom'), zo = panelEl.querySelector('#vs-zoom-o');
+    const px = panelEl.querySelector('#vs-panx'), pxo = panelEl.querySelector('#vs-panx-o');
+    const py = panelEl.querySelector('#vs-pany'), pyo = panelEl.querySelector('#vs-pany-o');
+    const lbl = panelEl.querySelector('#vs-cam-active-lbl');
+    if (z) z.value = String(Math.round(state.zoomPct));
+    if (zo) zo.textContent = `${Math.round(state.zoomPct)}%`;
+    if (px) px.value = String(Math.round(state.camPanX));
+    if (pxo) pxo.textContent = String(Math.round(state.camPanX));
+    if (py) py.value = String(Math.round(state.camPanY));
+    if (pyo) pyo.textContent = String(Math.round(state.camPanY));
+    if (lbl) lbl.textContent = `Câmera ${state.camIdx + 1} · ${CAM_NAMES[state.camIdx] || 'Plano'}${customShots[shotKey()] ? ' (editada)' : ''}`;
+  }
+  function syncSummaryUi() {
+    if (!panelEl) return;
+    const sDesk = panelEl.querySelector('#vs-sum-desk');
+    const sScr = panelEl.querySelector('#vs-sum-scr');
+    const sCut = panelEl.querySelector('#vs-sum-cut');
+    if (sDesk) sDesk.textContent = state.deskOn ? 'Bancada ON' : 'Bancada OFF';
+    if (sScr) sScr.textContent = state.screenSource === 'upload' ? `Playlist (${screenPlaylist.length})` : state.screenSource === 'castdeck' ? 'CastDeck' : 'Arte';
+    if (sCut) sCut.textContent = state.cutout === 'longpipe' ? 'IA Longpipe' : state.cutout === 'chroma' ? 'Chroma' : 'Original';
+    // Toggle visibility of contextual Telão sections
+    const slateSec = panelEl.querySelector('#vs-slate-sec');
+    const upSec = panelEl.querySelector('#vs-scr-up-row');
+    const idRow = panelEl.querySelector('#vs-scr-id-row');
+    const audBox = panelEl.querySelector('#vs-audio-box');
+    if (slateSec) slateSec.hidden = state.screenSource !== 'slate';
+    if (upSec) upSec.hidden = state.screenSource !== 'upload';
+    if (idRow) idRow.hidden = state.screenSource !== 'castdeck';
+    if (audBox) audBox.hidden = state.screenSource !== 'upload';
+  }
+  function setDragMode(on) {
+    dragMode = !!on;
+    document.getElementById('stage')?.classList.toggle('cd-editing', dragMode);
+    const b1 = panelEl?.querySelector('#vs-drag-toggle');
+    const b2 = panelEl?.querySelector('#vs-drag-toggle-cam');
+    for (const b of [b1, b2]) {
+      if (!b) continue;
+      b.classList.toggle('active', dragMode);
+      b.textContent = dragMode ? '✓ Arrastando na tela' : 'Arrastar na tela';
+    }
+    if (dragMode) window.toast?.('Arraste para mover a pessoa · Shift+arrastar move a câmera · Roda escala/zoom · Duplo clique centraliza.');
+  }
+
+  function computeTargetCamNorm(now = 0, theme = state.theme, camIdx = state.camIdx, useCurrentOffsets = true) {
     const base = setsMod.shotNorm
-      ? setsMod.shotNorm(state.theme, state.camIdx)
-      : { zoom: 1, cx: 0.5, cy: 0.5, theme: state.theme };
-    let zoom = base.zoom * Math.max(0.8, state.zoomPct / 100);
-    let cx = base.cx;
-    let cy = base.cy;
+      ? setsMod.shotNorm(theme, camIdx)
+      : { zoom: 1, cx: 0.5, cy: 0.5, theme };
+    const saved = customShots[shotKey(theme, camIdx)];
+    const zPct = useCurrentOffsets ? state.zoomPct : (saved?.zoomPct ?? 100);
+    const pX = useCurrentOffsets ? state.camPanX : (saved?.panX ?? 0);
+    const pY = useCurrentOffsets ? state.camPanY : (saved?.panY ?? 0);
+    let zoom = base.zoom * Math.max(0.8, zPct / 100);
+    let cx = base.cx + pX / 200;
+    let cy = base.cy + pY / 200;
     // Movimento sutil contínuo de estúdio (Ken Burns bem suave; atenua durante corte/transição)
-    if (state.driftOn && !state.anim && now > 0) {
+    if (useCurrentOffsets && state.driftOn && !state.anim && now > 0) {
       const t = now * 0.00022;
       const amt = Math.min(1, (zoom - 1) * 2 + 0.15);
       zoom *= 1 + Math.sin(t * 0.73) * 0.012 * amt;
       cx += Math.sin(t * 1.07) * 0.007 * amt;
       cy += Math.cos(t * 0.89) * 0.004 * amt;
     }
-    return clampNormCam({ zoom, cx, cy, theme: state.theme });
+    return clampNormCam({ zoom, cx, cy, theme });
   }
 
   function startCamAnim(nextTheme, nextCam) {
@@ -865,6 +943,8 @@
     const changedSet = nextTheme !== state.theme;
     state.theme = nextTheme;
     state.camIdx = nextCam;
+    loadCamOffsets(nextTheme, nextCam);
+    syncCamSlidersUi();
     const to = computeTargetCamNorm(0);
     if (changedSet || state.transDur <= 0) {
       state.curCamNorm = { ...to };
@@ -1041,8 +1121,8 @@
       if (!cv) continue;
       const ctx = cv.getContext('2d');
       ctx.clearRect(0, 0, cv.width, cv.height);
-      const cam = setsMod.shot(state.theme, Math.min(3, i));
-      const rawP = setsMod.lensPlate(cam);
+      const camNorm = computeTargetCamNorm(0, state.theme, Math.min(3, i), false);
+      const rawP = setsMod.lensPlateSmooth ? setsMod.lensPlateSmooth(camNorm) : setsMod.lensPlate(setsMod.shot(state.theme, Math.min(3, i)));
       const P = customSpec ? Object.assign(rawP, { set: effectiveSet(rawP.set) }) : rawP;
       const scr = (state.screenSource === 'upload' && screenMedia && (!(screenMedia instanceof HTMLVideoElement) || screenMedia.readyState >= 2))
         ? screenMedia
@@ -1175,7 +1255,7 @@
           const qBtn = document.getElementById('vs-qgc-go');
           if (qBtn) qBtn.textContent = q.show ? '■ Tirar GC' : '▶ Subir GC';
           const rodaBtn = document.getElementById('vs-gc-roda');
-          if (rodaBtn) rodaBtn.classList.toggle('on', !!sw?.isRunning?.());
+          if (rodaBtn) rodaBtn.classList.toggle('on', !!sw?.isLive?.());
           const pillsEl = document.getElementById('vs-gc-pills');
           if (!pillsEl || !tpls) return;
           const activeId = tpls.activeId?.();
@@ -1209,7 +1289,7 @@
         document.getElementById('vs-gc-roda').onclick = () => {
           const sw = window.CastArSponsorWheel;
           if (!sw) return;
-          if (sw.isRunning?.()) sw.stop?.();
+          if (sw.isLive?.()) sw.stop?.();
           else if (!sw.start?.()) sw.open?.();
         };
         document.getElementById('vs-gc-new').onclick = () => window.CastArTemplates?.openManager?.();
@@ -1230,17 +1310,22 @@
     div.id = 'cd-vset-panel';
     div.hidden = true;
     div.innerHTML = `
-      <div class="vs-steps">
-        <button data-step="1" class="active">Cenário</button>
-        <button data-step="2">Pessoa</button>
-        <button data-step="3">Câmera</button>
-        <button data-step="4">Playout</button>
+      <div class="vs-steps" role="tablist" aria-label="Ajustes do Cenário Virtual">
+        <button type="button" data-step="1" class="active">Estúdio</button>
+        <button type="button" data-step="2">Pessoa</button>
+        <button type="button" data-step="3">Telão</button>
+        <button type="button" data-step="4">Câmera</button>
+      </div>
+      <div class="vs-summary" id="vs-summary">
+        <span id="vs-sum-desk">Bancada ON</span>
+        <span id="vs-sum-cut">IA Longpipe</span>
+        <span id="vs-sum-scr">Arte</span>
       </div>
 
-      <!-- ABA 1: CENÁRIO E IDENTIDADE -->
+      <!-- ABA 1: ESTÚDIO E IDENTIDADE -->
       <div class="vs-pane" data-pane="1">
         <div class="vs-sec">
-          <div class="vs-sec-head"><h4>Estúdios</h4></div>
+          <div class="vs-sec-head"><h4>Cenário</h4></div>
           <div class="vs-family" id="vs-fam">
             <button type="button" data-fam="desk" class="active">Com bancada</button>
             <button type="button" data-fam="open">Sem bancada</button>
@@ -1258,11 +1343,134 @@
             <button type="button" class="vs-thumb" data-theme="11"><img src="/ar-studio/virtual/lounge-set.jpg" alt="Lounge"><span>Lounge Esportes</span></button>
           </div>
           <div class="vs-row">
-            <label class="btn primary" style="flex:1">Meu cenário (img/vídeo)<input type="file" id="vs-bg-file" accept="image/*,video/*" hidden></label>
+            <label class="btn" style="flex:1">Usar meu cenário (img/vídeo)<input type="file" id="vs-bg-file" accept="image/*,video/*" hidden></label>
             <button type="button" id="vs-bg-clear" hidden>Padrão</button>
           </div>
+        </div>
+        <div class="vs-sec">
+          <h4>Identidade & Cor</h4>
+          <div class="vs-swatches" id="vs-colors" aria-label="Cor de destaque do estúdio">
+            ${['#7c5cff', '#00d1ff', '#17be80', '#f8a51b', '#ef3946'].map((hex) => `<button type="button" class="vs-sw${hex === state.color ? ' active' : ''}" data-vs-col="${hex}" style="background:${hex}" aria-label="Cor ${hex}"></button>`).join('')}
+            <label class="vs-sw-custom" title="Cor personalizada">+<input type="color" id="vs-color-pick" value="${state.color}"></label>
+          </div>
+          <div class="vs-row">
+            <input type="text" id="vs-brand" value="CAST" maxlength="16" placeholder="Nome na bancada">
+            <label class="btn">Logo<input type="file" id="vs-brand-file" accept="image/png,image/webp,image/jpeg" hidden></label>
+            <button type="button" id="vs-brand-clear" hidden>✕</button>
+          </div>
+          <div class="vs-checks">
+            <label><input type="checkbox" id="vs-desk" checked>Bancada na frente</label>
+            <label><input type="checkbox" id="vs-ar-top">Grafismos AR por cima</label>
+          </div>
+          <details class="vs-fold">
+            <summary>Modelo PNG & Guia JSON</summary>
+            <div class="vs-fold-body">
+              <div class="vs-row">
+                <button type="button" id="vs-dl-tpl" style="flex:1">Modelo PNG</button>
+                <button type="button" id="vs-dl-json">Guia JSON</button>
+                <label class="btn" title="Importar coordenadas screenQuad/windowQuad via Guia JSON">Importar<input type="file" id="vs-json-file" accept=".json,application/json" hidden></label>
+              </div>
+              <p class="vs-hint">Baixe o modelo 1672×941, crie seu cenário e importe o JSON para alinhar telão e janela.</p>
+            </div>
+          </details>
+        </div>
+      </div>
+
+      <!-- ABA 2: PESSOA + RECORTE IA LONGPIPE -->
+      <div class="vs-pane" data-pane="2" hidden>
+        <div class="vs-sec">
+          <h4>Apresentador</h4>
+          <div class="vs-seg3" id="vs-hsrc">
+            <button type="button" data-hsrc="sample" class="active">Exemplo</button>
+            <button type="button" data-hsrc="webcam">Webcam</button>
+            <button type="button" data-hsrc="castdeck">CastDeck</button>
+          </div>
+          <div class="vs-row" id="vs-host-id-row" hidden><select id="vs-host-id">${optsHtml}</select></div>
+          <div class="vs-seg3" id="vs-cutout">
+            <button type="button" data-cut="longpipe" class="active">IA Longpipe</button>
+            <button type="button" data-cut="chroma">Chroma Verde</button>
+            <button type="button" data-cut="none">Original</button>
+          </div>
+          <div class="vs-status" id="vs-cut-status" data-state="idle">Escolha Webcam ou CastDeck para ativar a remoção de fundo IA.</div>
+          <label class="vs-sl" id="vs-tol-row" hidden><span>Corte verde</span><input type="range" id="vs-tol" min="15" max="110" value="52"><output id="vs-tol-o">52</output></label>
+        </div>
+        <div class="vs-sec">
+          <div class="vs-sec-head">
+            <h4>Posição & Escala</h4>
+            <button type="button" id="vs-center" class="quiet" style="height:26px;font-size:.75rem">Centralizar</button>
+          </div>
+          <button type="button" id="vs-drag-toggle" class="vs-drag-btn">Arrastar na tela</button>
+          <div class="vs-checks">
+            <label><input type="checkbox" id="vs-show-host" checked>Mostrar pessoa</label>
+            <label><input type="checkbox" id="vs-mirror">Espelhar</label>
+          </div>
+          <label class="vs-sl"><span>Tamanho</span><input type="range" id="vs-hs" min="60" max="140" value="100"><output id="vs-hs-o">100%</output></label>
+          <label class="vs-sl"><span>Pos. X</span><input type="range" id="vs-hx" min="-80" max="80" value="0"><output id="vs-hx-o">0</output></label>
+          <label class="vs-sl"><span>Pos. Y</span><input type="range" id="vs-hy" min="-60" max="60" value="0"><output id="vs-hy-o">0</output></label>
+        </div>
+      </div>
+
+      <!-- ABA 3: TELÃO & JANELA (TODA MÍDIA NUM LUGAR SÓ) -->
+      <div class="vs-pane" data-pane="3" hidden>
+        <div class="vs-sec">
+          <div class="vs-sec-head">
+            <h4>Sinal do Telão</h4>
+            <button type="button" id="vs-scr-full" style="height:27px;padding:0 9px;border-color:#00d1ff;color:#b8f3ff;font-weight:700;font-size:.74rem">Telão cheia</button>
+          </div>
+          <div class="vs-seg3" id="vs-ssrc">
+            <button type="button" data-ssrc="slate" class="active">Arte</button>
+            <button type="button" data-ssrc="upload">Playlist</button>
+            <button type="button" data-ssrc="castdeck">CastDeck</button>
+          </div>
+          <div class="vs-row" style="align-items:center">
+            <span style="font-size:.76rem;color:#c7cbd6">Enquadramento</span>
+            <select id="vs-scr-fit" style="margin-left:auto;min-width:130px">
+              <option value="cover" selected>Preencher</option>
+              <option value="contain">Enquadrar</option>
+              <option value="stretch">Esticar</option>
+            </select>
+          </div>
+          <div class="vs-row" id="vs-scr-id-row" hidden><select id="vs-scr-id">${optsHtml}</select></div>
+        </div>
+        <div class="vs-sec" id="vs-slate-sec">
+          <h4>Textos da Arte</h4>
+          <div class="vs-row"><input type="text" id="vs-line" maxlength="24" placeholder="Linha de cima (ex: ESPORTES)"></div>
+          <div class="vs-row"><input type="text" id="vs-title" maxlength="22" placeholder="Título principal"></div>
+          <div class="vs-row"><input type="text" id="vs-sub" maxlength="22" placeholder="Subtítulo"></div>
+        </div>
+        <div class="vs-sec" id="vs-scr-up-row" hidden>
+          <div class="vs-row">
+            <label class="btn primary" style="flex:1">+ Imagens / vídeos<input type="file" id="vs-scr-file" accept="image/*,video/*" multiple hidden></label>
+            <button type="button" id="vs-scr-clear" hidden>Limpar</button>
+          </div>
+          <div class="vs-pl-bar">
+            <button type="button" id="vs-pl-prev" title="Anterior">⏮</button>
+            <button type="button" id="vs-pl-next" title="Próximo">⏭</button>
+            <span id="vs-pl-count" style="font-family:Consolas,monospace;color:#fff">0/0</span>
+            <label style="display:inline-flex;align-items:center;gap:3px;margin-left:auto" title="Segundos por imagem">Img(s)<input type="number" id="vs-pl-sec" min="2" max="120" value="8"></label>
+            <label style="display:inline-flex;align-items:center;gap:3px;cursor:pointer"><input type="checkbox" id="vs-pl-auto" checked>Auto</label>
+            <label style="display:inline-flex;align-items:center;gap:3px;cursor:pointer"><input type="checkbox" id="vs-pl-loop" checked>Loop</label>
+          </div>
+          <div class="vs-pl-list" id="vs-pl-list">
+            <div class="vs-pl-empty">Nenhum arquivo na playlist.</div>
+          </div>
+        </div>
+        <div class="vs-sec" id="vs-audio-box" hidden>
+          <div class="vs-sec-head">
+            <h4>Áudio do Telão</h4>
+            <span id="vs-vid-time" style="font-family:Consolas,monospace;font-size:.72rem;color:#98a2bd">--:--</span>
+            <label style="display:inline-flex;align-items:center;gap:4px;font-size:.75rem;color:#c7cbd6;cursor:pointer"><input type="checkbox" id="vs-vid-loop" checked>Loop</label>
+          </div>
+          <div class="vs-row">
+            <button type="button" id="vs-vid-play">⏸ Pausar</button>
+            <button type="button" id="vs-vid-mute">🔇 Mutado</button>
+            <span id="vs-vid-vol-o" style="font-family:Consolas,monospace;font-size:.74rem;margin-left:auto">80%</span>
+          </div>
+          <input type="range" id="vs-vid-vol" min="0" max="100" value="80" style="width:100%;accent-color:#00d1ff">
+        </div>
+        <div class="vs-sec">
           <details class="vs-fold" id="vs-win-fold">
-            <summary>Janela transparente / screenQuad</summary>
+            <summary>Janela atrás do cenário</summary>
             <div class="vs-fold-body">
               <div class="vs-row">
                 <label class="btn" style="flex:1;border-color:#00d1ff;color:#b8f3ff">+ Janela<input type="file" id="vs-win-file" accept="image/*,video/*" multiple hidden></label>
@@ -1282,25 +1490,23 @@
                   <option value="stretch">Esticar</option>
                 </select>
               </div>
-              <div class="vs-pl-box" id="vs-win-pl-box">
-                <div class="vs-pl-bar">
-                  <button type="button" id="vs-win-prev" title="Anterior">⏮</button>
-                  <button type="button" id="vs-win-next" title="Próximo">⏭</button>
-                  <span id="vs-win-pl-count" style="font-family:Consolas,monospace;color:#fff">0/0</span>
-                  <label style="display:inline-flex;align-items:center;gap:3px;margin-left:auto" title="Segundos por imagem">Img(s)<input type="number" id="vs-win-sec" min="2" max="120" value="8"></label>
-                  <label style="display:inline-flex;align-items:center;gap:3px;cursor:pointer"><input type="checkbox" id="vs-win-auto" checked>Auto</label>
-                  <label style="display:inline-flex;align-items:center;gap:3px;cursor:pointer"><input type="checkbox" id="vs-win-pl-loop" checked>Loop</label>
-                </div>
-                <div class="vs-pl-list" id="vs-win-pl-list">
-                  <div class="vs-pl-empty">Nenhum arquivo na janela.</div>
-                </div>
+              <div class="vs-pl-bar">
+                <button type="button" id="vs-win-prev" title="Anterior">⏮</button>
+                <button type="button" id="vs-win-next" title="Próximo">⏭</button>
+                <span id="vs-win-pl-count" style="font-family:Consolas,monospace;color:#fff">0/0</span>
+                <label style="display:inline-flex;align-items:center;gap:3px;margin-left:auto" title="Segundos por imagem">Img(s)<input type="number" id="vs-win-sec" min="2" max="120" value="8"></label>
+                <label style="display:inline-flex;align-items:center;gap:3px;cursor:pointer"><input type="checkbox" id="vs-win-auto" checked>Auto</label>
+                <label style="display:inline-flex;align-items:center;gap:3px;cursor:pointer"><input type="checkbox" id="vs-win-pl-loop" checked>Loop</label>
+              </div>
+              <div class="vs-pl-list" id="vs-win-pl-list">
+                <div class="vs-pl-empty">Nenhum arquivo na janela.</div>
               </div>
               <div id="vs-win-audio-box">
                 <div class="vs-row">
                   <button type="button" id="vs-win-play">⏸ Pausar</button>
                   <button type="button" id="vs-win-mute">🔇 Mutado</button>
                   <label style="display:inline-flex;align-items:center;gap:3px;font-size:.74rem;color:#c7cbd6;cursor:pointer"><input type="checkbox" id="vs-win-loop" checked>Loop</label>
-                  <span id="vs-win-time" style="font-family:Consolas,monospace;font-size:.72rem;color:#94a3b8;margin-left:auto">--:--</span>
+                  <span id="vs-win-time" style="font-family:Consolas,monospace;font-size:.72rem;color:#98a2bd;margin-left:auto">--:--</span>
                 </div>
                 <div class="vs-row" style="align-items:center;margin-top:4px">
                   <input type="range" id="vs-win-vol" min="0" max="100" value="80" style="flex:1;accent-color:#00d1ff">
@@ -1309,136 +1515,27 @@
               </div>
             </div>
           </details>
-          <details class="vs-fold">
-            <summary>Modelo PNG & Guia JSON</summary>
-            <div class="vs-fold-body">
-              <div class="vs-row">
-                <button type="button" id="vs-dl-tpl" style="flex:1">Modelo PNG</button>
-                <button type="button" id="vs-dl-json">Guia JSON</button>
-                <label class="btn" title="Importar coordenadas screenQuad/windowQuad via Guia JSON">Importar<input type="file" id="vs-json-file" accept=".json,application/json" hidden></label>
-              </div>
-              <p class="vs-hint">Baixe o modelo 1672×941, crie seu cenário e importe o JSON para ajustar telão e janela automaticamente.</p>
-            </div>
-          </details>
-        </div>
-        <div class="vs-sec">
-          <h4>Identidade & Bancada</h4>
-          <div class="vs-row">
-            <input type="text" id="vs-brand" value="CAST" maxlength="16" placeholder="Nome na bancada">
-            <label class="btn">Logo<input type="file" id="vs-brand-file" accept="image/png,image/webp,image/jpeg" hidden></label>
-            <button type="button" id="vs-brand-clear" hidden>✕</button>
-          </div>
-          <div class="vs-checks">
-            <label><input type="checkbox" id="vs-desk" checked>Bancada na frente</label>
-            <label><input type="checkbox" id="vs-ar-top">Grafismos AR por cima</label>
-          </div>
         </div>
       </div>
 
-      <!-- ABA 2: PESSOA + RECORTE IA LONGPIPE -->
-      <div class="vs-pane" data-pane="2" hidden>
-        <div class="vs-sec">
-          <h4>Apresentador</h4>
-          <div class="vs-seg3" id="vs-hsrc">
-            <button data-hsrc="sample" class="active">Exemplo</button>
-            <button data-hsrc="webcam">Webcam</button>
-            <button data-hsrc="castdeck">CastDeck</button>
-          </div>
-          <div class="vs-row" id="vs-host-id-row" hidden><select id="vs-host-id">${optsHtml}</select></div>
-          <div class="vs-seg3" id="vs-cutout">
-            <button data-cut="longpipe" class="active">IA Longpipe</button>
-            <button data-cut="chroma">Chroma Verde</button>
-            <button data-cut="none">Original</button>
-          </div>
-          <div class="vs-status" id="vs-cut-status" data-state="idle">Escolha Webcam ou CastDeck para ativar a remoção de fundo IA.</div>
-          <label class="vs-sl" id="vs-tol-row" hidden><span>Corte verde</span><input type="range" id="vs-tol" min="15" max="110" value="52"><output id="vs-tol-o">52</output></label>
-        </div>
-        <div class="vs-sec">
-          <div class="vs-sec-head">
-            <h4>Posição</h4>
-            <button type="button" id="vs-center" class="quiet" style="height:26px;font-size:.75rem">Centralizar</button>
-          </div>
-          <div class="vs-checks">
-            <label><input type="checkbox" id="vs-show-host" checked>Mostrar pessoa</label>
-            <label><input type="checkbox" id="vs-mirror">Espelhar</label>
-          </div>
-          <label class="vs-sl"><span>Tamanho</span><input type="range" id="vs-hs" min="60" max="140" value="100"><output id="vs-hs-o">100%</output></label>
-          <label class="vs-sl"><span>Pos. X</span><input type="range" id="vs-hx" min="-80" max="80" value="0"><output id="vs-hx-o">0</output></label>
-          <label class="vs-sl"><span>Pos. Y</span><input type="range" id="vs-hy" min="-60" max="60" value="0"><output id="vs-hy-o">0</output></label>
-        </div>
-      </div>
-
-      <!-- ABA 3: CÂMERA VIRTUAL -->
-      <div class="vs-pane" data-pane="3" hidden>
-        <div class="vs-sec">
-          <h4>Enquadramento</h4>
-          <label class="vs-sl"><span>Zoom</span><input type="range" id="vs-zoom" min="80" max="160" value="100"><output id="vs-zoom-o">100%</output></label>
-          <div class="vs-checks">
-            <label><input type="checkbox" id="vs-drift" checked>Movimento sutil contínuo</label>
-          </div>
-          <p class="vs-hint">Use as teclas <b>1 a 4</b> para alternar os enquadramentos virtuais e <b>5</b> para cortar o telão em tela cheia.</p>
-        </div>
-        <div class="vs-sec">
-          <h4>Arte do Telão (quando parado)</h4>
-          <div class="vs-row"><input type="text" id="vs-line" maxlength="24" placeholder="Linha de cima (ex: ESPORTES)"></div>
-          <div class="vs-row"><input type="text" id="vs-title" maxlength="22" placeholder="Título do telão"></div>
-          <div class="vs-row"><input type="text" id="vs-sub" maxlength="22" placeholder="Subtítulo"></div>
-        </div>
-      </div>
-
-      <!-- ABA 4: PLAYOUT DO TELÃO -->
+      <!-- ABA 4: CÂMERA VIRTUAL & ENQUADRAMENTO -->
       <div class="vs-pane" data-pane="4" hidden>
         <div class="vs-sec">
           <div class="vs-sec-head">
-            <h4>Sinal do Telão</h4>
-            <button type="button" id="vs-scr-full" style="height:28px;padding:0 10px;border-color:#00d1ff;color:#b8f3ff;font-weight:700;font-size:.75rem">Telão em tela cheia</button>
+            <h4 id="vs-cam-active-lbl">Câmera 1 · Geral</h4>
+            <button type="button" id="vs-cam-reset" class="quiet" style="height:26px;font-size:.74rem">Resetar</button>
           </div>
-          <div class="vs-seg3" id="vs-ssrc">
-            <button data-ssrc="slate" class="active">Arte</button>
-            <button data-ssrc="upload">Playlist</button>
-            <button data-ssrc="castdeck">CastDeck</button>
+          <label class="vs-sl"><span>Zoom</span><input type="range" id="vs-zoom" min="80" max="180" value="100"><output id="vs-zoom-o">100%</output></label>
+          <label class="vs-sl"><span>Pan X</span><input type="range" id="vs-panx" min="-45" max="45" value="0"><output id="vs-panx-o">0</output></label>
+          <label class="vs-sl"><span>Pan Y</span><input type="range" id="vs-pany" min="-35" max="35" value="0"><output id="vs-pany-o">0</output></label>
+          <div style="display:grid;gap:6px">
+            <button type="button" id="vs-cam-save" class="primary" style="width:100%;height:34px">Salvar nesta câmera</button>
+            <button type="button" id="vs-drag-toggle-cam" class="vs-drag-btn">Arrastar na tela</button>
           </div>
-          <div class="vs-row" style="align-items:center">
-            <span style="font-size:.76rem;color:#c7cbd6">Enquadramento</span>
-            <select id="vs-scr-fit" style="margin-left:auto;min-width:130px">
-              <option value="cover" selected>Preencher (cover)</option>
-              <option value="contain">Enquadrar inteiro (contain)</option>
-              <option value="stretch">Esticar (stretch)</option>
-            </select>
+          <div class="vs-checks">
+            <label><input type="checkbox" id="vs-drift" checked>Movimento sutil contínuo</label>
           </div>
-          <div class="vs-row" id="vs-scr-id-row" hidden><select id="vs-scr-id">${optsHtml}</select></div>
-        </div>
-        <div class="vs-sec" id="vs-scr-up-row" hidden>
-          <div class="vs-row">
-            <label class="btn primary" style="flex:1">+ Adicionar imgs/vídeos<input type="file" id="vs-scr-file" accept="image/*,video/*" multiple hidden></label>
-            <button type="button" id="vs-scr-clear" hidden>Limpar</button>
-          </div>
-          <div class="vs-pl-box">
-            <div class="vs-pl-bar">
-              <button type="button" id="vs-pl-prev" title="Anterior">⏮</button>
-              <button type="button" id="vs-pl-next" title="Próximo">⏭</button>
-              <span id="vs-pl-count" style="font-family:Consolas,monospace;color:#fff">0/0</span>
-              <label style="display:inline-flex;align-items:center;gap:3px;margin-left:auto" title="Segundos por imagem">Img(s)<input type="number" id="vs-pl-sec" min="2" max="120" value="8"></label>
-              <label style="display:inline-flex;align-items:center;gap:3px;cursor:pointer"><input type="checkbox" id="vs-pl-auto" checked>Auto</label>
-              <label style="display:inline-flex;align-items:center;gap:3px;cursor:pointer"><input type="checkbox" id="vs-pl-loop" checked>Loop</label>
-            </div>
-            <div class="vs-pl-list" id="vs-pl-list">
-              <div class="vs-pl-empty">Nenhum arquivo na playlist.</div>
-            </div>
-          </div>
-        </div>
-        <div class="vs-sec" id="vs-audio-box">
-          <div class="vs-sec-head">
-            <h4>Áudio do Telão</h4>
-            <span id="vs-vid-time" style="font-family:Consolas,monospace;font-size:.72rem;color:#94a3b8">--:--</span>
-            <label style="display:inline-flex;align-items:center;gap:4px;font-size:.76rem;color:#c7cbd6;cursor:pointer"><input type="checkbox" id="vs-vid-loop" checked>Loop</label>
-          </div>
-          <div class="vs-row">
-            <button type="button" id="vs-vid-play">⏸ Pausar</button>
-            <button type="button" id="vs-vid-mute">🔇 Mutado</button>
-            <span id="vs-vid-vol-o" style="font-family:Consolas,monospace;font-size:.76rem;margin-left:auto">80%</span>
-          </div>
-          <input type="range" id="vs-vid-vol" min="0" max="100" value="80" style="width:100%;accent-color:#7c5cff">
+          <p class="vs-hint">Segure <b>Shift</b> enquanto arrasta no monitor para mover a câmera. Teclas <b>1–4</b> alternam câmeras e <b>5</b> corta para o telão cheio.</p>
         </div>
       </div>
     `;
@@ -1472,11 +1569,104 @@
       showStep(2);
       div.querySelector('[data-hsrc="webcam"]')?.click();
     };
-    // Zoom / drift na aba Câmera
+    // Cores do estúdio virtual
+    const applyVsColor = (hex) => {
+      state.color = hex;
+      div.querySelectorAll('[data-vs-col]').forEach((x) => x.classList.toggle('active', x.dataset.vsCol.toLowerCase() === hex.toLowerCase()));
+      const pk = div.querySelector('#vs-color-pick');
+      if (pk) pk.value = hex;
+      slateKey = '';
+      setTimeout(renderShotThumbs, 60);
+    };
+    div.querySelectorAll('[data-vs-col]').forEach((b) => { b.onclick = () => applyVsColor(b.dataset.vsCol); });
+    div.querySelector('#vs-color-pick')?.addEventListener('input', (e) => applyVsColor(e.target.value));
+
+    // Zoom / Pan X / Pan Y / Salvar / Resetar câmera virtual
     const zInp = div.querySelector('#vs-zoom');
-    if (zInp) zInp.oninput = (e) => { state.zoomPct = Number(e.target.value); div.querySelector('#vs-zoom-o').textContent = e.target.value + '%'; };
+    if (zInp) zInp.oninput = (e) => { state.zoomPct = Number(e.target.value); syncCamSlidersUi(); };
+    const pxInp = div.querySelector('#vs-panx');
+    if (pxInp) pxInp.oninput = (e) => { state.camPanX = Number(e.target.value); syncCamSlidersUi(); };
+    const pyInp = div.querySelector('#vs-pany');
+    if (pyInp) pyInp.oninput = (e) => { state.camPanY = Number(e.target.value); syncCamSlidersUi(); };
+    div.querySelector('#vs-cam-save')?.addEventListener('click', () => {
+      customShots[shotKey()] = { zoomPct: Math.round(state.zoomPct), panX: Math.round(state.camPanX), panY: Math.round(state.camPanY) };
+      saveCustomShots();
+      syncCamSlidersUi();
+      setTimeout(renderShotThumbs, 40);
+      window.toast?.(`Enquadramento salvo na câmera ${state.camIdx + 1} (${CAM_NAMES[state.camIdx]})!`);
+    });
+    div.querySelector('#vs-cam-reset')?.addEventListener('click', () => {
+      delete customShots[shotKey()];
+      saveCustomShots();
+      state.zoomPct = 100; state.camPanX = 0; state.camPanY = 0;
+      syncCamSlidersUi();
+      setTimeout(renderShotThumbs, 40);
+      window.toast?.(`Câmera ${state.camIdx + 1} restaurada ao padrão.`);
+    });
+    div.querySelector('#vs-drag-toggle')?.addEventListener('click', () => setDragMode(!dragMode));
+    div.querySelector('#vs-drag-toggle-cam')?.addEventListener('click', () => setDragMode(!dragMode));
     const drInp = div.querySelector('#vs-drift');
     if (drInp) drInp.onchange = (e) => { state.driftOn = e.target.checked; };
+
+    // Interação direta (WYSIWYG) no monitor quando em modo Cenário Virtual + "Arrastar na tela"
+    const outCanvas = document.getElementById('out');
+    if (outCanvas && !window.__cdVsDragBound) {
+      window.__cdVsDragBound = true;
+      outCanvas.addEventListener('pointerdown', (e) => {
+        if (!active || !dragMode || document.fullscreenElement) return;
+        e.preventDefault(); e.stopPropagation();
+        dragInfo = { sx: e.clientX, sy: e.clientY, hx: state.hostX, hy: state.hostY, px: state.camPanX, py: state.camPanY, shift: e.shiftKey };
+        try { outCanvas.setPointerCapture(e.pointerId); } catch {}
+      });
+      outCanvas.addEventListener('pointermove', (e) => {
+        if (!dragInfo) return;
+        const r = outCanvas.getBoundingClientRect();
+        const dx = (e.clientX - dragInfo.sx) / Math.max(1, r.width);
+        const dy = (e.clientY - dragInfo.sy) / Math.max(1, r.height);
+        if (e.shiftKey || dragInfo.shift) {
+          state.camPanX = Math.max(-45, Math.min(45, Math.round(dragInfo.px - dx * 90)));
+          state.camPanY = Math.max(-35, Math.min(35, Math.round(dragInfo.py - dy * 70)));
+          syncCamSlidersUi();
+        } else {
+          state.hostX = Math.max(-80, Math.min(80, Math.round(dragInfo.hx + dx * 190)));
+          state.hostY = Math.max(-60, Math.min(60, Math.round(dragInfo.hy - dy * 140)));
+          if (panelEl) {
+            panelEl.querySelector('#vs-hx').value = String(state.hostX);
+            panelEl.querySelector('#vs-hx-o').textContent = String(state.hostX);
+            panelEl.querySelector('#vs-hy').value = String(state.hostY);
+            panelEl.querySelector('#vs-hy-o').textContent = String(state.hostY);
+          }
+        }
+      });
+      outCanvas.addEventListener('pointerup', () => { dragInfo = null; });
+      outCanvas.addEventListener('pointercancel', () => { dragInfo = null; });
+      outCanvas.addEventListener('wheel', (e) => {
+        if (!active || !dragMode) return;
+        e.preventDefault();
+        if (e.shiftKey) {
+          state.zoomPct = Math.max(80, Math.min(180, Math.round(state.zoomPct + (e.deltaY < 0 ? 5 : -5))));
+          syncCamSlidersUi();
+        } else {
+          state.hostScale = Math.max(60, Math.min(140, Math.round(state.hostScale + (e.deltaY < 0 ? 4 : -4))));
+          if (panelEl) {
+            panelEl.querySelector('#vs-hs').value = String(state.hostScale);
+            panelEl.querySelector('#vs-hs-o').textContent = `${state.hostScale}%`;
+          }
+        }
+      }, { passive: false });
+      outCanvas.addEventListener('dblclick', () => {
+        if (!active || !dragMode) return;
+        state.hostX = 0; state.hostY = 0; state.hostScale = 100;
+        if (panelEl) {
+          panelEl.querySelector('#vs-hx').value = '0'; panelEl.querySelector('#vs-hx-o').textContent = '0';
+          panelEl.querySelector('#vs-hy').value = '0'; panelEl.querySelector('#vs-hy-o').textContent = '0';
+          panelEl.querySelector('#vs-hs').value = '100'; panelEl.querySelector('#vs-hs-o').textContent = '100%';
+        }
+        window.toast?.('Apresentador centralizado!');
+      });
+    }
+    syncCamSlidersUi();
+    syncSummaryUi();
 
     // Passo 1
     div.querySelectorAll('[data-theme]').forEach((b) => {
@@ -1491,15 +1681,18 @@
       window._cdVsKeysBound = true;
       window.addEventListener('keydown', (e) => {
         if (!active || e.ctrlKey || e.metaKey || e.altKey) return;
+        if (document.getElementById('modal')?.open || document.getElementById('cd-tpl-dlg')?.open || document.getElementById('cd-wheel-dlg')?.open || document.getElementById('flueDesigner')?.open) return;
         const tag = document.activeElement?.tagName;
-        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || document.activeElement?.isContentEditable) return;
         if (/^[1-4]$/.test(e.key)) {
           e.preventDefault();
+          e.stopPropagation();
           state.screenFullscreen = false;
           startCamAnim(state.theme, Number(e.key) - 1);
           window.__cdSyncScrFullUi?.();
         } else if (e.key === '5') {
           e.preventDefault();
+          e.stopPropagation();
           state.screenFullscreen = true;
           window.__cdSyncScrFullUi?.();
         }
@@ -1607,6 +1800,7 @@
         if (state.cutout === 'chroma') setLpStatus('ok', 'Chroma Verde ativo — ajuste "Corte verde" abaixo.');
         else if (state.cutout === 'none') setLpStatus('idle', 'Sem remoção de fundo.');
         else if (state.hostSource !== 'sample') setLpStatus('loading', 'Ativando IA Longpipe…');
+        syncSummaryUi();
       };
     });
     div.querySelector('#vs-tol').oninput = (e) => { state.chromaTol = Number(e.target.value); div.querySelector('#vs-tol-o').textContent = e.target.value; };
@@ -1627,8 +1821,7 @@
       b.onclick = () => {
         state.screenSource = b.dataset.ssrc;
         div.querySelectorAll('[data-ssrc]').forEach((x) => x.classList.toggle('active', x === b));
-        div.querySelector('#vs-scr-up-row').hidden = state.screenSource !== 'upload';
-        div.querySelector('#vs-scr-id-row').hidden = state.screenSource !== 'castdeck';
+        syncSummaryUi();
         if (state.screenSource === 'castdeck' && !state.screenId) state.screenId = div.querySelector('#vs-scr-id').value;
       };
     });
@@ -1688,7 +1881,7 @@
       try { const res = await loadLocalMedia(f); releaseMedia(brandImg, brandUrl); brandImg = res.el; brandUrl = res.url; div.querySelector('#vs-brand-clear').hidden = false; } catch { window.toast?.('Logo inválida.'); }
     };
     div.querySelector('#vs-brand-clear').onclick = () => { releaseMedia(brandImg, brandUrl); brandImg = null; brandUrl = ''; div.querySelector('#vs-brand-clear').hidden = true; };
-    div.querySelector('#vs-desk').onchange = (e) => { state.deskOn = e.target.checked; };
+    div.querySelector('#vs-desk').onchange = (e) => { state.deskOn = e.target.checked; syncSummaryUi(); };
     div.querySelector('#vs-ar-top').onchange = (e) => { state.drawArOnTop = e.target.checked; };
     return div;
   }
@@ -1701,8 +1894,6 @@
       document.body.classList.add('cd-virtual-mode');
       const p = buildPanel();
       if (p) p.hidden = false;
-      const btn = document.getElementById('cd-btn-vset');
-      if (btn) { btn.classList.add('on'); btn.textContent = 'AR Esportes'; }
       document.getElementById('cd-nav-sports')?.classList.remove('active');
       document.getElementById('cd-nav-virtual')?.classList.add('active');
       const sc = document.getElementById('scope');
@@ -1710,7 +1901,10 @@
       const hnt = document.getElementById('hint');
       if (hnt) { hnt.hidden = true; hnt.textContent = ''; }
       const lbl = document.getElementById('sourceLabel');
-      if (lbl) lbl.textContent = 'Cenário Virtual 3D';
+      if (lbl) {
+        if (lbl.textContent && lbl.textContent !== 'Cenário Virtual 3D') prevSourceLabel = lbl.textContent;
+        lbl.textContent = 'Cenário Virtual 3D';
+      }
       if (!vsCanvas) { vsCanvas = document.createElement('canvas'); vsCanvas.width = 1280; vsCanvas.height = 720; vsCtx = vsCanvas.getContext('2d', { alpha: false }); }
       getHostWin()?.__castdeck?.castAr?.setVirtualSource?.(true, vsCanvas);
       setTimeout(renderShotThumbs, 80);
@@ -1722,15 +1916,15 @@
       getHostWin()?.__castdeck?.castAr?.setVirtualSource?.(false);
       stopLongpipe();
       stopWebcam();
-      const btn = document.getElementById('cd-btn-vset');
-      if (btn) { btn.classList.remove('on'); btn.textContent = 'Cenário'; }
+      setDragMode(false);
       document.getElementById('cd-nav-virtual')?.classList.remove('active');
       document.getElementById('cd-nav-sports')?.classList.add('active');
+      const lbl = document.getElementById('sourceLabel');
+      if (lbl && lbl.textContent === 'Cenário Virtual 3D') lbl.textContent = prevSourceLabel || 'CastDeck (ao vivo)';
       const sc = document.getElementById('scope');
       if (sc) sc.style.opacity = '';
       if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
       window.__castArStartSports?.();
-      window.__castArResumeSports?.();
     }
     return active;
   }

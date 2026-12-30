@@ -43,20 +43,45 @@ export async function checkUpdates(manual = false) {
     let found = null;
     if (U.target === 'macos-dmg') {
       // O app instalado via DMG consulta e baixa a atualização direto do GitHub.
+      const pickDmg = (rel) => {
+        const version = String(rel?.tag_name || '').replace(/^v/, '');
+        if (!version) return null;
+        const asset = (Array.isArray(rel?.assets) ? rel.assets : []).find((a) => a.name === `CastDeck-${version}-macos-universal.dmg`);
+        return asset?.browser_download_url ? { rel, version, asset } : null;
+      };
       const gr = await fetch(`https://api.github.com/repos/${GH_REPO}/releases/latest`, {
         cache: 'no-store',
         headers: { Accept: 'application/vnd.github+json' },
       });
       if (!gr.ok) throw new Error('GitHub HTTP ' + gr.status);
-      const rel = await gr.json();
-      const version = String(rel.tag_name || '').replace(/^v/, '');
-      if (!version) throw new Error('release sem versão');
-      const asset = (Array.isArray(rel.assets) ? rel.assets : []).find((a) => a.name === `CastDeck-${version}-macos-universal.dmg`);
+      const latestRel = await gr.json();
+      const latestVer = String(latestRel?.tag_name || '').replace(/^v/, '');
+      if (!latestVer) throw new Error('release sem versão');
+      let hit = pickDmg(latestRel);
+      if (!hit) {
+        const lr = await fetch(`https://api.github.com/repos/${GH_REPO}/releases?per_page=5`, {
+          cache: 'no-store',
+          headers: { Accept: 'application/vnd.github+json' },
+        });
+        if (lr.ok) {
+          const list = await lr.json();
+          if (Array.isArray(list)) {
+            for (const rel of list) {
+              if (rel?.draft || rel?.prerelease) continue;
+              hit = pickDmg(rel);
+              if (hit) break;
+            }
+          }
+        }
+      }
+      const chosen = hit?.rel || latestRel;
+      const version = hit?.version || latestVer;
+      const asset = hit?.asset;
       found = {
         version,
-        date: rel.published_at || rel.created_at || new Date().toISOString(),
+        date: chosen.published_at || chosen.created_at || new Date().toISOString(),
         notes: [],
-        file: asset?.browser_download_url || rel.html_url || '',
+        file: asset?.browser_download_url || chosen.html_url || '',
         size: asset?.size || 0,
       };
     } else {

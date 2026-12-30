@@ -22,28 +22,97 @@ const cmp = (a, b) => {
   return 0;
 };
 
-// script só com ASCII: os caminhos chegam por variáveis de ambiente (Unicode), nunca dentro do .cmd
-const WIN_APPLY = [
-  '@echo off',
-  // O servidor sai, mas o lançador/tray pode continuar segurando o CastDeck.exe. O script roda
-  // fora do Job (WMI); encerra o lançador pelo PID e pelo nome antes de trocar o executável.
-  'ping -n 3 127.0.0.1 >nul',
-  'if defined CD_LAUNCHER_PID taskkill /f /pid %CD_LAUNCHER_PID% >nul 2>&1',
-  'if defined CD_APPNAME taskkill /f /im "%CD_APPNAME%" >nul 2>&1',
-  'for /l %%i in (1,1,90) do (',
-  '  move /y "%CD_NEW%" "%CD_DST%" >nul 2>&1 && goto ok',
-  '  ping -n 2 127.0.0.1 >nul',
-  ')',
-  'cd /d "%TEMP%" >nul 2>&1',
-  'start "" "%CD_NEW%"',
-  'goto end',
-  ':ok',
-  'cd /d "%TEMP%" >nul 2>&1',
-  'start "" "%CD_DST%"',
-  ':end',
-  '(goto) 2>nul & del "%~f0"',
-  '',
-].join('\r\n');
+// Scripts Windows em PowerShell UTF-8 com BOM: preservam acentos e símbolos (&, espaços, parênteses)
+// em caminhos Unicode e permitem elevação UAC quando instalado em Program Files.
+const psQuote = (s) => `'${String(s ?? '').replace(/'/g, "''")}'`;
+
+export function buildWindowsApplyScript({ src, dst, launcherPid = '', appName = '', elevated = false }) {
+  return (
+    `\uFEFF` +
+    [
+      `$src = ${psQuote(src)}`,
+      `$dst = ${psQuote(dst)}`,
+      `$launcherPid = ${psQuote(launcherPid)}`,
+      `$appName = ${psQuote(appName)}`,
+      `$elevated = ${elevated ? '$true' : '$false'}`,
+      'Start-Sleep -Seconds 2',
+      'if ($launcherPid -match "^\\d+$") { & taskkill /F /PID $launcherPid *> $null }',
+      'if ($appName) { & taskkill /F /IM $appName *> $null }',
+      '$ok = $false',
+      'for ($i = 0; $i -lt 90; $i++) {',
+      '  try {',
+      '    Move-Item -LiteralPath $src -Destination $dst -Force -ErrorAction Stop',
+      '    $ok = $true',
+      '    break',
+      '  } catch {',
+      '    Start-Sleep -Seconds 2',
+      '  }',
+      '}',
+      '$launch = if ($ok) { $dst } else { $src }',
+      'if ($elevated) {',
+      '  try {',
+      '    Start-Process -FilePath "explorer.exe" -ArgumentList @("""$launch""") | Out-Null',
+      '  } catch {',
+      '    Start-Process -FilePath $launch -WorkingDirectory ([System.IO.Path]::GetTempPath()) | Out-Null',
+      '  }',
+      '} else {',
+      '  Start-Process -FilePath $launch -WorkingDirectory ([System.IO.Path]::GetTempPath()) | Out-Null',
+      '}',
+      'Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue',
+      '',
+    ].join('\r\n')
+  );
+}
+
+async function canWriteDir(dir) {
+  const probe = path.join(dir, `.cd-write-${process.pid}-${Date.now()}.tmp`);
+  try {
+    await fsp.writeFile(probe, 'ok');
+    await fsp.rm(probe, { force: true }).catch(() => {});
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function findGithubDmgRelease() {
+  const headers = { 'User-Agent': 'CastDeck-Updater', Accept: 'application/vnd.github+json' };
+  const findAsset = (rel) => {
+    const version = String(rel?.tag_name || '').replace(/^v/, '');
+    if (!version) return null;
+    const name = `CastDeck-${version}-macos-universal.dmg`;
+    const asset = (Array.isArray(rel?.assets) ? rel.assets : []).find((a) => a.name === name);
+    return asset?.browser_download_url ? { rel, version, name, asset } : null;
+  };
+  const r = await fetch(`https://api.github.com/repos/${GH_REPO}/releases/latest`, {
+    cache: 'no-store',
+    signal: AbortSignal.timeout(20000),
+    headers,
+  });
+  if (!r.ok) throw new Error('GitHub indisponível (HTTP ' + r.status + ')');
+  const latestRel = await r.json();
+  const latestVersion = String(latestRel?.tag_name || '').replace(/^v/, '');
+  if (!latestVersion) throw new Error('O release do GitHub não tem versão.');
+  const direct = findAsset(latestRel);
+  if (direct) return direct;
+  // Se o release recém-publicado ainda estiver compilando o DMG no GitHub Actions, busca o último com DMG pronto.
+  const listRes = await fetch(`https://api.github.com/repos/${GH_REPO}/releases?per_page=5`, {
+    cache: 'no-store',
+    signal: AbortSignal.timeout(20000),
+    headers,
+  });
+  if (listRes.ok) {
+    const list = await listRes.json();
+    if (Array.isArray(list)) {
+      for (const rel of list) {
+        if (rel?.draft || rel?.prerelease) continue;
+        const hit = findAsset(rel);
+        if (hit) return hit;
+      }
+    }
+  }
+  throw new Error('O release do GitHub não tem o DMG universal para macOS.');
+}
 
 export class Updater {
   constructor({ dataDir, target, version, packaged }) {
@@ -147,20 +216,8 @@ export class Updater {
   }
 
   async runGithubDmg() {
-    const r = await fetch(`https://api.github.com/repos/${GH_REPO}/releases/latest`, {
-      cache: 'no-store',
-      signal: AbortSignal.timeout(20000),
-      headers: { 'User-Agent': 'CastDeck-Updater', Accept: 'application/vnd.github+json' },
-    });
-    if (!r.ok) throw new Error('GitHub indisponível (HTTP ' + r.status + ')');
-    const rel = await r.json();
-    const version = String(rel.tag_name || '').replace(/^v/, '');
-    if (!version) throw new Error('O release do GitHub não tem versão.');
+    const { version, name, asset } = await findGithubDmgRelease();
     if (this.version !== 'dev' && cmp(version, this.version) <= 0) throw new Error('Você já está na versão mais recente.');
-    const assets = Array.isArray(rel.assets) ? rel.assets : [];
-    const name = `CastDeck-${version}-macos-universal.dmg`;
-    const asset = assets.find((a) => a.name === name);
-    if (!asset?.browser_download_url) throw new Error('O release do GitHub não tem o DMG universal para macOS.');
 
     // O GitHub informa o digest SHA-256 do asset; se não vier, usa o SHA256SUMS.txt do release.
     let expected = '';
@@ -230,40 +287,49 @@ export class Updater {
     if (mode === 'macdmg') return this.installMacDmg();
 
     if (mode === 'windows') {
-      const script = path.join(this.dir, 'aplicar.cmd');
-      // valores gravados no próprio script: o processo criado pelo WMI não herda o ambiente deste.
-      // CD_LAUNCHER_PID/CD_APPNAME permitem encerrar o lançador (tray) que ainda segura o .exe.
-      const head =
-        `@echo off\r\n` +
-        `set "CD_NEW=${this.file}"\r\n` +
-        `set "CD_DST=${process.env.CASTDECK_EXE}"\r\n` +
-        `set "CD_LAUNCHER_PID=${process.env.CASTDECK_LAUNCHER === '1' ? process.ppid : ''}"\r\n` +
-        `set "CD_APPNAME=${path.basename(process.env.CASTDECK_EXE || '')}"\r\n`;
-      await fsp.writeFile(script, head + WIN_APPLY, 'ascii');
-      // O lançador põe o servidor num Job que encerra a árvore inteira quando ele fecha; um filho comum (mesmo
-      // detached) morreria junto e a troca do exe nunca aconteceria. Criado pelo WMI, o script fica fora do Job.
-      const q = (s) => String(s).replace(/'/g, "''");
-      const safeCwd = os.tmpdir();
-      const ps =
-        `$si = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ShowWindow=[uint16]0}; ` +
-        `$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine='cmd.exe /d /c "${q(script)}"'; CurrentDirectory='${q(safeCwd)}'; ProcessStartupInformation=$si}; ` +
-        `exit [int]$r.ReturnValue`;
-      const viaWmi = await new Promise((res) => {
-        const k = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true, stdio: 'ignore' });
-        const t = setTimeout(() => (k.kill(), res(false)), 15000);
-        k.on('exit', (code) => (clearTimeout(t), res(code === 0)));
-        k.on('error', () => (clearTimeout(t), res(false)));
+      const dst = process.env.CASTDECK_EXE;
+      const writable = await canWriteDir(path.dirname(dst));
+      const script = path.join(this.dir, 'aplicar.ps1');
+      const body = buildWindowsApplyScript({
+        src: this.file,
+        dst,
+        launcherPid: process.env.CASTDECK_LAUNCHER === '1' ? String(process.ppid) : '',
+        appName: path.basename(dst || ''),
+        elevated: !writable,
       });
-      if (!viaWmi) {
-        // sem WMI (política da empresa etc.): jeito antigo, funciona quando não há Job (servidor pelo terminal)
-        const p = spawn('cmd.exe', ['/d', '/c', script], {
-          detached: true,
-          stdio: 'ignore',
-          windowsHide: true,
-          cwd: safeCwd,
-          env: { ...process.env, CD_NEW: this.file, CD_DST: process.env.CASTDECK_EXE },
+      await fsp.writeFile(script, body, 'utf8');
+      const safeCwd = os.tmpdir();
+      const q = (s) => String(s).replace(/'/g, "''");
+      const runPs = (ps, timeoutMs = 15000) =>
+        new Promise((res) => {
+          const k = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true, stdio: 'ignore' });
+          const t = setTimeout(() => (k.kill(), res(false)), timeoutMs);
+          k.on('exit', (code) => (clearTimeout(t), res(code === 0)));
+          k.on('error', () => (clearTimeout(t), res(false)));
         });
-        p.unref();
+
+      if (!writable) {
+        // Instalado em pasta protegida (ex.: Program Files via Setup): pede UAC antes de encerrar o app.
+        const psUac = `Start-Process -FilePath 'powershell.exe' -Verb RunAs -WindowStyle Hidden -ArgumentList @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File','${q(script)}')`;
+        const elevatedOk = await runPs(psUac, 60000);
+        if (!elevatedOk) throw new Error('Permissão de administrador recusada (UAC).');
+      } else {
+        // O lançador põe o servidor num Job que encerra a árvore inteira quando ele fecha; um filho comum
+        // morreria junto. Criado pelo WMI, o script fica fora do Job.
+        const ps =
+          `$si = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ShowWindow=[uint16]0}; ` +
+          `$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine='powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "${q(script)}"'; CurrentDirectory='${q(safeCwd)}'; ProcessStartupInformation=$si}; ` +
+          `exit [int]$r.ReturnValue`;
+        const viaWmi = await runPs(ps, 15000);
+        if (!viaWmi) {
+          const p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', script], {
+            detached: true,
+            stdio: 'ignore',
+            windowsHide: true,
+            cwd: safeCwd,
+          });
+          p.unref();
+        }
       }
     } else {
       const dst = process.env.APPIMAGE || process.env.CASTDECK_EXE || process.execPath;

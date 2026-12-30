@@ -179,7 +179,7 @@ code in proprietary products. Third-party components keep their own licenses; se
 
 ## Status
 
-**Version 2.2.2** — local-first streaming with browser guests, customizable scenes/layouts, Companion/API v1, live captions, **3D Libras Automática (powered by [VLibras](https://github.com/spbgovbr-vlibras))**, **Cast AR 3D Virtual Studio** (60 fps tracking, unified sports operation and free 2D/3D template editing), advanced per-destination RTMP encoding and simultaneous Vertical 9:16. Includes hardened live captions fallback on Windows, per-bus multi-language audio and a universal macOS DMG option. Builds for Windows, Linux, macOS and Android are on the [releases](https://github.com/aloproducao2/castdeck-local/releases) page.
+**Version 2.2.3** — local-first streaming with browser guests, customizable scenes/layouts, Companion/API v1, live captions, **3D Libras Automática (powered by [VLibras](https://github.com/spbgovbr-vlibras))**, **Cast AR 3D Virtual Studio** (60 fps tracking, unified sports operation and free 2D/3D template editing), advanced per-destination RTMP encoding and simultaneous Vertical 9:16. Includes hardened live captions fallback on Windows, per-bus multi-language audio and a universal macOS DMG option. Builds for Windows, Linux, macOS and Android are on the [releases](https://github.com/aloproducao2/castdeck-local/releases) page.
 
 
 If CastDeck saves you a subscription, **a star helps more creators find it**.

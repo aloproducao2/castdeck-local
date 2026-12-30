@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { Updater } from '../server/updater.js';
+import { Updater, buildWindowsApplyScript } from '../server/updater.js';
 
 const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'castdeck-updater-test-'));
 const payload = Buffer.from('CastDeck update test payload\n'.repeat(100));
@@ -66,7 +66,40 @@ try {
     process.chdir(prevCwd);
     await fh.close().catch(() => {});
   }
-  console.log('OK updater download/hash/build2/ebusy');
+
+  // macOS DMG: fallback para release anterior com DMG enquanto o mais recente ainda compila, + SHA256SUMS.txt.
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes('/releases/latest')) return new Response(JSON.stringify({ tag_name: 'v9.9.10', assets: [] }), { status: 200 });
+    if (u.includes('/releases?per_page=5')) {
+      return new Response(JSON.stringify([
+        { tag_name: 'v9.9.10', assets: [] },
+        { tag_name: 'v9.9.9', assets: [{ name: 'CastDeck-9.9.9-macos-universal.dmg', size: payload.length, browser_download_url: 'https://example.invalid/dmg' }] },
+      ]), { status: 200 });
+    }
+    if (u.includes('SHA256SUMS.txt')) return new Response(`${sha256}  CastDeck-9.9.9-macos-universal.dmg\n`, { status: 200 });
+    if (u === 'https://example.invalid/dmg') return new Response(payload, { status: 200, headers: { 'Content-Length': String(payload.length) } });
+    return new Response('not found', { status: 404 });
+  };
+  const upDmg = new Updater({ dataDir: dir, target: 'macos-dmg', version: '1.0.0', packaged: true });
+  await upDmg.run();
+  assert.equal(upDmg.st.state, 'ready');
+  assert.equal(upDmg.st.version, '9.9.9');
+
+  // Windows: preserva caminhos Unicode/acentuados e ativa saída de UAC quando elevado.
+  const ps1 = buildWindowsApplyScript({
+    src: "C:\\Users\\João\\AppData\\Local\\CastDeck\\update\\O'Brian & TV.exe",
+    dst: "C:\\Program Files\\Estúdio CastDeck\\CastDeck.exe",
+    launcherPid: '4321',
+    appName: 'CastDeck.exe',
+    elevated: true,
+  });
+  assert.ok(ps1.startsWith('\uFEFF'), 'script PowerShell deve começar com BOM UTF-8');
+  assert.ok(ps1.includes("C:\\Users\\João\\AppData\\Local\\CastDeck\\update\\O''Brian & TV.exe"));
+  assert.ok(ps1.includes('C:\\Program Files\\Estúdio CastDeck\\CastDeck.exe'));
+  assert.ok(ps1.includes('$elevated = $true'));
+
+  console.log('OK updater download/hash/build2/ebusy/dmg/unicode');
 } finally {
   globalThis.fetch = realFetch;
   await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
